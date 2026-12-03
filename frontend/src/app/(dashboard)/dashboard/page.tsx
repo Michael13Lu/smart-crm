@@ -9,7 +9,7 @@ export default function DashboardPage() {
   return (
     <>
       <Header title="Dashboard" />
-      <div className="flex-1 overflow-y-auto p-6 space-y-6">
+      <div className="flex-1 overflow-y-auto p-3 sm:p-6 space-y-6">
         <AutomationBanner />
         <DashboardStats />
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

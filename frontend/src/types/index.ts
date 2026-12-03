@@ -101,30 +101,52 @@ export interface ActivityLog {
 
 // ── Projects (client orders) ──────────────────────────────────
 export type ProjectStatus =
-  | "Bid" | "Estimating" | "Approved" | "InProgress" | "Review" | "Completed" | "Cancelled";
+  | "Found" | "Clarifying" | "BidSent" | "Agreed" | "InProgress" | "Delivered" | "Paid" | "Lost";
 
-export type LogEntryType = "WorkReport" | "Meeting" | "ClientMessage" | "ChangeRequest" | "Note";
+export type PrepaymentStatus = "None" | "Requested" | "Reserved" | "Received";
+
+export type LogEntryType =
+  | "WorkReport" | "Meeting" | "ClientMessage" | "ChangeRequest" | "Note"
+  | "StatusChange" | "Question" | "Payment";
+
+export type QuestionStatus = "Open" | "Answered" | "Dropped";
+
+export type ResourceKind =
+  | "Repository" | "Documentation" | "Staging" | "Production" | "Delivery" | "Credentials" | "Other";
+
+export type ReminderKind = "ResponseDeadline" | "FollowUp" | "DeliveryDeadline" | "PaymentDue";
 
 export interface ProjectMetrics {
-  estimateHours: number;
+  estimateHours: number;   // planned
   estimateTotal: number;
-  loggedHours: number;
+  loggedHours: number;     // actual
   estimateUsedPercent?: number | null;
   hoursVariancePercent?: number | null;
   effectiveHourlyRate?: number | null;
   changeRequests: number;
+  openQuestions: number;
+}
+
+export interface NearestDate {
+  label: string;
+  date: string;
 }
 
 export interface ProjectSummary {
   id: string;
   title: string;
   status: ProjectStatus;
-  platform?: string;
+  platform?: string | null;
   currency: string;
   clientBudget?: number | null;
+  clientBudgetMax?: number | null;
   agreedPrice?: number | null;
+  paidAmount?: number | null;
+  nextAction?: string | null;
   progressPercent: number;
   dueDate?: string | null;
+  nearestDate?: NearestDate | null;
+  missingToStart: string[];
   lead?: { id: string; name: string; company?: string } | null;
   metrics: ProjectMetrics;
   createdAt: string;
@@ -154,16 +176,60 @@ export interface LogEntry {
   createdAt: string;
 }
 
-export interface ProjectDetail extends Omit<ProjectSummary, "platform"> {
-  platform?: string | null;
+export interface ProjectQuestion {
+  id: string;
+  text: string;
+  status: QuestionStatus;
+  answer?: string | null;
+  askedAt: string;
+  resolvedAt?: string | null;
+}
+
+export interface ProjectResource {
+  id: string;
+  kind: ResourceKind;
+  title: string;
+  url?: string | null;
+  note?: string | null;
+  createdAt: string;
+}
+
+export interface Reminder {
+  id: string;
+  kind: ReminderKind;
+  dueAt: string;
+  remindAt: string;
+  status: "Scheduled" | "Read";
+  isDue: boolean;
+  isOverdue: boolean;
+  readAt?: string | null;
+  projectId: string;
+  projectTitle: string;
+}
+
+export interface ProjectDetail extends ProjectSummary {
   requirements?: string | null;
+  expectedResult?: string | null;
   projectUrl?: string | null;
+  technologies?: string | null;
   hourlyRate: number;
+  prepaymentStatus: PrepaymentStatus;
+  prepaymentAmount?: number | null;
+  plannedHours?: number | null;
   estimateApprovedAt?: string | null;
+  responseDeadline?: string | null;
+  bidSentAt?: string | null;
+  nextContactAt?: string | null;
   startDate?: string | null;
+  deliveredAt?: string | null;
+  expectedPaymentAt?: string | null;
+  paidAt?: string | null;
   completedAt?: string | null;
   retrospective?: string | null;
   estimateItems: EstimateItem[];
+  questions: ProjectQuestion[];
+  resources: ProjectResource[];
+  reminders: Reminder[];
   logEntries: LogEntry[];
 }
 
@@ -176,24 +242,58 @@ export interface ProjectInsights {
   bidsLost: number;
   winRatePercent?: number | null;
   avgHoursVariancePercent?: number | null;
-  avgEffectiveHourlyRate?: number | null;
-  revenueCompleted: number;
-  revenueInProgress: number;
+  /** One row per currency — money is never summed across currencies. */
+  money: CurrencyMoney[];
 }
 
+export interface CurrencyMoney {
+  currency: string;
+  received: number;
+  awaitingPayment: number;
+  inProgress: number;
+  avgEffectiveHourlyRate?: number | null;
+}
+
+export interface AgendaItem {
+  kind: ReminderKind | "Task";
+  title: string;
+  subtitle?: string | null;
+  date?: string | null;
+  isOverdue: boolean;
+  projectId?: string | null;
+  reminderId?: string | null;
+  taskId?: string | null;
+}
+
+export interface Agenda {
+  overdue: AgendaItem[];
+  today: AgendaItem[];
+  awaitingReply: ProjectSummary[];
+  awaitingPayment: ProjectSummary[];
+}
+
+/** All editable card fields; the edit form always sends the full set (null clears). */
 export interface ProjectInput {
-  title?: string;
-  requirements?: string;
+  title: string;
+  requirements?: string | null;
+  expectedResult?: string | null;
+  nextAction?: string | null;
   status?: ProjectStatus;
-  platform?: string;
-  projectUrl?: string;
+  platform?: string | null;
+  projectUrl?: string | null;
+  technologies?: string | null;
   currency?: string;
-  hourlyRate?: number;
-  clientBudget?: number;
-  agreedPrice?: number;
-  progressPercent?: number;
-  startDate?: string;
-  dueDate?: string;
-  retrospective?: string;
-  leadId?: string;
+  hourlyRate?: number | null;
+  clientBudget?: number | null;
+  clientBudgetMax?: number | null;
+  agreedPrice?: number | null;
+  prepaymentStatus?: PrepaymentStatus;
+  prepaymentAmount?: number | null;
+  plannedHours?: number | null;
+  responseDeadline?: string | null;
+  nextContactAt?: string | null;
+  startDate?: string | null;
+  dueDate?: string | null;
+  expectedPaymentAt?: string | null;
+  leadId?: string | null;
 }

@@ -23,12 +23,12 @@ const STYLES: Record<string, string> = {
   InProgress:  "bg-blue-50 text-blue-700",
   Done:        "bg-emerald-50 text-emerald-700",
   // Project statuses
-  Bid:         "bg-slate-100 text-slate-700",
-  Estimating:  "bg-amber-50 text-amber-700",
-  Approved:    "bg-indigo-50 text-indigo-700",
-  Review:      "bg-violet-50 text-violet-700",
-  Completed:   "bg-emerald-50 text-emerald-700",
-  Cancelled:   "bg-red-50 text-red-600",
+  Found:       "bg-slate-100 text-slate-700",
+  Clarifying:  "bg-amber-50 text-amber-700",
+  BidSent:     "bg-sky-50 text-sky-700",
+  Agreed:      "bg-indigo-50 text-indigo-700",
+  Delivered:   "bg-violet-50 text-violet-700",
+  Paid:        "bg-emerald-50 text-emerald-700",
   // Priority
   Low:         "bg-gray-100 text-gray-500",
   Medium:      "bg-amber-50 text-amber-700",
@@ -40,8 +40,8 @@ const LABELS: Record<string, string> = {
   Negotiation: "Negotiation", ClosedWon: "Won", ClosedLost: "Lost",
   Pending: "Pending", InProgress: "In Progress", Done: "Done",
   Low: "Low", Medium: "Medium", High: "High",
-  Bid: "Bid sent", Estimating: "Estimating", Approved: "Approved",
-  Review: "Client review", Completed: "Completed", Cancelled: "Cancelled",
+  Found: "Found", Clarifying: "Clarifying", BidSent: "Awaiting reply", Agreed: "Agreed",
+  Delivered: "Awaiting payment", Paid: "Paid",
 };
 
 export function StatusBadge({ status, className }: StatusBadgeProps) {
