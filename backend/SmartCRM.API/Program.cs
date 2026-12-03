@@ -5,14 +5,22 @@ using SmartCRM.Infrastructure.Data;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// ── Railway: override connection string from DATABASE_URL env var ──
+// ── Hosting: override connection string from DATABASE_URL env var ──
 var databaseUrl = Environment.GetEnvironmentVariable("DATABASE_URL");
 if (!string.IsNullOrEmpty(databaseUrl))
 {
-    // Railway provides postgresql://user:password@host:port/db
+    // Neon / Railway / Render give postgresql://user:password@host[:port]/db[?sslmode=require]
     var uri = new Uri(databaseUrl);
-    var userInfo = uri.UserInfo.Split(':');
-    var connStr = $"Host={uri.Host};Port={uri.Port};Database={uri.AbsolutePath.TrimStart('/')};Username={userInfo[0]};Password={userInfo[1]};SSL Mode=Require;Trust Server Certificate=true";
+    var userInfo = uri.UserInfo.Split(':', 2);
+    var connStr = new Npgsql.NpgsqlConnectionStringBuilder
+    {
+        Host = uri.Host,
+        Port = uri.Port > 0 ? uri.Port : 5432,
+        Database = uri.AbsolutePath.TrimStart('/'),
+        Username = Uri.UnescapeDataString(userInfo[0]),
+        Password = userInfo.Length > 1 ? Uri.UnescapeDataString(userInfo[1]) : null,
+        SslMode = Npgsql.SslMode.Require,
+    }.ConnectionString;
     builder.Configuration["ConnectionStrings:DefaultConnection"] = connStr;
 }
 
