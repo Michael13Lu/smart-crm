@@ -9,8 +9,8 @@ export default async function ProjectDetailPage({
   const { id } = await params;
   return (
     <>
-      <Header title="Project" />
-      <div className="flex-1 overflow-y-auto p-6">
+      <Header title="Order" />
+      <div className="flex-1 overflow-y-auto p-3 sm:p-6">
         <ProjectDetail id={id} />
       </div>
     </>

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using SmartCRM.Core.Domain;
 using SmartCRM.Core.Entities;
 
 namespace SmartCRM.Infrastructure.Data;
@@ -63,6 +64,24 @@ public static class DbSeeder
         if (!await context.Projects.AnyAsync() &&
             await context.Leads.AnyAsync(l => l.Email == "contact@acme.com"))
             await SeedDemoProjectsAsync(context, userManager);
+
+        await SyncRemindersAsync(context);
+    }
+
+    /// <summary>Creates/updates reminders for all open projects. Idempotent — safe on every start.</summary>
+    private static async Task SyncRemindersAsync(AppDbContext context)
+    {
+        var projects = await context.Projects
+            .Include(p => p.Reminders)
+            .Where(p => p.Status != ProjectStatus.Paid && p.Status != ProjectStatus.Lost)
+            .ToListAsync();
+        foreach (var p in projects)
+        {
+            var changes = ProjectWorkflow.SyncReminders(p, p.Reminders);
+            context.Reminders.RemoveRange(changes.Removed);
+            context.Reminders.AddRange(changes.Added);
+        }
+        await context.SaveChangesAsync();
     }
 
     private static async Task EnsureUserAsync(
@@ -174,7 +193,14 @@ public static class DbSeeder
         {
             Title = "Acme — customer portal (Next.js + .NET)",
             Requirements = "Customer portal: login, order history, invoices as PDF, support tickets. Mobile-friendly.",
+            ExpectedResult = "Portal deployed on the client's domain, with admin guide.",
+            NextAction = "Finish invoices PDF and send a preview to the client",
+            Technologies = "Next.js, ASP.NET Core, PostgreSQL",
             Status = ProjectStatus.InProgress,
+            BidSentAt = now.AddDays(-29),
+            PrepaymentStatus = PrepaymentStatus.Received,
+            PrepaymentAmount = 6000,
+            PaidAmount = 6000,
             Platform = "Direct",
             Currency = "ILS",
             HourlyRate = 220,
@@ -209,8 +235,13 @@ public static class DbSeeder
         {
             Title = "Initech — landing page + lead form",
             Requirements = "One-page site with lead form sent to CRM, SEO basics.",
-            Status = ProjectStatus.Completed,
+            ExpectedResult = "Live landing page with the form connected to the CRM.",
+            Status = ProjectStatus.Paid,
             Platform = "XPlace",
+            BidSentAt = now.AddDays(-54),
+            DeliveredAt = now.AddDays(-37),
+            PaidAt = now.AddDays(-36),
+            PaidAmount = 4800,
             Currency = "ILS",
             HourlyRate = 200,
             ClientBudget = 5000,
@@ -241,8 +272,11 @@ public static class DbSeeder
         {
             Title = "Globex — inventory dashboard",
             Requirements = "Internal dashboard for stock levels with alerts.",
-            Status = ProjectStatus.Bid,
+            Status = ProjectStatus.BidSent,
             Platform = "Upwork",
+            BidSentAt = now.AddDays(-3),
+            NextAction = "Wait for the reply; follow up if silent",
+            ClientBudgetMax = 18000,
             Currency = "ILS",
             HourlyRate = 220,
             ClientBudget = 15000,

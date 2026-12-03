@@ -14,6 +14,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Project> Projects => Set<Project>();
     public DbSet<EstimateItem> EstimateItems => Set<EstimateItem>();
     public DbSet<ProjectLogEntry> ProjectLogEntries => Set<ProjectLogEntry>();
+    public DbSet<ProjectQuestion> ProjectQuestions => Set<ProjectQuestion>();
+    public DbSet<ProjectResource> ProjectResources => Set<ProjectResource>();
+    public DbSet<Reminder> Reminders => Set<Reminder>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -95,7 +98,16 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.HourlyRate).HasPrecision(18, 2);
             e.Property(x => x.ClientBudget).HasPrecision(18, 2);
             e.Property(x => x.AgreedPrice).HasPrecision(18, 2);
+            e.Property(x => x.ClientBudgetMax).HasPrecision(18, 2);
+            e.Property(x => x.PrepaymentAmount).HasPrecision(18, 2);
+            e.Property(x => x.PaidAmount).HasPrecision(18, 2);
+            e.Property(x => x.PlannedHours).HasPrecision(10, 2);
+            e.Property(x => x.PrepaymentStatus).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.NextAction).HasMaxLength(500);
+            e.Property(x => x.Technologies).HasMaxLength(500);
             e.Ignore(x => x.IsEstimateLocked);
+            e.Ignore(x => x.IsClosed);
+            e.Ignore(x => x.IsWorkDone);
             e.HasIndex(x => x.Status);
             e.HasOne(x => x.Lead)
              .WithMany(l => l.Projects)
@@ -130,6 +142,44 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
              .WithMany()
              .HasForeignKey(x => x.CreatedById)
              .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        builder.Entity<ProjectQuestion>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Text).HasMaxLength(1000).IsRequired();
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.HasOne(x => x.Project)
+             .WithMany(p => p.Questions)
+             .HasForeignKey(x => x.ProjectId)
+             .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<ProjectResource>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Title).HasMaxLength(200).IsRequired();
+            e.Property(x => x.Url).HasMaxLength(1000);
+            e.Property(x => x.Note).HasMaxLength(1000);
+            e.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20);
+            e.HasOne(x => x.Project)
+             .WithMany(p => p.Resources)
+             .HasForeignKey(x => x.ProjectId)
+             .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // At most one reminder of each kind per project: moving a date updates it, never duplicates it.
+        builder.Entity<Reminder>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Kind).HasConversion<string>().HasMaxLength(30);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.HasIndex(x => new { x.ProjectId, x.Kind }).IsUnique();
+            e.HasIndex(x => new { x.Status, x.RemindAt });
+            e.HasOne(x => x.Project)
+             .WithMany(p => p.Reminders)
+             .HasForeignKey(x => x.ProjectId)
+             .OnDelete(DeleteBehavior.Cascade);
         });
 
         // Rename Identity tables for clarity

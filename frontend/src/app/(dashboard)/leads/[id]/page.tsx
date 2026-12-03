@@ -10,7 +10,7 @@ export default async function LeadDetailPage({
   return (
     <>
       <Header title="Lead Detail" />
-      <div className="flex-1 overflow-y-auto p-6">
+      <div className="flex-1 overflow-y-auto p-3 sm:p-6">
         <LeadDetail id={id} />
       </div>
     </>

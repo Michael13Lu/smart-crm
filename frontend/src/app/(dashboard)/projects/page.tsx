@@ -4,8 +4,8 @@ import { ProjectsList } from '@/features/projects/ProjectsList';
 export default function ProjectsPage() {
   return (
     <>
-      <Header title="Projects" />
-      <div className="flex-1 overflow-y-auto p-6">
+      <Header title="Orders" />
+      <div className="flex-1 overflow-y-auto p-3 sm:p-6">
         <ProjectsList />
       </div>
     </>

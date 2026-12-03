@@ -59,9 +59,15 @@ Everything about a client order in one place:
 - **Requirements** — what the client asked for, as agreed.
 - **Estimate (calculation sheet)** — work items × hours × rate, prepared before work starts. When the client approves it, the estimate is **locked** and the agreed price is fixed; reopening it is recorded in the journal.
 - **Journal** — work reports with hours and progress, calls, client messages and **change requests**.
+- **Questions to the client** — open / answered / dropped; the card shows what is still missing before work can start.
+- **Next action and dates** — reply-by, bid sent, next contact, delivery deadline, expected payment. Empty values show as "not specified", never guessed.
+- **Payments** — prepayment status, every received payment is recorded; the order becomes *Paid* only when payments cover the agreed price (or the payment is marked final). Money is never summed across currencies.
+- **Reminders** — in-app only (bell + **Today** page). One reminder per order and kind: moving a date updates it, closing the order removes it.
+- **Links & access** — repo, docs, staging, delivery. Secrets are rejected: store only *where* a password is kept.
+- **Board** — drag orders between statuses; every status change, answer and payment is written to the history automatically.
 - **Metrics** — estimate vs. hours actually spent, real hourly rate, win rate, and lessons learned per project, so every next estimate is more accurate.
 
-Statuses: Bid sent → Estimating → Approved → In progress → Client review → Completed / Cancelled.
+Statuses: Found → Clarifying → Bid sent (awaiting reply) → Agreed → In progress → Delivered (awaiting payment) → Paid; or Lost.
 
 ### ✅ Task Management
 Create tasks linked to leads and deals. Set priorities (High / Medium / Low), assign owners, and mark as complete. Filter by status and due date.
@@ -287,7 +293,15 @@ Base URL: `https://smart-crm-api-production.up.railway.app`
 | `GET` | `/api/projects` | Any | List projects (filter by status/lead) |
 | `GET` | `/api/projects/insights` | Any | Win rate, estimate accuracy, real hourly rate |
 | `GET` | `/api/projects/{id}` | Any | Project with estimate, journal and metrics |
-| `POST` / `PUT` | `/api/projects[/{id}]` | Manager+ | Create / update project |
+| `GET` | `/api/projects/agenda?until=` | Any | Today: overdue, due, awaiting reply, awaiting payment |
+| `POST` / `PUT` | `/api/projects[/{id}]` | Manager+ | Create / replace project card (null clears a field) |
+| `PATCH` | `/api/projects/{id}/status` | Manager+ | Change status (logged, reminders re-synced) |
+| `PATCH` | `/api/projects/{id}/notes` | Manager+ | Next action, next contact, lessons learned |
+| `POST` | `/api/projects/{id}/payments` | Manager+ | Record a received payment |
+| `POST` / `PUT` / `DELETE` | `/api/projects/{id}/questions[/{qid}]` | Manager+ | Questions to the client |
+| `POST` / `DELETE` | `/api/projects/{id}/resources[/{rid}]` | Manager+ | Links (secrets rejected) |
+| `GET` | `/api/reminders[?scope=all]` | Any | Due reminders |
+| `POST` | `/api/reminders/{id}/read` | Any | Mark reminder as read |
 | `POST` | `/api/projects/{id}/estimate` | Manager+ | Add estimate line (409 when locked) |
 | `POST` | `/api/projects/{id}/estimate/approve` | Manager+ | Client approved: lock estimate, fix price |
 | `POST` | `/api/projects/{id}/estimate/reopen` | Manager+ | Unlock estimate (logged) |
