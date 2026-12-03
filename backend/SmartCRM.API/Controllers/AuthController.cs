@@ -13,7 +13,6 @@ namespace SmartCRM.API.Controllers;
 [Route("api/auth")]
 public class AuthController(
     UserManager<ApplicationUser> userManager,
-    RoleManager<IdentityRole> roleManager,
     IJwtService jwtService) : ControllerBase
 {
     [HttpPost("login")]

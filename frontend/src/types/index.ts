@@ -98,3 +98,102 @@ export interface ActivityLog {
   performedBy: string;
   createdAt: string;
 }
+
+// ── Projects (client orders) ──────────────────────────────────
+export type ProjectStatus =
+  | "Bid" | "Estimating" | "Approved" | "InProgress" | "Review" | "Completed" | "Cancelled";
+
+export type LogEntryType = "WorkReport" | "Meeting" | "ClientMessage" | "ChangeRequest" | "Note";
+
+export interface ProjectMetrics {
+  estimateHours: number;
+  estimateTotal: number;
+  loggedHours: number;
+  estimateUsedPercent?: number | null;
+  hoursVariancePercent?: number | null;
+  effectiveHourlyRate?: number | null;
+  changeRequests: number;
+}
+
+export interface ProjectSummary {
+  id: string;
+  title: string;
+  status: ProjectStatus;
+  platform?: string;
+  currency: string;
+  clientBudget?: number | null;
+  agreedPrice?: number | null;
+  progressPercent: number;
+  dueDate?: string | null;
+  lead?: { id: string; name: string; company?: string } | null;
+  metrics: ProjectMetrics;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EstimateItem {
+  id: string;
+  title: string;
+  description?: string | null;
+  hours: number;
+  rate?: number | null;
+  effectiveRate: number;
+  total: number;
+  sortOrder: number;
+}
+
+export interface LogEntry {
+  id: string;
+  type: LogEntryType;
+  date: string;
+  summary: string;
+  details?: string | null;
+  hours: number;
+  progressPercent?: number | null;
+  createdBy?: string | null;
+  createdAt: string;
+}
+
+export interface ProjectDetail extends Omit<ProjectSummary, "platform"> {
+  platform?: string | null;
+  requirements?: string | null;
+  projectUrl?: string | null;
+  hourlyRate: number;
+  estimateApprovedAt?: string | null;
+  startDate?: string | null;
+  completedAt?: string | null;
+  retrospective?: string | null;
+  estimateItems: EstimateItem[];
+  logEntries: LogEntry[];
+}
+
+export interface ProjectInsights {
+  totalProjects: number;
+  activeProjects: number;
+  completedProjects: number;
+  bidsSent: number;
+  bidsWon: number;
+  bidsLost: number;
+  winRatePercent?: number | null;
+  avgHoursVariancePercent?: number | null;
+  avgEffectiveHourlyRate?: number | null;
+  revenueCompleted: number;
+  revenueInProgress: number;
+}
+
+export interface ProjectInput {
+  title?: string;
+  requirements?: string;
+  status?: ProjectStatus;
+  platform?: string;
+  projectUrl?: string;
+  currency?: string;
+  hourlyRate?: number;
+  clientBudget?: number;
+  agreedPrice?: number;
+  progressPercent?: number;
+  startDate?: string;
+  dueDate?: string;
+  retrospective?: string;
+  leadId?: string;
+}

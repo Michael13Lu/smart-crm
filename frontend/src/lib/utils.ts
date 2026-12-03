@@ -43,3 +43,22 @@ export function getInitials(name: string): string {
     .toUpperCase()
     .slice(0, 2);
 }
+
+/** Money in the project's own currency (ILS by default). */
+export function formatMoney(value: number | null | undefined, currency = 'ILS'): string {
+  if (value === null || value === undefined) return '—';
+  try {
+    return new Intl.NumberFormat('en-IL', { style: 'currency', currency, maximumFractionDigits: 0 }).format(value);
+  } catch {
+    return `${Math.round(value)} ${currency}`;
+  }
+}
+
+export function formatHours(value: number): string {
+  return `${Number.isInteger(value) ? value : value.toFixed(1)} h`;
+}
+
+/** yyyy-mm-dd for <input type="date"> */
+export function toDateInput(value?: string | null): string {
+  return value ? value.split('T')[0] : '';
+}

@@ -6,6 +6,7 @@ import {
   LayoutDashboard,
   Users,
   TrendingUp,
+  Briefcase,
   CheckSquare,
   Settings,
   Zap,
@@ -17,6 +18,7 @@ const navItems = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/leads", label: "Leads", icon: Users },
   { href: "/deals", label: "Pipeline", icon: TrendingUp },
+  { href: "/projects", label: "Projects", icon: Briefcase },
   { href: "/tasks", label: "Tasks", icon: CheckSquare },
   { href: "/settings", label: "Settings", icon: Settings },
 ];

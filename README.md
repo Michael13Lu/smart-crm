@@ -54,6 +54,15 @@ Create, search, filter, and update leads with status tracking (New → Qualified
 ### 🏗 Deal Pipeline (Kanban)
 Visual drag-and-drop Kanban board with 5 deal stages. Move deals between stages, track deal value, and see where revenue is concentrated.
 
+### 💼 Client Projects (orders)
+Everything about a client order in one place:
+- **Requirements** — what the client asked for, as agreed.
+- **Estimate (calculation sheet)** — work items × hours × rate, prepared before work starts. When the client approves it, the estimate is **locked** and the agreed price is fixed; reopening it is recorded in the journal.
+- **Journal** — work reports with hours and progress, calls, client messages and **change requests**.
+- **Metrics** — estimate vs. hours actually spent, real hourly rate, win rate, and lessons learned per project, so every next estimate is more accurate.
+
+Statuses: Bid sent → Estimating → Approved → In progress → Client review → Completed / Cancelled.
+
 ### ✅ Task Management
 Create tasks linked to leads and deals. Set priorities (High / Medium / Low), assign owners, and mark as complete. Filter by status and due date.
 
@@ -176,7 +185,7 @@ Create `appsettings.Development.json` (or edit `appsettings.json`):
   "ConnectionStrings": {
     "DefaultConnection": "Host=localhost;Database=SmartCRM;Username=postgres;Password=postgres"
   },
-  "JwtSettings": {
+  "Jwt": {
     "Secret": "your-secret-key-at-least-32-chars",
     "Issuer": "SmartCRM",
     "Audience": "SmartCRM"
@@ -275,6 +284,14 @@ Base URL: `https://smart-crm-api-production.up.railway.app`
 | `GET` | `/api/tasks` | Any | List tasks |
 | `POST` | `/api/tasks` | Manager+ | Create task |
 | `PATCH` | `/api/tasks/{id}/complete` | Any | Toggle task complete |
+| `GET` | `/api/projects` | Any | List projects (filter by status/lead) |
+| `GET` | `/api/projects/insights` | Any | Win rate, estimate accuracy, real hourly rate |
+| `GET` | `/api/projects/{id}` | Any | Project with estimate, journal and metrics |
+| `POST` / `PUT` | `/api/projects[/{id}]` | Manager+ | Create / update project |
+| `POST` | `/api/projects/{id}/estimate` | Manager+ | Add estimate line (409 when locked) |
+| `POST` | `/api/projects/{id}/estimate/approve` | Manager+ | Client approved: lock estimate, fix price |
+| `POST` | `/api/projects/{id}/estimate/reopen` | Manager+ | Unlock estimate (logged) |
+| `POST` | `/api/projects/{id}/log` | Manager+ | Add journal entry (work report, call, change request…) |
 | `GET` | `/api/dashboard/stats` | Any | Dashboard metrics |
 | `GET` | `/api/activity` | Any | Recent activity feed |
 | `GET` | `/health` | Public | API health check |
@@ -307,6 +324,8 @@ This isn't a tutorial project. It's built to mirror real software that businesse
 | Zapier / n8n webhook integration | 🔜 Planned |
 | Mobile-responsive layout improvements | 🔜 Planned |
 | Custom pipeline stages per team | 🔜 Planned |
+| Client projects: estimate, journal, metrics | ✅ Done |
+| Printable estimate / progress report for the client (PDF) | 🔜 Planned |
 
 ---
 
