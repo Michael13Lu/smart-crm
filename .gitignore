@@ -23,3 +23,7 @@ Thumbs.db
 # ── IDE ───────────────────────────────────────────────────────
 .idea/
 *.swp
+
+# Local PostgreSQL data (personal CRM database)
+.pgdata/
+pg.log

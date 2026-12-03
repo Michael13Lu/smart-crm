@@ -5,6 +5,7 @@ public enum EntityType
     Lead,
     Deal,
     Task,
+    Project,
     User
 }
 

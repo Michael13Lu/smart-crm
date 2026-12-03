@@ -10,6 +10,7 @@ import { formatDate, formatRelativeTime, formatCurrency } from "@/lib/utils";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { CreateLeadModal } from "@/features/leads/CreateLeadModal";
 import { DealFormModal } from "@/features/deals/DealFormModal";
+import { LeadProjects } from "@/features/projects/LeadProjects";
 import { useAuth } from "@/lib/auth-context";
 import type { Lead, Deal } from "@/types";
 
@@ -216,6 +217,8 @@ export function LeadDetail({ id }: { id: string }) {
               </div>
             )}
 
+            <LeadProjects leadId={lead.id} canEdit={isManager} />
+
             {/* Deals linked to this lead */}
             <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
               <div className="flex items-center gap-2 mb-4">
@@ -362,7 +365,7 @@ export function LeadDetail({ id }: { id: string }) {
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 space-y-4">
             <h2 className="text-sm font-semibold text-gray-900">Delete Deal</h2>
             <p className="text-sm text-gray-600">
-              Delete <span className="font-medium text-gray-900">"{deleteDeal.title}"</span>? This cannot be undone.
+              Delete <span className="font-medium text-gray-900">&ldquo;{deleteDeal.title}&rdquo;</span>? This cannot be undone.
             </p>
             <div className="flex justify-end gap-2">
               <button

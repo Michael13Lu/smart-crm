@@ -11,6 +11,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Deal> Deals => Set<Deal>();
     public DbSet<TaskItem> Tasks => Set<TaskItem>();
     public DbSet<ActivityLog> ActivityLogs => Set<ActivityLog>();
+    public DbSet<Project> Projects => Set<Project>();
+    public DbSet<EstimateItem> EstimateItems => Set<EstimateItem>();
+    public DbSet<ProjectLogEntry> ProjectLogEntries => Set<ProjectLogEntry>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -78,6 +81,55 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
              .WithMany(u => u.ActivityLogs)
              .HasForeignKey(x => x.PerformedById)
              .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // Project (client order)
+        builder.Entity<Project>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Title).HasMaxLength(300).IsRequired();
+            e.Property(x => x.Platform).HasMaxLength(100);
+            e.Property(x => x.ProjectUrl).HasMaxLength(1000);
+            e.Property(x => x.Currency).HasMaxLength(3).IsRequired();
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.HourlyRate).HasPrecision(18, 2);
+            e.Property(x => x.ClientBudget).HasPrecision(18, 2);
+            e.Property(x => x.AgreedPrice).HasPrecision(18, 2);
+            e.Ignore(x => x.IsEstimateLocked);
+            e.HasIndex(x => x.Status);
+            e.HasOne(x => x.Lead)
+             .WithMany(l => l.Projects)
+             .HasForeignKey(x => x.LeadId)
+             .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        builder.Entity<EstimateItem>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Title).HasMaxLength(300).IsRequired();
+            e.Property(x => x.Hours).HasPrecision(10, 2);
+            e.Property(x => x.Rate).HasPrecision(18, 2);
+            e.HasOne(x => x.Project)
+             .WithMany(p => p.EstimateItems)
+             .HasForeignKey(x => x.ProjectId)
+             .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<ProjectLogEntry>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Summary).HasMaxLength(500).IsRequired();
+            e.Property(x => x.Type).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Hours).HasPrecision(10, 2);
+            e.HasIndex(x => new { x.ProjectId, x.Date });
+            e.HasOne(x => x.Project)
+             .WithMany(p => p.LogEntries)
+             .HasForeignKey(x => x.ProjectId)
+             .OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.CreatedBy)
+             .WithMany()
+             .HasForeignKey(x => x.CreatedById)
+             .OnDelete(DeleteBehavior.SetNull);
         });
 
         // Rename Identity tables for clarity

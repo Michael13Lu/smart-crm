@@ -58,6 +58,11 @@ public static class DbSeeder
         // Seed demo data only if tables are empty
         if (!await context.Leads.AnyAsync())
             await SeedDemoDataAsync(context, userManager);
+
+        // Demo projects only on the demo dataset (never on a personal database)
+        if (!await context.Projects.AnyAsync() &&
+            await context.Leads.AnyAsync(l => l.Email == "contact@acme.com"))
+            await SeedDemoProjectsAsync(context, userManager);
     }
 
     private static async Task EnsureUserAsync(
@@ -153,6 +158,100 @@ public static class DbSeeder
         };
 
         await context.ActivityLogs.AddRangeAsync(activityLogs);
+        await context.SaveChangesAsync();
+    }
+
+    private static async Task SeedDemoProjectsAsync(
+        AppDbContext context,
+        UserManager<ApplicationUser> userManager)
+    {
+        var admin = await userManager.FindByEmailAsync("admin@smartcrm.demo");
+        var acme = await context.Leads.FirstAsync(l => l.Email == "contact@acme.com");
+        var initech = await context.Leads.FirstOrDefaultAsync(l => l.Email == "sales@initech.com");
+        var now = DateTime.UtcNow;
+
+        var portal = new Project
+        {
+            Title = "Acme — customer portal (Next.js + .NET)",
+            Requirements = "Customer portal: login, order history, invoices as PDF, support tickets. Mobile-friendly.",
+            Status = ProjectStatus.InProgress,
+            Platform = "Direct",
+            Currency = "ILS",
+            HourlyRate = 220,
+            ClientBudget = 30000,
+            LeadId = acme.Id,
+            EstimateApprovedAt = now.AddDays(-20),
+            StartDate = now.AddDays(-18),
+            DueDate = now.AddDays(25),
+            ProgressPercent = 45,
+            CreatedAt = now.AddDays(-30),
+            UpdatedAt = now.AddDays(-1),
+            EstimateItems =
+            [
+                new() { Title = "Discovery & spec", Hours = 8, SortOrder = 0 },
+                new() { Title = "Auth & roles", Hours = 16, SortOrder = 1 },
+                new() { Title = "Orders & invoices (PDF)", Hours = 40, SortOrder = 2 },
+                new() { Title = "Support tickets", Hours = 24, SortOrder = 3 },
+                new() { Title = "Deploy, QA, docs", Hours = 16, SortOrder = 4 },
+            ],
+            LogEntries =
+            [
+                new() { Type = LogEntryType.Meeting, Date = now.AddDays(-28), Summary = "Kick-off call: scope and priorities agreed", Hours = 1.5m, CreatedById = admin?.Id },
+                new() { Type = LogEntryType.WorkReport, Date = now.AddDays(-18), Summary = "Spec written, repo and CI set up", Hours = 9, ProgressPercent = 10, CreatedById = admin?.Id },
+                new() { Type = LogEntryType.WorkReport, Date = now.AddDays(-10), Summary = "Auth, roles and user management done", Hours = 18, ProgressPercent = 30, CreatedById = admin?.Id },
+                new() { Type = LogEntryType.ChangeRequest, Date = now.AddDays(-6), Summary = "Client asked to add Hebrew (RTL) support", Details = "Not in the original estimate — to be priced separately.", CreatedById = admin?.Id },
+                new() { Type = LogEntryType.WorkReport, Date = now.AddDays(-1), Summary = "Order history list and filters", Hours = 14, ProgressPercent = 45, CreatedById = admin?.Id },
+            ],
+        };
+        portal.AgreedPrice = portal.EstimateItems.Sum(i => i.Hours) * portal.HourlyRate;
+
+        var landing = new Project
+        {
+            Title = "Initech — landing page + lead form",
+            Requirements = "One-page site with lead form sent to CRM, SEO basics.",
+            Status = ProjectStatus.Completed,
+            Platform = "XPlace",
+            Currency = "ILS",
+            HourlyRate = 200,
+            ClientBudget = 5000,
+            AgreedPrice = 4800,
+            LeadId = initech?.Id,
+            EstimateApprovedAt = now.AddDays(-50),
+            StartDate = now.AddDays(-48),
+            DueDate = now.AddDays(-38),
+            CompletedAt = now.AddDays(-36),
+            ProgressPercent = 100,
+            Retrospective = "Design rounds took longer than planned — next time include 2 revision rounds in the estimate.",
+            CreatedAt = now.AddDays(-55),
+            UpdatedAt = now.AddDays(-36),
+            EstimateItems =
+            [
+                new() { Title = "Layout & responsive design", Hours = 10, SortOrder = 0 },
+                new() { Title = "Lead form + CRM webhook", Hours = 8, SortOrder = 1 },
+                new() { Title = "SEO & deploy", Hours = 6, SortOrder = 2 },
+            ],
+            LogEntries =
+            [
+                new() { Type = LogEntryType.WorkReport, Date = now.AddDays(-45), Summary = "Layout done, 2 design revisions", Hours = 15, ProgressPercent = 50, CreatedById = admin?.Id },
+                new() { Type = LogEntryType.WorkReport, Date = now.AddDays(-39), Summary = "Form, webhook, SEO, deployed", Hours = 13, ProgressPercent = 100, CreatedById = admin?.Id },
+            ],
+        };
+
+        var bid = new Project
+        {
+            Title = "Globex — inventory dashboard",
+            Requirements = "Internal dashboard for stock levels with alerts.",
+            Status = ProjectStatus.Bid,
+            Platform = "Upwork",
+            Currency = "ILS",
+            HourlyRate = 220,
+            ClientBudget = 15000,
+            CreatedAt = now.AddDays(-3),
+            UpdatedAt = now.AddDays(-3),
+            LeadId = (await context.Leads.FirstOrDefaultAsync(l => l.Email == "info@globex.com"))?.Id,
+        };
+
+        context.Projects.AddRange(portal, landing, bid);
         await context.SaveChangesAsync();
     }
 }

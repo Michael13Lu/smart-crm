@@ -28,4 +28,5 @@ public class Lead
     // Navigation
     public ICollection<Deal> Deals { get; set; } = [];
     public ICollection<TaskItem> Tasks { get; set; } = [];
+    public ICollection<Project> Projects { get; set; } = [];
 }
