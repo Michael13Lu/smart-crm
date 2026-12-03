@@ -2,7 +2,6 @@
 
 > A production-quality CRM for small and medium businesses — built to manage clients, track deals, and automate workflows. Ready for AI agent integration.
 
-[![Live Demo](https://img.shields.io/badge/Live%20Demo-Vercel-black?logo=vercel)](https://frontend-peach-mu-96.vercel.app)
 [![API](https://img.shields.io/badge/API-Railway-purple?logo=railway)](https://smart-crm-api-production.up.railway.app/health)
 [![Stack](https://img.shields.io/badge/Stack-Next.js%20%2B%20ASP.NET%20Core-blue)](#tech-stack)
 
@@ -148,19 +147,23 @@ External Tools → REST API → Smart CRM
 ![Lead Detail](docs/screenshots/lead-detail.png)
 > Full contact info, notes, related tasks, and activity history for each lead.
 
-*Note: Screenshots are placed in `docs/screenshots/`. Run the app locally or visit the [live demo](https://frontend-peach-mu-96.vercel.app) to see it in action.*
+*Note: Screenshots are placed in `docs/screenshots/`. Run the app locally to see it in action (the deployed instance is private).*
 
 ---
 
 ## 🔑 Demo Accounts
 
-Try the live demo with these credentials:
+Demo accounts exist **only when running locally** (Development) or with `SEED_DEMO_DATA=true`:
 
 | Role | Email | Password | Access |
 |------|-------|----------|--------|
 | **Admin** | admin@smartcrm.demo | Demo@123! | Full access |
 | **Manager** | sarah@smartcrm.demo | Demo@123! | Create & edit |
 | **Viewer** | emily@smartcrm.demo | Demo@123! | Read-only |
+
+**Production is private.** Demo accounts are not created there (and are disabled if found). The first admin is created
+from `ADMIN_EMAIL` / `ADMIN_PASSWORD` set in the hosting dashboard; other users are added by the admin.
+Five wrong passwords lock an account for 15 minutes. The API refuses to start in production with the sample JWT secret.
 
 ---
 

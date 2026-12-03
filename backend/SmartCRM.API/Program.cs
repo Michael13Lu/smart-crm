@@ -29,6 +29,16 @@ var jwtSecret = Environment.GetEnvironmentVariable("JWT_SECRET");
 if (!string.IsNullOrEmpty(jwtSecret))
     builder.Configuration["Jwt:Secret"] = jwtSecret;
 
+// ── Security: never run outside Development with the sample JWT secret from appsettings ──
+var demoMode = builder.Environment.IsDevelopment()
+    || string.Equals(Environment.GetEnvironmentVariable("SEED_DEMO_DATA"), "true", StringComparison.OrdinalIgnoreCase);
+if (!builder.Environment.IsDevelopment())
+{
+    var secret = builder.Configuration["Jwt:Secret"] ?? "";
+    if (secret.Contains("ChangeInProduction") || secret.Length < 32)
+        throw new InvalidOperationException("Set a strong JWT_SECRET (32+ characters) before running in production.");
+}
+
 // ── Services ──────────────────────────────────────────────────
 builder.Services.AddDatabase(builder.Configuration);
 builder.Services.AddIdentityWithRoles();
@@ -79,7 +89,12 @@ using (var scope = app.Services.CreateScope())
 
     try
     {
-        await DbSeeder.SeedAsync(db, userManager, roleManager);
+        var notes = await DbSeeder.SeedAsync(db, userManager, roleManager, new SeedOptions(
+            DemoData: demoMode,
+            AdminEmail: Environment.GetEnvironmentVariable("ADMIN_EMAIL"),
+            AdminPassword: Environment.GetEnvironmentVariable("ADMIN_PASSWORD"),
+            AdminName: Environment.GetEnvironmentVariable("ADMIN_NAME")));
+        foreach (var note in notes) app.Logger.LogWarning("Seed: {Note}", note);
         app.Logger.LogInformation("✅ Database initialized successfully");
     }
     catch (Exception ex)

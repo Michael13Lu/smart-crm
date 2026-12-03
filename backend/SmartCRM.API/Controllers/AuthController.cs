@@ -18,12 +18,23 @@ public class AuthController(
     [HttpPost("login")]
     public async Task<ActionResult<AuthResponse>> Login([FromBody] LoginRequest request)
     {
+        var invalid = Unauthorized(new { message = "Invalid email or password" });
         var user = await userManager.FindByEmailAsync(request.Email);
-        if (user is null || !await userManager.CheckPasswordAsync(user, request.Password))
-            return Unauthorized(new { message = "Invalid email or password" });
+        if (user is null) return invalid;
 
-        if (!user.IsActive)
-            return Forbid();
+        if (await userManager.IsLockedOutAsync(user))
+            return StatusCode(StatusCodes.Status429TooManyRequests,
+                new { message = "Too many failed attempts. Try again in 15 minutes." });
+
+        if (!await userManager.CheckPasswordAsync(user, request.Password))
+        {
+            await userManager.AccessFailedAsync(user);
+            return invalid;
+        }
+        await userManager.ResetAccessFailedCountAsync(user);
+
+        // Disabled accounts (e.g. demo accounts in production) get the same answer as a wrong password
+        if (!user.IsActive) return invalid;
 
         var roles = await userManager.GetRolesAsync(user);
         var token = jwtService.GenerateToken(user, roles);

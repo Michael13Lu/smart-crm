@@ -5,15 +5,28 @@ using SmartCRM.Core.Entities;
 
 namespace SmartCRM.Infrastructure.Data;
 
+/// <summary>
+/// How the database is initialised.
+/// <para><b>DemoData</b> — public demo: demo users with the published password and sample data (local development).</para>
+/// <para>Otherwise (production): no demo users; the first admin comes from AdminEmail/AdminPassword
+/// (environment variables set by the owner, never committed), and leftover demo accounts are disabled.</para>
+/// </summary>
+public sealed record SeedOptions(bool DemoData, string? AdminEmail = null, string? AdminPassword = null, string? AdminName = null);
+
 public static class DbSeeder
 {
     public static readonly string[] Roles = ["Admin", "Manager", "Viewer"];
 
-    public static async Task SeedAsync(
+    /// <summary>Domain of the demo accounts whose password is published in the README.</summary>
+    public const string DemoDomain = "@smartcrm.demo";
+
+    public static async Task<IReadOnlyList<string>> SeedAsync(
         AppDbContext context,
         UserManager<ApplicationUser> userManager,
-        RoleManager<IdentityRole> roleManager)
+        RoleManager<IdentityRole> roleManager,
+        SeedOptions options)
     {
+        var notes = new List<string>();
         await context.Database.MigrateAsync();
 
         // Roles
@@ -23,7 +36,14 @@ public static class DbSeeder
                 await roleManager.CreateAsync(new IdentityRole(role));
         }
 
-        // Users
+        if (!options.DemoData)
+        {
+            await SecureAsync(userManager, options, notes);
+            await SyncRemindersAsync(context);
+            return notes;
+        }
+
+        // Demo users (public password — local development / demo only)
         await EnsureUserAsync(userManager, new ApplicationUser
         {
             UserName = "admin@smartcrm.demo",
@@ -66,6 +86,48 @@ public static class DbSeeder
             await SeedDemoProjectsAsync(context, userManager);
 
         await SyncRemindersAsync(context);
+        notes.Add("Demo mode: demo accounts and sample data are enabled.");
+        return notes;
+    }
+
+    /// <summary>Production: disable demo accounts, create the owner's admin account from environment variables.</summary>
+    private static async Task SecureAsync(UserManager<ApplicationUser> userManager, SeedOptions options, List<string> notes)
+    {
+        var demoUsers = userManager.Users.Where(u => u.Email!.EndsWith(DemoDomain) && u.IsActive).ToList();
+        foreach (var u in demoUsers)
+        {
+            u.IsActive = false;
+            await userManager.UpdateAsync(u);
+            await userManager.UpdateSecurityStampAsync(u);
+        }
+        if (demoUsers.Count > 0) notes.Add($"Disabled {demoUsers.Count} demo account(s).");
+
+        if (string.IsNullOrWhiteSpace(options.AdminEmail) || string.IsNullOrWhiteSpace(options.AdminPassword))
+        {
+            if (!userManager.Users.Any(u => u.IsActive))
+                notes.Add("No active users: set ADMIN_EMAIL and ADMIN_PASSWORD to create the first admin.");
+            return;
+        }
+
+        var email = options.AdminEmail.Trim();
+        if (await userManager.FindByEmailAsync(email) is not null) return; // never overwrite an existing account
+
+        var admin = new ApplicationUser
+        {
+            UserName = email,
+            Email = email,
+            FullName = string.IsNullOrWhiteSpace(options.AdminName) ? email.Split('@')[0] : options.AdminName.Trim(),
+            EmailConfirmed = true,
+        };
+        var result = await userManager.CreateAsync(admin, options.AdminPassword);
+        if (!result.Succeeded)
+        {
+            // Never log the password itself — only why it was rejected.
+            notes.Add("Admin account NOT created: " + string.Join("; ", result.Errors.Select(e => e.Description)));
+            return;
+        }
+        await userManager.AddToRoleAsync(admin, "Admin");
+        notes.Add($"Admin account created for {email}.");
     }
 
     /// <summary>Creates/updates reminders for all open projects. Idempotent — safe on every start.</summary>

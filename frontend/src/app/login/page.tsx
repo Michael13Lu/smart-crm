@@ -5,6 +5,9 @@ import { useRouter } from "next/navigation";
 import { Zap, AlertCircle } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 
+/** Demo quick-fill is shown only in demo builds (NEXT_PUBLIC_DEMO_MODE=true). Production shows a plain login form. */
+const DEMO_MODE = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
+
 const DEMO_ACCOUNTS = [
   { label: "Admin", email: "admin@smartcrm.demo", password: "Demo@123!" },
   { label: "Manager", email: "sarah@smartcrm.demo", password: "Demo@123!" },
@@ -14,8 +17,8 @@ const DEMO_ACCOUNTS = [
 export default function LoginPage() {
   const router = useRouter();
   const { login, user, isLoading } = useAuth();
-  const [email, setEmail] = useState("admin@smartcrm.demo");
-  const [password, setPassword] = useState("Demo@123!");
+  const [email, setEmail] = useState(DEMO_MODE ? DEMO_ACCOUNTS[0].email : "");
+  const [password, setPassword] = useState(DEMO_MODE ? DEMO_ACCOUNTS[0].password : "");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -30,8 +33,9 @@ export default function LoginPage() {
     try {
       await login(email, password);
       router.push("/dashboard");
-    } catch {
-      setError("Invalid email or password.");
+    } catch (err) {
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      setError(status === 429 ? "Too many failed attempts. Try again in 15 minutes." : "Invalid email or password.");
     } finally {
       setLoading(false);
     }
@@ -89,7 +93,7 @@ export default function LoginPage() {
           </div>
 
           {/* Demo quick-fill */}
-          <div className="mb-6 p-4 rounded-xl bg-indigo-50 border border-indigo-100">
+          {DEMO_MODE && <div className="mb-6 p-4 rounded-xl bg-indigo-50 border border-indigo-100">
             <p className="text-xs font-semibold text-indigo-700 mb-2 uppercase tracking-wide">
               Demo accounts
             </p>
@@ -108,7 +112,7 @@ export default function LoginPage() {
                 </button>
               ))}
             </div>
-          </div>
+          </div>}
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
@@ -151,10 +155,12 @@ export default function LoginPage() {
             </button>
           </form>
 
-          <p className="mt-6 text-center text-xs text-gray-400">
-            All demo accounts use password:{" "}
-            <span className="font-mono font-medium">Demo@123!</span>
-          </p>
+          {DEMO_MODE && (
+            <p className="mt-6 text-center text-xs text-gray-400">
+              All demo accounts use password:{" "}
+              <span className="font-mono font-medium">Demo@123!</span>
+            </p>
+          )}
         </div>
       </div>
     </div>

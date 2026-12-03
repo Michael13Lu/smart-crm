@@ -31,10 +31,14 @@ public static class ServiceExtensions
         {
             // Simplified password rules for demo purposes
             options.Password.RequireDigit = true;
-            options.Password.RequiredLength = 6;
+            options.Password.RequiredLength = 8;
             options.Password.RequireNonAlphanumeric = false;
             options.Password.RequireUppercase = false;
             options.User.RequireUniqueEmail = true;
+            // Brute-force protection: 5 wrong passwords lock the account for 15 minutes
+            options.Lockout.AllowedForNewUsers = true;
+            options.Lockout.MaxFailedAccessAttempts = 5;
+            options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
         })
         .AddEntityFrameworkStores<AppDbContext>()
         .AddDefaultTokenProviders();
