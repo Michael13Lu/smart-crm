@@ -6,9 +6,17 @@ using SmartCRM.Infrastructure.Data;
 var builder = WebApplication.CreateBuilder(args);
 
 // ── Hosting: override connection string from DATABASE_URL env var ──
-var databaseUrl = Environment.GetEnvironmentVariable("DATABASE_URL");
+// Tolerate copy-paste noise: surrounding spaces/quotes or a "psql '…'" snippet.
+var databaseUrl = Environment.GetEnvironmentVariable("DATABASE_URL")?.Trim();
+if (databaseUrl is not null && databaseUrl.StartsWith("psql ")) databaseUrl = databaseUrl[5..].Trim();
+databaseUrl = databaseUrl?.Trim('\'', '"');
+if (string.IsNullOrEmpty(databaseUrl) && !builder.Environment.IsDevelopment()
+    && (builder.Configuration.GetConnectionString("DefaultConnection") ?? "").Contains("localhost"))
+    throw new InvalidOperationException("DATABASE_URL is not set. Add the Postgres connection string in the hosting dashboard.");
 if (!string.IsNullOrEmpty(databaseUrl))
 {
+    if (databaseUrl.Contains(":****") || databaseUrl.Contains(":…@"))
+        throw new InvalidOperationException("DATABASE_URL contains a masked password. Copy it with the provider's copy button.");
     // Neon / Railway / Render give postgresql://user:password@host[:port]/db[?sslmode=require]
     var uri = new Uri(databaseUrl);
     var userInfo = uri.UserInfo.Split(':', 2);
@@ -19,7 +27,9 @@ if (!string.IsNullOrEmpty(databaseUrl))
         Database = uri.AbsolutePath.TrimStart('/'),
         Username = Uri.UnescapeDataString(userInfo[0]),
         Password = userInfo.Length > 1 ? Uri.UnescapeDataString(userInfo[1]) : null,
-        SslMode = Npgsql.SslMode.Require,
+        // TLS required unless the URL explicitly says otherwise (e.g. ?sslmode=disable for a local database)
+        SslMode = uri.Query.Contains("sslmode=disable", StringComparison.OrdinalIgnoreCase)
+            ? Npgsql.SslMode.Disable : Npgsql.SslMode.Require,
     }.ConnectionString;
     builder.Configuration["ConnectionStrings:DefaultConnection"] = connStr;
 }
@@ -100,6 +110,8 @@ using (var scope = app.Services.CreateScope())
     catch (Exception ex)
     {
         app.Logger.LogError(ex, "❌ Database initialization failed");
+        // In production a service without its database must not report itself healthy: fail the deploy instead.
+        if (!app.Environment.IsDevelopment()) throw;
     }
 }
 
