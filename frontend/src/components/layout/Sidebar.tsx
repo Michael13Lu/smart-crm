@@ -14,6 +14,7 @@ import {
   CalendarCheck,
   X,
   UserCog,
+  BarChart3,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useSidebar } from "@/components/layout/sidebar-context";
@@ -25,6 +26,7 @@ const navItems = [
   { href: "/deals", label: "Pipeline", icon: TrendingUp },
   { href: "/projects", label: "Orders", icon: Briefcase },
   { href: "/tasks", label: "Tasks", icon: CheckSquare },
+  { href: "/reports", label: "Income", icon: BarChart3 },
   { href: "/users", label: "Users", icon: UserCog, adminOnly: true },
   { href: "/settings", label: "Settings", icon: Settings },
 ];

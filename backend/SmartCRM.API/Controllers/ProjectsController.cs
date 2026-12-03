@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -283,11 +284,11 @@ public class ProjectsController(AppDbContext db, IActivityLogRepository activity
         {
             p.PrepaymentStatus = PrepaymentStatus.Received;
             p.PrepaymentAmount ??= r.Amount;
-            summary = $"Prepayment received: {r.Amount:0.##} {p.Currency}";
+            summary = $"Prepayment received: {r.Amount.ToString("0.##", CultureInfo.InvariantCulture)} {p.Currency}";
         }
         else
         {
-            summary = $"Payment received: {r.Amount:0.##} {p.Currency}";
+            summary = $"Payment received: {r.Amount.ToString("0.##", CultureInfo.InvariantCulture)} {p.Currency}";
             var covered = r.IsFinal || (p.AgreedPrice is { } price && p.PaidAmount >= price);
             if (covered && p.Status == ProjectStatus.Delivered)
             {
@@ -296,7 +297,7 @@ public class ProjectsController(AppDbContext db, IActivityLogRepository activity
             }
         }
 
-        Log(p, LogEntryType.Payment, summary, r.Note, date: date);
+        Log(p, LogEntryType.Payment, summary, r.Note, date: date).Amount = r.Amount;
         p.UpdatedAt = DateTime.UtcNow;
         SyncReminders(p);
 

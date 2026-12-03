@@ -134,6 +134,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.Summary).HasMaxLength(500).IsRequired();
             e.Property(x => x.Type).HasConversion<string>().HasMaxLength(20);
             e.Property(x => x.Hours).HasPrecision(10, 2);
+            e.Property(x => x.Amount).HasPrecision(12, 2);
             e.HasIndex(x => new { x.ProjectId, x.Date });
             e.HasOne(x => x.Project)
              .WithMany(p => p.LogEntries)

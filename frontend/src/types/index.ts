@@ -314,3 +314,41 @@ export interface TimerStopResult {
   hours: number;
   logged: boolean; // false when it ran under a minute
 }
+
+// ── Reports ───────────────────────────────────────────────────
+export interface MonthIncome {
+  month: string; // yyyy-MM (UTC)
+  currency: string;
+  received: number;
+  payments: number;
+  hours: number;
+  ordersPaid: number;
+}
+
+export interface Outstanding {
+  currency: string;
+  awaitingPayment: number;
+  awaitingOrders: number;
+  overdue: number;
+  overdueOrders: number;
+}
+
+export interface PaymentRow {
+  date: string;
+  projectId: string;
+  projectTitle: string;
+  client?: string | null;
+  currency: string;
+  amount: number;
+  summary: string;
+  note?: string | null;
+}
+
+export interface IncomeReport {
+  fromMonth: string;
+  toMonth: string;
+  currencies: string[];
+  months: MonthIncome[];
+  outstanding: Outstanding[];
+  payments: PaymentRow[];
+}

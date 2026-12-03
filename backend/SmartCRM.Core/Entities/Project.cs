@@ -153,6 +153,9 @@ public class ProjectLogEntry
     public string? Details { get; set; }
     public decimal Hours { get; set; }
 
+    /// <summary>Money received, for Payment entries (in the project's currency).</summary>
+    public decimal? Amount { get; set; }
+
     /// <summary>Progress snapshot recorded with this entry (updates the project when set).</summary>
     public int? ProgressPercent { get; set; }
 

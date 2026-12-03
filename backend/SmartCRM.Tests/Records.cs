@@ -10,3 +10,8 @@ public record TimerView(Guid ProjectId, string ProjectTitle, DateTime StartedAt)
 public record TimerStopView(Guid ProjectId, decimal Hours, bool Logged);
 public record MoneyView(string Currency, decimal Received, decimal AwaitingPayment, decimal InProgress);
 public record InsightsView(int TotalProjects, IReadOnlyList<MoneyView> Money);
+public record MonthIncomeView(string Month, string Currency, decimal Received, int Payments, decimal Hours, int OrdersPaid);
+public record OutstandingView(string Currency, decimal AwaitingPayment, int AwaitingOrders, decimal Overdue, int OverdueOrders);
+public record PaymentRowView(DateTime Date, Guid ProjectId, string ProjectTitle, string Currency, decimal Amount, string Summary, string? Note);
+public record IncomeReportView(string FromMonth, string ToMonth, IReadOnlyList<string> Currencies,
+    IReadOnlyList<MonthIncomeView> Months, IReadOnlyList<OutstandingView> Outstanding, IReadOnlyList<PaymentRowView> Payments);
