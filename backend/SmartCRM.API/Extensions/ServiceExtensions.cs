@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
@@ -70,6 +71,29 @@ public static class ServiceExtensions
                 ValidAudience = config["Jwt:Audience"],
                 ValidateLifetime = true,
                 ClockSkew = TimeSpan.Zero,
+            };
+            // A token lives for an hour: check the account on every request, so that a disabled user
+            // loses access at once and a role change applies without signing in again.
+            options.Events = new JwtBearerEvents
+            {
+                OnTokenValidated = async context =>
+                {
+                    var principal = context.Principal!;
+                    var userId = principal.FindFirstValue(ClaimTypes.NameIdentifier)
+                        ?? principal.FindFirstValue(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub);
+                    var userManager = context.HttpContext.RequestServices.GetRequiredService<UserManager<ApplicationUser>>();
+                    var user = userId is null ? null : await userManager.FindByIdAsync(userId);
+                    if (user is null || !user.IsActive)
+                    {
+                        context.Fail("Account is disabled.");
+                        return;
+                    }
+                    var identity = (ClaimsIdentity)principal.Identity!;
+                    foreach (var stale in identity.FindAll(identity.RoleClaimType).ToList())
+                        identity.RemoveClaim(stale);
+                    foreach (var role in await userManager.GetRolesAsync(user))
+                        identity.AddClaim(new Claim(identity.RoleClaimType, role));
+                },
             };
         });
 

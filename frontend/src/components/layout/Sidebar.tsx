@@ -13,6 +13,7 @@ import {
   LogOut,
   CalendarCheck,
   X,
+  UserCog,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useSidebar } from "@/components/layout/sidebar-context";
@@ -24,13 +25,14 @@ const navItems = [
   { href: "/deals", label: "Pipeline", icon: TrendingUp },
   { href: "/projects", label: "Orders", icon: Briefcase },
   { href: "/tasks", label: "Tasks", icon: CheckSquare },
+  { href: "/users", label: "Users", icon: UserCog, adminOnly: true },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
 export function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, logout } = useAuth();
+  const { user, logout, isAdmin } = useAuth();
   const { open, setOpen } = useSidebar();
   const close = () => setOpen(false);
 
@@ -60,7 +62,7 @@ export function Sidebar() {
 
       {/* Nav */}
       <nav className="flex-1 px-3 py-4 space-y-0.5 overflow-y-auto">
-        {navItems.map(({ href, label, icon: Icon }) => {
+        {navItems.filter((item) => !item.adminOnly || isAdmin).map(({ href, label, icon: Icon }) => {
           const active = pathname === href || pathname.startsWith(href + "/");
           return (
             <Link

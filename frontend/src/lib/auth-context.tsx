@@ -35,6 +35,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (storedToken && storedUser) {
       setToken(storedToken);
       setUser(JSON.parse(storedUser));
+      // The role may have been changed by an administrator since the last visit: refresh it.
+      authService.me().then((profile) => {
+        localStorage.setItem("user", JSON.stringify(profile));
+        setUser(profile);
+      }).catch(() => { /* a 401 is handled by the axios interceptor */ });
     }
     setIsLoading(false);
   }, []);

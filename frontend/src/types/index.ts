@@ -10,6 +10,10 @@ export interface User {
   createdAt: string;
 }
 
+export interface ManagedUser extends User {
+  isLockedOut: boolean;
+}
+
 export interface AuthResponse {
   token: string;
   email: string;
