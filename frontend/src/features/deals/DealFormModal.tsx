@@ -63,7 +63,7 @@ export function DealFormModal({ open, onClose, deal, initialStage, initialLeadId
       setError("");
       setTimeout(() => titleRef.current?.focus(), 50);
     }
-  }, [open, deal, initialStage]);
+  }, [open, deal, initialStage, initialLeadId]);
 
   useEffect(() => {
     if (!open) return;

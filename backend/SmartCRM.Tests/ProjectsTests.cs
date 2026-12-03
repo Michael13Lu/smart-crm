@@ -1,0 +1,101 @@
+using System.Net;
+
+namespace SmartCRM.Tests;
+
+public class ProjectsTests(CrmApp app) : IClassFixture<CrmApp>
+{
+    private async Task<(HttpClient client, ProjectView project)> CreateOrder(string currency, decimal agreedPrice, string status = "InProgress")
+    {
+        var client = await app.ClientFor(CrmApp.Manager);
+        var res = await client.PostJson("/api/projects", new
+        {
+            title = $"Order {Guid.NewGuid():N}",
+            currency,
+            agreedPrice,
+            status,
+        });
+        Assert.Equal(HttpStatusCode.Created, res.StatusCode);
+        return (client, await res.Read<ProjectView>());
+    }
+
+    [Fact]
+    public async Task Viewer_can_read_orders_but_not_change_them()
+    {
+        var viewer = await app.ClientFor(CrmApp.Viewer);
+        Assert.Equal(HttpStatusCode.OK, (await viewer.GetAsync("/api/projects")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PostJson("/api/projects", new { title = "Nope" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Only_an_admin_can_delete_an_order()
+    {
+        var (manager, project) = await CreateOrder("USD", 100);
+        Assert.Equal(HttpStatusCode.Forbidden, (await manager.DeleteAsync($"/api/projects/{project.Id}")).StatusCode);
+
+        var admin = await app.ClientFor(CrmApp.Admin);
+        Assert.True((await admin.DeleteAsync($"/api/projects/{project.Id}")).IsSuccessStatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync($"/api/projects/{project.Id}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Paying_the_full_price_of_a_delivered_order_marks_it_paid()
+    {
+        var (client, project) = await CreateOrder("USD", 500, status: "Delivered");
+
+        var partial = await (await client.PostJson($"/api/projects/{project.Id}/payments", new { amount = 200 })).Read<ProjectView>();
+        Assert.Equal("Delivered", partial.Status);
+        Assert.Equal(200, partial.PaidAmount);
+        Assert.Null(partial.PaidAt);
+
+        var rest = await (await client.PostJson($"/api/projects/{project.Id}/payments", new { amount = 300 })).Read<ProjectView>();
+        Assert.Equal("Paid", rest.Status);
+        Assert.Equal(500, rest.PaidAmount);
+        Assert.NotNull(rest.PaidAt);
+    }
+
+    [Fact]
+    public async Task A_final_payment_closes_the_order_even_below_the_agreed_price()
+    {
+        var (client, project) = await CreateOrder("EUR", 1000, status: "Delivered");
+        var paid = await (await client.PostJson($"/api/projects/{project.Id}/payments", new { amount = 900, isFinal = true })).Read<ProjectView>();
+        Assert.Equal("Paid", paid.Status);
+        Assert.Equal(900, paid.PaidAmount);
+    }
+
+    [Fact]
+    public async Task A_prepayment_is_recorded_without_closing_the_order()
+    {
+        var (client, project) = await CreateOrder("USD", 800);
+        var paid = await (await client.PostJson($"/api/projects/{project.Id}/payments", new { amount = 240, isPrepayment = true })).Read<ProjectView>();
+        Assert.Equal("InProgress", paid.Status);
+        Assert.Equal("Received", paid.PrepaymentStatus);
+        Assert.Equal(240, paid.PaidAmount);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-10)]
+    public async Task A_payment_must_be_positive(decimal amount)
+    {
+        var (client, project) = await CreateOrder("USD", 100);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostJson($"/api/projects/{project.Id}/payments", new { amount })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Insights_never_add_up_different_currencies()
+    {
+        var client = await app.ClientFor(CrmApp.Manager);
+        var before = await (await client.GetAsync("/api/projects/insights")).Read<InsightsView>();
+        decimal Received(InsightsView v, string cur) => v.Money.FirstOrDefault(m => m.Currency == cur)?.Received ?? 0;
+
+        var (_, ils) = await CreateOrder("ILS", 1000);
+        var (_, usd) = await CreateOrder("USD", 1000);
+        await client.PostJson($"/api/projects/{ils.Id}/payments", new { amount = 180 });
+        await client.PostJson($"/api/projects/{usd.Id}/payments", new { amount = 50 });
+
+        var after = await (await client.GetAsync("/api/projects/insights")).Read<InsightsView>();
+        Assert.Equal(180, Received(after, "ILS") - Received(before, "ILS"));
+        Assert.Equal(50, Received(after, "USD") - Received(before, "USD"));
+        Assert.Equal(after.Money.Count, after.Money.Select(m => m.Currency).Distinct().Count());
+    }
+}

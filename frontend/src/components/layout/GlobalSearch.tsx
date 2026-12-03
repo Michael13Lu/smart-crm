@@ -33,20 +33,19 @@ interface Props {
 export function GlobalSearch({ open, onClose }: Props) {
   const router = useRouter();
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<SearchResult[]>([]);
-  const [loading, setLoading] = useState(false);
+  // Results with the query they belong to: "loading" is simply "the latest query has no results yet".
+  const [found, setFound] = useState<{ query: string; items: SearchResult[] }>({ query: "", items: [] });
   const [selected, setSelected] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const debouncedQuery = useDebounce(query, 250);
 
-  // Focus input when opened
+  const searching = debouncedQuery.trim() !== "";
+  const results = searching && found.query === debouncedQuery ? found.items : [];
+  const loading = searching && found.query !== debouncedQuery;
+
+  // Focus input when opened (the Header mounts this only while open, so state starts fresh)
   useEffect(() => {
-    if (open) {
-      setQuery("");
-      setResults([]);
-      setSelected(0);
-      setTimeout(() => inputRef.current?.focus(), 50);
-    }
+    if (open) setTimeout(() => inputRef.current?.focus(), 50);
   }, [open]);
 
   // Close on Escape
@@ -61,12 +60,8 @@ export function GlobalSearch({ open, onClose }: Props) {
 
   // Search when query changes
   useEffect(() => {
-    if (!debouncedQuery.trim()) {
-      setResults([]);
-      return;
-    }
+    if (!debouncedQuery.trim()) return;
     const q = debouncedQuery.toLowerCase();
-    setLoading(true);
 
     Promise.allSettled([
       leadsService.getAll({ search: debouncedQuery }),
@@ -120,9 +115,8 @@ export function GlobalSearch({ open, onClose }: Props) {
           });
       }
 
-      setResults(out);
+      setFound({ query: debouncedQuery, items: out });
       setSelected(0);
-      setLoading(false);
     });
   }, [debouncedQuery]);
 
@@ -193,7 +187,7 @@ export function GlobalSearch({ open, onClose }: Props) {
             )}
             {!loading && results.length === 0 && (
               <div className="px-4 py-8 text-center text-sm text-gray-400">
-                No results for <span className="font-medium text-gray-600">"{query}"</span>
+                No results for <span className="font-medium text-gray-600">&ldquo;{query}&rdquo;</span>
               </div>
             )}
             {!loading && results.map((r, i) => (

@@ -83,7 +83,7 @@ export function Header({ title }: HeaderProps) {
         </div>
       </header>
 
-      <GlobalSearch open={searchOpen} onClose={() => setSearchOpen(false)} />
+      {searchOpen && <GlobalSearch open onClose={() => setSearchOpen(false)} />}
     </>
   );
 }

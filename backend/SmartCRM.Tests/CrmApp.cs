@@ -1,0 +1,88 @@
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Npgsql;
+
+// The app reads its connection string from environment variables while it starts, so test classes
+// (each with its own database) must not start in parallel.
+[assembly: CollectionBehavior(DisableTestParallelization = true)]
+
+namespace SmartCRM.Tests;
+
+/// <summary>
+/// Runs the real API (Development mode, demo data) against a fresh Postgres database
+/// that is created for one test class and dropped afterwards.
+/// Server: TEST_DB_CONNECTION, default localhost:5433 (local) — CI sets its own.
+/// </summary>
+public sealed class CrmApp : WebApplicationFactory<Program>, IAsyncLifetime
+{
+    public const string DemoPassword = "Demo@123!";
+    public const string Admin = "admin@smartcrm.demo";
+    public const string Manager = "sarah@smartcrm.demo";
+    public const string Viewer = "emily@smartcrm.demo";
+
+    public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() },
+    };
+
+    private readonly string _server;
+    private readonly string _database = $"smartcrm_test_{Guid.NewGuid():N}";
+
+    public CrmApp()
+    {
+        _server = Environment.GetEnvironmentVariable("TEST_DB_CONNECTION")
+            ?? "Host=localhost;Port=5433;Username=postgres;Password=postgres";
+        var cs = new NpgsqlConnectionStringBuilder(_server) { Database = _database }.ConnectionString;
+        Environment.SetEnvironmentVariable("DATABASE_URL", null);
+        Environment.SetEnvironmentVariable("ConnectionStrings__DefaultConnection", cs);
+    }
+
+    /// <summary>Starts the app: migrations and demo seed run on start.</summary>
+    public Task InitializeAsync()
+    {
+        _ = Server;
+        return Task.CompletedTask;
+    }
+
+    public new async Task DisposeAsync()
+    {
+        await base.DisposeAsync();
+        NpgsqlConnection.ClearAllPools();
+        await using var conn = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(_server) { Database = "postgres" }.ConnectionString);
+        await conn.OpenAsync();
+        await using var cmd = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{_database}\" WITH (FORCE)", conn);
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    public Task<HttpResponseMessage> LoginRaw(string email, string password) =>
+        CreateClient().PostAsJsonAsync("/api/auth/login", new { email, password });
+
+    /// <summary>A client signed in as the given user.</summary>
+    public async Task<HttpClient> ClientFor(string email, string password = DemoPassword)
+    {
+        var res = await LoginRaw(email, password);
+        res.EnsureSuccessStatusCode();
+        var body = await res.Content.ReadFromJsonAsync<JsonElement>(Json);
+        var client = CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", body.GetProperty("token").GetString());
+        return client;
+    }
+}
+
+public static class HttpExtensions
+{
+    public static async Task<T> Read<T>(this HttpResponseMessage res) =>
+        (await res.Content.ReadFromJsonAsync<T>(CrmApp.Json))!;
+
+    public static Task<HttpResponseMessage> PostJson(this HttpClient c, string url, object body) =>
+        c.PostAsJsonAsync(url, body, CrmApp.Json);
+
+    public static Task<HttpResponseMessage> PutJson(this HttpClient c, string url, object body) =>
+        c.PutAsJsonAsync(url, body, CrmApp.Json);
+
+    public static Task<HttpResponseMessage> PatchJson(this HttpClient c, string url, object body) =>
+        c.PatchAsJsonAsync(url, body, CrmApp.Json);
+}

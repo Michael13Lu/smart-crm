@@ -293,7 +293,7 @@ export function TasksList() {
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 space-y-4">
             <h2 className="text-sm font-semibold text-gray-900">Delete Task</h2>
             <p className="text-sm text-gray-600">
-              Are you sure you want to delete <span className="font-medium text-gray-900">"{deleteTask.title}"</span>? This cannot be undone.
+              Are you sure you want to delete <span className="font-medium text-gray-900">&ldquo;{deleteTask.title}&rdquo;</span>? This cannot be undone.
             </p>
             <div className="flex justify-end gap-2">
               <button

@@ -41,13 +41,10 @@ function DonutChart({ segments, total }: { segments: Segment[]; total: number })
     );
   }
 
-  let cumulative = 0;
-  const slices = active.map((s) => {
+  const slices = active.map((s, i) => {
     const pct = s.value / total;
-    const dashLen = pct * C;
-    const dashOffset = -cumulative * C;
-    cumulative += pct;
-    return { ...s, pct, dashLen, dashOffset };
+    const before = active.slice(0, i).reduce((sum, x) => sum + x.value, 0) / total;
+    return { ...s, pct, dashLen: pct * C, dashOffset: -before * C };
   });
 
   return (

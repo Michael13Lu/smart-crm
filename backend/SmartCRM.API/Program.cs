@@ -121,3 +121,6 @@ using (var scope = app.Services.CreateScope())
 }
 
 app.Run();
+
+// Lets the integration tests start the app (WebApplicationFactory<Program>).
+public partial class Program;

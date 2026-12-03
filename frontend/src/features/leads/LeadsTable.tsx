@@ -23,11 +23,13 @@ export function LeadsTable() {
   const [leads, setLeads] = useState<Lead[]>([]);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<LeadStatus | "all">("all");
-  const [loading, setLoading] = useState(true);
+  // Which filter the shown list belongs to: while it differs from the current one, a load is in flight.
+  const filterKey = `${statusFilter}|${search}`;
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const loading = loadedKey !== filterKey;
   const [showCreateModal, setShowCreateModal] = useState(false);
 
   useEffect(() => {
-    setLoading(true);
     leadsService
       .getAll({
         status: statusFilter !== "all" ? statusFilter : undefined,
@@ -35,7 +37,7 @@ export function LeadsTable() {
       })
       .then(setLeads)
       .catch(console.error)
-      .finally(() => setLoading(false));
+      .finally(() => setLoadedKey(`${statusFilter}|${search}`));
   }, [search, statusFilter]);
 
   return (
