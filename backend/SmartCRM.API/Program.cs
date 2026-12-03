@@ -6,10 +6,15 @@ using SmartCRM.Infrastructure.Data;
 var builder = WebApplication.CreateBuilder(args);
 
 // ── Hosting: override connection string from DATABASE_URL env var ──
-// Tolerate copy-paste noise: surrounding spaces/quotes or a "psql '…'" snippet.
-var databaseUrl = Environment.GetEnvironmentVariable("DATABASE_URL")?.Trim();
-if (databaseUrl is not null && databaseUrl.StartsWith("psql ")) databaseUrl = databaseUrl[5..].Trim();
-databaseUrl = databaseUrl?.Trim('\'', '"');
+// Tolerate copy-paste noise: take the postgres:// link out of whatever was pasted
+// (spaces, quotes, "psql '…'", "DATABASE_URL=…" from a .env snippet).
+var rawDatabaseUrl = Environment.GetEnvironmentVariable("DATABASE_URL");
+var databaseUrl = string.IsNullOrWhiteSpace(rawDatabaseUrl)
+    ? null
+    : System.Text.RegularExpressions.Regex.Match(rawDatabaseUrl, @"postgres(?:ql)?://[^\s'""]+").Value;
+if (!string.IsNullOrWhiteSpace(rawDatabaseUrl) && string.IsNullOrEmpty(databaseUrl))
+    throw new InvalidOperationException(
+        "DATABASE_URL does not contain a postgresql://… link. Paste the connection string from the database provider.");
 if (string.IsNullOrEmpty(databaseUrl) && !builder.Environment.IsDevelopment()
     && (builder.Configuration.GetConnectionString("DefaultConnection") ?? "").Contains("localhost"))
     throw new InvalidOperationException("DATABASE_URL is not set. Add the Postgres connection string in the hosting dashboard.");
