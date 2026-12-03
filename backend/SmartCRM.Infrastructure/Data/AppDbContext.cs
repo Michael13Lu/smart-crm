@@ -17,6 +17,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<ProjectQuestion> ProjectQuestions => Set<ProjectQuestion>();
     public DbSet<ProjectResource> ProjectResources => Set<ProjectResource>();
     public DbSet<Reminder> Reminders => Set<Reminder>();
+    public DbSet<WorkTimer> WorkTimers => Set<WorkTimer>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -180,6 +181,14 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
              .WithMany(p => p.Reminders)
              .HasForeignKey(x => x.ProjectId)
              .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // One running timer per user; it goes away with its project.
+        builder.Entity<WorkTimer>(e =>
+        {
+            e.HasKey(x => x.UserId);
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Project).WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
         });
 
         // Rename Identity tables for clarity

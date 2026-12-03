@@ -5,6 +5,7 @@ import { Menu, Search } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { GlobalSearch } from "@/components/layout/GlobalSearch";
 import { NotificationsBell } from "@/components/layout/NotificationsBell";
+import { HeaderTimer } from "@/components/layout/TimerControl";
 import { useSidebar } from "@/components/layout/sidebar-context";
 
 interface HeaderProps {
@@ -57,6 +58,9 @@ export function Header({ title }: HeaderProps) {
           >
             <Search className="w-5 h-5" />
           </button>
+
+          {/* Running work timer */}
+          <HeaderTimer />
 
           {/* Reminders */}
           <NotificationsBell />

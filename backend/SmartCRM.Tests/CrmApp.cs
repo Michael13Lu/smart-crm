@@ -3,7 +3,9 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using SmartCRM.Infrastructure.Data;
 
 // The app reads its connection string from environment variables while it starts, so test classes
 // (each with its own database) must not start in parallel.
@@ -59,6 +61,15 @@ public sealed class CrmApp : WebApplicationFactory<Program>, IAsyncLifetime
 
     public Task<HttpResponseMessage> LoginRaw(string email, string password) =>
         CreateClient().PostAsJsonAsync("/api/auth/login", new { email, password });
+
+    /// <summary>Direct database access for arranging a test (e.g. moving a timer back in time).</summary>
+    public async Task WithDb(Func<AppDbContext, Task> action)
+    {
+        using var scope = Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await action(db);
+        await db.SaveChangesAsync();
+    }
 
     /// <summary>A client signed in as the given user.</summary>
     public async Task<HttpClient> ClientFor(string email, string password = DemoPassword)

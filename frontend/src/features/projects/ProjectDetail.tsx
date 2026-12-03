@@ -9,6 +9,8 @@ import {
 import { apiError, projectsService, remindersService } from "@/services/projects.service";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useAuth } from "@/lib/auth-context";
+import { useTimer } from "@/components/layout/timer-context";
+import { ProjectTimerButton } from "@/components/layout/TimerControl";
 import { formatDate, formatHours, formatMoney, toDateInput } from "@/lib/utils";
 import { ProjectFormModal } from "./ProjectFormModal";
 import { NA, PROJECT_STATUSES, REMINDER_LABELS } from "./constants";
@@ -31,9 +33,17 @@ export function ProjectDetail({ id }: { id: string }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const { lastLogged } = useTimer();
+
   useEffect(() => {
     projectsService.getById(id).then(setProject).catch(() => setNotFound(true));
   }, [id]);
+
+  // The timer wrote hours into this order's journal (from here or the header): show them.
+  useEffect(() => {
+    if (lastLogged?.logged && lastLogged.projectId === id)
+      projectsService.getById(id).then(setProject).catch(() => { /* keep the current view */ });
+  }, [lastLogged, id]);
 
   async function run(action: () => Promise<Project>, fallback: string) {
     setBusy(true);
@@ -116,6 +126,7 @@ export function ProjectDetail({ id }: { id: string }) {
                   {PROJECT_STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
                 </select>
               ) : <StatusBadge type="project" status={project.status} />}
+              {isManager && <ProjectTimerButton projectId={project.id} />}
               {isManager && (
                 <button onClick={() => setEditOpen(true)}
                   className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-gray-200 text-sm font-medium text-gray-600 hover:bg-gray-50">

@@ -497,6 +497,81 @@ public class ProjectsController(AppDbContext db, IActivityLogRepository activity
         return Ok(await LoadDetail(id));
     }
 
+    // ── Work timer ───────────────────────────────────────────
+
+    /// <summary>The signed-in user's running timer, or 204 when none runs.</summary>
+    [HttpGet("timer")]
+    [Authorize(Roles = "Admin,Manager")]
+    public async Task<ActionResult<WorkTimerDto>> GetTimer()
+    {
+        var timer = await db.WorkTimers.Include(t => t.Project).AsNoTracking()
+            .FirstOrDefaultAsync(t => t.UserId == CurrentUserId);
+        return timer is null ? NoContent() : Ok(new WorkTimerDto(timer.ProjectId, timer.Project.Title, timer.StartedAt));
+    }
+
+    /// <summary>Starts timing this order. A timer running on another order is stopped and logged first.</summary>
+    [HttpPost("{id:guid}/timer/start")]
+    [Authorize(Roles = "Admin,Manager")]
+    public async Task<ActionResult<WorkTimerDto>> StartTimer(Guid id)
+    {
+        var project = await db.Projects.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id);
+        if (project is null) return NotFound();
+
+        var running = await db.WorkTimers.FirstOrDefaultAsync(t => t.UserId == CurrentUserId);
+        if (running?.ProjectId == id) return Ok(new WorkTimerDto(id, project.Title, running.StartedAt));
+        if (running is not null) await StopAndLog(running, null);
+
+        var timer = new WorkTimer { UserId = CurrentUserId, ProjectId = id, StartedAt = DateTime.UtcNow };
+        db.WorkTimers.Add(timer);
+        await db.SaveChangesAsync();
+        return Ok(new WorkTimerDto(id, project.Title, timer.StartedAt));
+    }
+
+    /// <summary>Stops the timer and writes the time into the order journal as a work report.</summary>
+    [HttpPost("timer/stop")]
+    [Authorize(Roles = "Admin,Manager")]
+    public async Task<ActionResult<TimerStopResultDto>> StopTimer([FromBody] StopTimerRequest? r)
+    {
+        var running = await db.WorkTimers.FirstOrDefaultAsync(t => t.UserId == CurrentUserId);
+        if (running is null) return NotFound("No timer is running.");
+        var result = await StopAndLog(running, r?.Summary);
+        await db.SaveChangesAsync();
+        return Ok(result);
+    }
+
+    /// <summary>Discards the running timer without logging anything (started by mistake).</summary>
+    [HttpDelete("timer")]
+    [Authorize(Roles = "Admin,Manager")]
+    public async Task<IActionResult> CancelTimer()
+    {
+        var running = await db.WorkTimers.FirstOrDefaultAsync(t => t.UserId == CurrentUserId);
+        if (running is null) return NotFound("No timer is running.");
+        db.WorkTimers.Remove(running);
+        await db.SaveChangesAsync();
+        return NoContent();
+    }
+
+    /// <summary>Removes the timer and, if it ran a minute or more, logs the time (caller saves).</summary>
+    private async Task<TimerStopResultDto> StopAndLog(WorkTimer timer, string? summary)
+    {
+        var now = DateTime.UtcNow;
+        var minutes = (int)Math.Floor((now - timer.StartedAt).TotalMinutes);
+        db.WorkTimers.Remove(timer);
+        if (minutes < 1) return new TimerStopResultDto(timer.ProjectId, 0, Logged: false);
+
+        var hours = Math.Round(minutes / 60m, 2);
+        var p = await LoadForUpdate(timer.ProjectId);
+        if (p is null) return new TimerStopResultDto(timer.ProjectId, 0, Logged: false);
+
+        var text = string.IsNullOrWhiteSpace(summary) ? $"Work session ({minutes} min, timer)" : summary.Trim();
+        Log(p, LogEntryType.WorkReport, text, hours: hours, date: now);
+        if (p.Status == ProjectStatus.Agreed) ChangeStatus(p, ProjectStatus.InProgress, now);
+        p.UpdatedAt = now;
+        SyncReminders(p);
+        await activity.LogAsync($"Logged {hours:0.##} h with the timer", EntityType.Project, p.Id, p.Title, CurrentUserId);
+        return new TimerStopResultDto(p.Id, hours, Logged: true);
+    }
+
     // ── Journal ──────────────────────────────────────────────
 
     [HttpPost("{id:guid}/log")]

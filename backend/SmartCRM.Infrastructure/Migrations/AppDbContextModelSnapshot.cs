@@ -735,6 +735,24 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.ToTable("Tasks");
                 });
 
+            modelBuilder.Entity("SmartCRM.Core.Entities.WorkTimer", b =>
+                {
+                    b.Property<string>("UserId")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("UserId");
+
+                    b.HasIndex("ProjectId");
+
+                    b.ToTable("WorkTimers");
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>
                 {
                     b.HasOne("Microsoft.AspNetCore.Identity.IdentityRole", null)
@@ -918,6 +936,25 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.Navigation("RelatedDeal");
 
                     b.Navigation("RelatedLead");
+                });
+
+            modelBuilder.Entity("SmartCRM.Core.Entities.WorkTimer", b =>
+                {
+                    b.HasOne("SmartCRM.Core.Entities.Project", "Project")
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("SmartCRM.Core.Entities.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Project");
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("SmartCRM.Core.Entities.ApplicationUser", b =>

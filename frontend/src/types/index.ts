@@ -301,3 +301,16 @@ export interface ProjectInput {
   expectedPaymentAt?: string | null;
   leadId?: string | null;
 }
+
+// ── Work timer ────────────────────────────────────────────────
+export interface WorkTimer {
+  projectId: string;
+  projectTitle: string;
+  startedAt: string;
+}
+
+export interface TimerStopResult {
+  projectId: string;
+  hours: number;
+  logged: boolean; // false when it ran under a minute
+}

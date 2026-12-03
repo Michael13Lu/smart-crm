@@ -253,3 +253,11 @@ public record CurrencyMoneyDto(
     decimal InProgress,
     decimal? AvgEffectiveHourlyRate
 );
+
+/// <summary>The signed-in user's running timer.</summary>
+public record WorkTimerDto(Guid ProjectId, string ProjectTitle, DateTime StartedAt);
+
+/// <summary>What the stopped timer wrote: hours are rounded to minutes; under a minute nothing is logged.</summary>
+public record TimerStopResultDto(Guid ProjectId, decimal Hours, bool Logged);
+
+public record StopTimerRequest(string? Summary);
