@@ -51,10 +51,13 @@ export function Sidebar() {
     }`}>
       {/* Logo */}
       <div className="flex items-center gap-2.5 px-5 h-16 border-b border-slate-800">
-        <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-indigo-500">
-          <Zap className="w-4 h-4 text-white" />
-        </div>
-        <span className="text-white font-semibold text-[15px] tracking-tight">Smart CRM</span>
+        <Link href="/today" onClick={close} title="Go to Today"
+          className="flex items-center gap-2.5 -mx-1.5 px-1.5 py-1 rounded-lg hover:bg-slate-800 transition-colors">
+          <span className="flex items-center justify-center w-8 h-8 rounded-lg bg-indigo-500">
+            <Zap className="w-4 h-4 text-white" />
+          </span>
+          <span className="text-white font-semibold text-[15px] tracking-tight">Smart CRM</span>
+        </Link>
         <button onClick={close} aria-label="Close menu" className="md:hidden ml-auto p-1.5 rounded-lg text-slate-400 hover:bg-slate-800">
           <X className="w-4 h-4" />
         </button>
