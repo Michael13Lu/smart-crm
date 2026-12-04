@@ -93,7 +93,7 @@ export function CreateLeadModal({ open, onClose, initialLead, onCreated }: Props
       <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
-          <h2 className="text-sm font-semibold text-gray-900">{isEdit ? "Edit Lead" : "New Lead"}</h2>
+          <h2 className="text-sm font-semibold text-gray-900">{isEdit ? "Edit client" : "New client"}</h2>
           <button
             onClick={onClose}
             className="p-1.5 rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors"
@@ -202,7 +202,7 @@ export function CreateLeadModal({ open, onClose, initialLead, onCreated }: Props
               {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               {loading
                 ? (isEdit ? "Saving…" : "Creating…")
-                : (isEdit ? "Save Changes" : "Create Lead")}
+                : (isEdit ? "Save Changes" : "Create client")}
             </button>
           </div>
         </form>

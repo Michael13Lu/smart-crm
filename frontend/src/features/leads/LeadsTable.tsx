@@ -164,11 +164,11 @@ export function LeadsTable() {
                       <div className="w-12 h-12 rounded-full bg-gray-100 flex items-center justify-center mb-3">
                         <Users className="w-5 h-5 text-gray-400" />
                       </div>
-                      <p className="text-sm font-medium text-gray-700">No leads found</p>
+                      <p className="text-sm font-medium text-gray-700">No clients found</p>
                       <p className="text-xs text-gray-400 mt-1">
                         {search || statusFilter !== "all"
                           ? "Try adjusting your filters or search query."
-                          : "Add your first lead to start tracking your pipeline."}
+                          : "Add your first client, then attach orders to them."}
                       </p>
                     </div>
                   </td>
