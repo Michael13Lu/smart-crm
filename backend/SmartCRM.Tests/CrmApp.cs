@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 using SmartCRM.API.Services;
 using SmartCRM.Infrastructure.Data;
@@ -44,13 +45,22 @@ public sealed class CrmApp : WebApplicationFactory<Program>, IAsyncLifetime
         Environment.SetEnvironmentVariable("DATABASE_URL", null);
         Environment.SetEnvironmentVariable("ConnectionStrings__DefaultConnection", cs);
         Environment.SetEnvironmentVariable("TELEGRAM_DIGEST_WORKER", "false"); // tests call the digest directly
+        Environment.SetEnvironmentVariable("LEAD_SEARCH_WORKER", "false");     // and the client search
     }
 
     /// <summary>Records what the bot would send instead of calling Telegram.</summary>
     public FakeTelegram Telegram { get; } = new();
 
+    /// <summary>Listings the client search "finds" instead of calling Freelancer.com.</summary>
+    public FakeJobFeed Feed { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder) =>
-        builder.ConfigureTestServices(services => services.AddSingleton<ITelegramClient>(Telegram));
+        builder.ConfigureTestServices(services =>
+        {
+            services.AddSingleton<ITelegramClient>(Telegram);
+            services.RemoveAll<IJobFeed>();
+            services.AddSingleton<IJobFeed>(Feed);
+        });
 
     /// <summary>Starts the app: migrations and demo seed run on start.</summary>
     public Task InitializeAsync()

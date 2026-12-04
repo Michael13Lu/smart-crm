@@ -182,6 +182,6 @@ export const remindersService = {
 export function apiError(e: unknown, fallback: string): string {
   const data = (e as { response?: { data?: unknown } })?.response?.data;
   if (typeof data === "string" && data) return data;
-  const title = (data as { title?: string } | undefined)?.title;
-  return title ?? fallback;
+  const body = data as { message?: string; title?: string } | undefined;
+  return body?.message ?? body?.title ?? fallback;
 }

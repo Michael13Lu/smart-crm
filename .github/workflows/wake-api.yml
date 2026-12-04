@@ -1,12 +1,12 @@
-name: Wake API for the morning digest
+name: Keep API awake
 
-# The free Render service sleeps after 15 idle minutes, and a sleeping server sends nothing.
-# These pings wake it in the morning; the server then sends the Telegram digest itself
-# (once a day per user, from DIGEST_HOUR in DIGEST_TIMEZONE). No secrets needed.
-# 04:00–07:40 UTC covers 07:00–10:40 in Israel in both winter and summer time.
+# The free Render service sleeps after 15 idle minutes, and a sleeping server does nothing:
+# no client search (every 15 min) and no Telegram morning digest.
+# A ping every 10 minutes keeps it awake around the clock (~744 h a month, within Render's
+# free 750 h for one service). GitHub may start scheduled runs a few minutes late. No secrets needed.
 on:
   schedule:
-    - cron: "*/20 4-7 * * *"
+    - cron: "*/10 * * * *"
   workflow_dispatch:
 
 jobs:

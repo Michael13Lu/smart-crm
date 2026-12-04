@@ -14,6 +14,7 @@ import {
   X,
   UserCog,
   BarChart3,
+  Search,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useSidebar } from "@/components/layout/sidebar-context";
@@ -23,6 +24,7 @@ const navItems = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/projects", label: "Orders", icon: Briefcase },
   { href: "/leads", label: "Clients", icon: Users },
+  { href: "/find-work", label: "Find work", icon: Search },
   { href: "/tasks", label: "Tasks", icon: CheckSquare },
   { href: "/reports", label: "Income", icon: BarChart3 },
   { href: "/users", label: "Users", icon: UserCog, adminOnly: true },

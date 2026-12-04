@@ -18,6 +18,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<ProjectResource> ProjectResources => Set<ProjectResource>();
     public DbSet<Reminder> Reminders => Set<Reminder>();
     public DbSet<WorkTimer> WorkTimers => Set<WorkTimer>();
+    public DbSet<JobLead> JobLeads => Set<JobLead>();
+    public DbSet<LeadSearchSettings> LeadSearchSettings => Set<LeadSearchSettings>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -194,6 +196,42 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.HasKey(x => x.UserId);
             e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(x => x.Project).WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // Client search: listings found on freelance platforms
+        builder.Entity<JobLead>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Source).HasMaxLength(50).IsRequired();
+            e.Property(x => x.ExternalId).HasMaxLength(100).IsRequired();
+            e.Property(x => x.Url).HasMaxLength(1000).IsRequired();
+            e.Property(x => x.Title).HasMaxLength(300).IsRequired();
+            e.Property(x => x.Description).HasMaxLength(4000);
+            e.Property(x => x.Skills).HasMaxLength(1000);
+            e.Property(x => x.BudgetType).HasMaxLength(10);
+            e.Property(x => x.Currency).HasMaxLength(3);
+            e.Property(x => x.BudgetMin).HasPrecision(18, 2);
+            e.Property(x => x.BudgetMax).HasPrecision(18, 2);
+            e.Property(x => x.BudgetUsd).HasPrecision(18, 2);
+            e.Property(x => x.AverageBid).HasPrecision(18, 2);
+            e.Property(x => x.ScoreReasons).HasMaxLength(1000);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.HasIndex(x => new { x.Source, x.ExternalId }).IsUnique();
+            e.HasIndex(x => new { x.Status, x.FoundAt });
+            e.HasOne(x => x.Project).WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        builder.Entity<LeadSearchSettings>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Skills).HasMaxLength(2000);
+            e.Property(x => x.Keywords).HasMaxLength(2000);
+            e.Property(x => x.StopWords).HasMaxLength(2000);
+            e.Property(x => x.MinBudgetUsd).HasPrecision(18, 2);
+            e.Property(x => x.MinHourlyUsd).HasPrecision(18, 2);
+            e.Property(x => x.LastRunSummary).HasMaxLength(500);
+            e.Property(x => x.LastError).HasMaxLength(500);
         });
 
         // Rename Identity tables for clarity

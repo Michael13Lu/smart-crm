@@ -66,6 +66,16 @@ builder.Services.AddScoped<SmartCRM.API.Services.DigestService>();
 if (!string.Equals(Environment.GetEnvironmentVariable("TELEGRAM_DIGEST_WORKER"), "false", StringComparison.OrdinalIgnoreCase))
     builder.Services.AddHostedService<SmartCRM.API.Services.DigestWorker>();
 
+// ── Client search: open listings from freelance platforms (Freelancer.com public API, no token) ──
+builder.Services.AddHttpClient<SmartCRM.API.Services.IJobFeed, SmartCRM.API.Services.FreelancerFeed>(c =>
+{
+    c.Timeout = TimeSpan.FromSeconds(30);
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("SmartCRM/1.0");
+});
+builder.Services.AddScoped<SmartCRM.API.Services.LeadSearchService>();
+if (!string.Equals(Environment.GetEnvironmentVariable("LEAD_SEARCH_WORKER"), "false", StringComparison.OrdinalIgnoreCase))
+    builder.Services.AddHostedService<SmartCRM.API.Services.LeadSearchWorker>();
+
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {
