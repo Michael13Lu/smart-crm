@@ -246,6 +246,18 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.Property<string>("SecurityStamp")
                         .HasColumnType("text");
 
+                    b.Property<long?>("TelegramChatId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateOnly?>("TelegramDigestSentOn")
+                        .HasColumnType("date");
+
+                    b.Property<string>("TelegramLinkCode")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("TelegramLinkCodeExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<bool>("TwoFactorEnabled")
                         .HasColumnType("boolean");
 

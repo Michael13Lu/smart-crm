@@ -8,6 +8,13 @@ public class ApplicationUser : IdentityUser
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public bool IsActive { get; set; } = true;
 
+    // Telegram notifications: the chat the bot writes to, a one-time code to link it,
+    // and the local day the morning digest was last sent (so it goes out once a day).
+    public long? TelegramChatId { get; set; }
+    public string? TelegramLinkCode { get; set; }
+    public DateTime? TelegramLinkCodeExpiresAt { get; set; }
+    public DateOnly? TelegramDigestSentOn { get; set; }
+
     // Navigation
     public ICollection<Lead> AssignedLeads { get; set; } = [];
     public ICollection<Deal> AssignedDeals { get; set; } = [];

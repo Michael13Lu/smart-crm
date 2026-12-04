@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SmartCRM.API.Mapping;
+using SmartCRM.API.Services;
 using SmartCRM.Core.Domain;
 using SmartCRM.Core.DTOs.Projects;
 using SmartCRM.Core.Entities;
@@ -122,52 +123,7 @@ public class ProjectsController(AppDbContext db, IActivityLogRepository activity
     public async Task<ActionResult<AgendaDto>> GetAgenda([FromQuery] DateTime? until)
     {
         var now = DateTime.UtcNow;
-        var end = ToUtc(until) ?? now.Date.AddDays(1);
-
-        var reminders = await db.Reminders.AsNoTracking()
-            .Include(r => r.Project)
-            .Where(r => r.Status == ReminderStatus.Scheduled && r.RemindAt <= end
-                        && r.Project.Status != ProjectStatus.Paid && r.Project.Status != ProjectStatus.Lost)
-            .OrderBy(r => r.DueAt)
-            .ToListAsync();
-
-        var tasks = await db.Tasks.AsNoTracking()
-            .Where(t => t.Status != Core.Entities.TaskStatus.Done && t.DueDate != null && t.DueDate <= end)
-            .OrderBy(t => t.DueDate)
-            .ToListAsync();
-
-        var items = reminders.Select(r => new AgendaItemDto(
-                Kind: r.Kind.ToString(),
-                Title: ProjectMapper.ReminderTitle(r.Kind, r.Project.Status),
-                Subtitle: r.Project.Title,
-                Date: r.DueAt,
-                IsOverdue: r.DueAt < now,
-                ProjectId: r.ProjectId,
-                ReminderId: r.Id,
-                TaskId: null))
-            .Concat(tasks.Select(t => new AgendaItemDto(
-                Kind: "Task",
-                Title: t.Title,
-                Subtitle: t.Priority.ToString() + " priority",
-                Date: t.DueDate,
-                IsOverdue: t.DueDate < now,
-                ProjectId: null,
-                ReminderId: null,
-                TaskId: t.Id)))
-            .OrderBy(i => i.Date)
-            .ToList();
-
-        var waiting = await WithDetails().AsNoTracking()
-            .Where(p => p.Status == ProjectStatus.BidSent || p.Status == ProjectStatus.Delivered)
-            .ToListAsync();
-
-        return Ok(new AgendaDto(
-            Overdue: items.Where(i => i.IsOverdue),
-            Today: items.Where(i => !i.IsOverdue),
-            AwaitingReply: waiting.Where(p => p.Status == ProjectStatus.BidSent)
-                                  .OrderBy(p => p.NextContactAt ?? p.BidSentAt).Select(ProjectMapper.ToSummary),
-            AwaitingPayment: waiting.Where(p => p.Status == ProjectStatus.Delivered)
-                                    .OrderBy(p => p.ExpectedPaymentAt ?? p.DeliveredAt).Select(ProjectMapper.ToSummary)));
+        return Ok(await AgendaBuilder.BuildAsync(db, now, ToUtc(until) ?? now.Date.AddDays(1)));
     }
 
     // ── Create / edit card ───────────────────────────────────

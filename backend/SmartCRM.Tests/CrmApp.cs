@@ -2,9 +2,12 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using SmartCRM.API.Services;
 using SmartCRM.Infrastructure.Data;
 
 // The app reads its connection string from environment variables while it starts, so test classes
@@ -40,7 +43,14 @@ public sealed class CrmApp : WebApplicationFactory<Program>, IAsyncLifetime
         var cs = new NpgsqlConnectionStringBuilder(_server) { Database = _database }.ConnectionString;
         Environment.SetEnvironmentVariable("DATABASE_URL", null);
         Environment.SetEnvironmentVariable("ConnectionStrings__DefaultConnection", cs);
+        Environment.SetEnvironmentVariable("TELEGRAM_DIGEST_WORKER", "false"); // tests call the digest directly
     }
+
+    /// <summary>Records what the bot would send instead of calling Telegram.</summary>
+    public FakeTelegram Telegram { get; } = new();
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder) =>
+        builder.ConfigureTestServices(services => services.AddSingleton<ITelegramClient>(Telegram));
 
     /// <summary>Starts the app: migrations and demo seed run on start.</summary>
     public Task InitializeAsync()

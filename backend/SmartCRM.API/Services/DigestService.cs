@@ -1,0 +1,134 @@
+using System.Globalization;
+using System.Net;
+using System.Text;
+using Microsoft.EntityFrameworkCore;
+using SmartCRM.Core.DTOs.Projects;
+using SmartCRM.Infrastructure.Data;
+
+namespace SmartCRM.API.Services;
+
+/// <summary>
+/// The Telegram morning digest: what is overdue, what is due today, who owes money.
+/// Sent once per local day to every active Admin/Manager who linked Telegram, at DIGEST_HOUR (default 8)
+/// in DIGEST_TIMEZONE (default Asia/Jerusalem). Nothing is sent on a day with nothing to say.
+/// </summary>
+public sealed class DigestService(AppDbContext db, ITelegramClient telegram, ILogger<DigestService> log)
+{
+    public static readonly TimeZoneInfo Zone = FindZone(Environment.GetEnvironmentVariable("DIGEST_TIMEZONE") ?? "Asia/Jerusalem");
+    public static readonly int Hour = int.TryParse(Environment.GetEnvironmentVariable("DIGEST_HOUR"), out var h) ? Math.Clamp(h, 0, 23) : 8;
+    private static readonly string? AppUrl = Environment.GetEnvironmentVariable("FRONTEND_URL")?.TrimEnd('/');
+
+    private static TimeZoneInfo FindZone(string id)
+    {
+        try { return TimeZoneInfo.FindSystemTimeZoneById(id); }
+        catch { return TimeZoneInfo.Utc; }
+    }
+
+    /// <summary>Sends today's digest to everyone who is due one. Returns how many were sent.</summary>
+    public async Task<int> SendDueAsync(DateTime nowUtc, CancellationToken ct = default)
+    {
+        if (!telegram.IsConfigured) return 0;
+        var local = TimeZoneInfo.ConvertTimeFromUtc(nowUtc, Zone);
+        if (local.Hour < Hour) return 0;
+        var today = DateOnly.FromDateTime(local);
+
+        var managerIds = (await db.UserRoles.Join(db.Roles, ur => ur.RoleId, r => r.Id, (ur, r) => new { ur.UserId, r.Name })
+            .Where(x => x.Name == "Admin" || x.Name == "Manager").Select(x => x.UserId).ToListAsync(ct)).ToHashSet();
+        var users = await db.Users
+            .Where(u => u.IsActive && u.TelegramChatId != null && (u.TelegramDigestSentOn == null || u.TelegramDigestSentOn < today))
+            .ToListAsync(ct);
+        users = users.Where(u => managerIds.Contains(u.Id)).ToList();
+        if (users.Count == 0) return 0;
+
+        var message = await BuildAsync(nowUtc, ct);
+        var sent = 0;
+        foreach (var user in users)
+        {
+            // An empty day is marked as done too, so the check does not repeat all day.
+            if (message is null || await telegram.SendMessageAsync(user.TelegramChatId!.Value, message, ct))
+            {
+                user.TelegramDigestSentOn = today;
+                if (message is not null) sent++;
+            }
+        }
+        await db.SaveChangesAsync(ct);
+        if (sent > 0) log.LogInformation("Telegram digest sent to {Count} user(s)", sent);
+        return sent;
+    }
+
+    /// <summary>The digest text (Telegram HTML), or null when there is nothing to report.</summary>
+    public async Task<string?> BuildAsync(DateTime nowUtc, CancellationToken ct = default)
+    {
+        var local = TimeZoneInfo.ConvertTimeFromUtc(nowUtc, Zone);
+        var endOfDayUtc = TimeZoneInfo.ConvertTimeToUtc(local.Date.AddDays(1), Zone);
+        var agenda = await AgendaBuilder.BuildAsync(db, nowUtc, endOfDayUtc);
+
+        var overdue = agenda.Overdue.ToList();
+        var today = agenda.Today.ToList();
+        var unpaid = agenda.AwaitingPayment.ToList();
+        var replies = agenda.AwaitingReply.Count();
+        if (overdue.Count + today.Count + unpaid.Count == 0) return null;
+
+        var sb = new StringBuilder();
+        sb.Append("<b>Smart CRM · ").Append(E(local.ToString("dddd d MMM", CultureInfo.InvariantCulture))).Append("</b>\n");
+        Section(sb, "⚠️ Overdue", overdue, local);
+        Section(sb, "📌 Today", today, local);
+        if (unpaid.Count > 0)
+        {
+            sb.Append("\n<b>💰 Waiting for payment</b>\n");
+            foreach (var p in unpaid.Take(8))
+            {
+                var due = Math.Max(0, (p.AgreedPrice ?? 0) - (p.PaidAmount ?? 0));
+                sb.Append("• ").Append(E(p.Title));
+                if (due > 0) sb.Append(" — ").Append(due.ToString("#,0.##", CultureInfo.InvariantCulture)).Append(' ').Append(E(p.Currency));
+                sb.Append('\n');
+            }
+            if (unpaid.Count > 8) sb.Append("…and ").Append(unpaid.Count - 8).Append(" more\n");
+        }
+        if (replies > 0) sb.Append("\n💬 Waiting for a client reply: ").Append(replies).Append('\n');
+        if (AppUrl is not null) sb.Append("\n<a href=\"").Append(E(AppUrl)).Append("/today\">Open Today</a>");
+        return sb.ToString();
+    }
+
+    private static void Section(StringBuilder sb, string title, List<AgendaItemDto> items, DateTime local)
+    {
+        if (items.Count == 0) return;
+        sb.Append("\n<b>").Append(title).Append(" (").Append(items.Count).Append(")</b>\n");
+        foreach (var i in items.Take(10))
+        {
+            sb.Append("• ").Append(E(i.Title));
+            if (!string.IsNullOrEmpty(i.Subtitle)) sb.Append(" — ").Append(E(i.Subtitle));
+            if (i.Date is { } d && i.IsOverdue)
+            {
+                var days = (local.Date - TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(d, DateTimeKind.Utc), Zone).Date).Days;
+                if (days > 0) sb.Append(" <i>(").Append(days).Append(days == 1 ? " day" : " days").Append(")</i>");
+            }
+            sb.Append('\n');
+        }
+        if (items.Count > 10) sb.Append("…and ").Append(items.Count - 10).Append(" more\n");
+    }
+
+    private static string E(string s) => WebUtility.HtmlEncode(s);
+}
+
+/// <summary>While the server is awake, checks every few minutes whether the morning digest is due.</summary>
+public sealed class DigestWorker(IServiceScopeFactory scopes, ILogger<DigestWorker> log) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        await Task.Delay(TimeSpan.FromSeconds(20), stoppingToken); // let startup and migrations finish
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(5));
+        do
+        {
+            try
+            {
+                using var scope = scopes.CreateScope();
+                await scope.ServiceProvider.GetRequiredService<DigestService>().SendDueAsync(DateTime.UtcNow, stoppingToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log.LogWarning(ex, "Telegram digest check failed");
+            }
+        } while (await timer.WaitForNextTickAsync(stoppingToken));
+    }
+}

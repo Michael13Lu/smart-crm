@@ -60,6 +60,12 @@ builder.Services.AddIdentityWithRoles();
 builder.Services.AddJwtAuthentication(builder.Configuration);
 builder.Services.AddRepositories();
 
+// ── Telegram: morning digest and linking (off unless TELEGRAM_BOT_TOKEN is set) ──
+builder.Services.AddHttpClient<SmartCRM.API.Services.ITelegramClient, SmartCRM.API.Services.TelegramClient>(c => c.Timeout = TimeSpan.FromSeconds(15));
+builder.Services.AddScoped<SmartCRM.API.Services.DigestService>();
+if (!string.Equals(Environment.GetEnvironmentVariable("TELEGRAM_DIGEST_WORKER"), "false", StringComparison.OrdinalIgnoreCase))
+    builder.Services.AddHostedService<SmartCRM.API.Services.DigestWorker>();
+
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {
@@ -118,6 +124,16 @@ using (var scope = app.Services.CreateScope())
         // In production a service without its database must not report itself healthy: fail the deploy instead.
         if (!app.Environment.IsDevelopment()) throw;
     }
+}
+
+// ── Telegram webhook: Render gives the public address in RENDER_EXTERNAL_URL ──
+var publicUrl = Environment.GetEnvironmentVariable("PUBLIC_API_URL") ?? Environment.GetEnvironmentVariable("RENDER_EXTERNAL_URL");
+var telegramClient = app.Services.GetRequiredService<SmartCRM.API.Services.ITelegramClient>();
+if (telegramClient.IsConfigured && !string.IsNullOrEmpty(publicUrl))
+{
+    var ok = await telegramClient.SetWebhookAsync($"{publicUrl.TrimEnd('/')}/api/telegram/webhook",
+        SmartCRM.API.Services.TelegramClient.WebhookSecret(app.Configuration["Jwt:Secret"] ?? ""));
+    app.Logger.LogInformation("Telegram webhook {Result}", ok ? "registered" : "NOT registered");
 }
 
 app.Run();
