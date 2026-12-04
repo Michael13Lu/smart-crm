@@ -20,6 +20,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<WorkTimer> WorkTimers => Set<WorkTimer>();
     public DbSet<JobLead> JobLeads => Set<JobLead>();
     public DbSet<Prospect> Prospects => Set<Prospect>();
+    public DbSet<ProspectGroup> ProspectGroups => Set<ProspectGroup>();
     public DbSet<LeadSearchSettings> LeadSearchSettings => Set<LeadSearchSettings>();
 
     protected override void OnModelCreating(ModelBuilder builder)
@@ -204,7 +205,6 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         builder.Entity<Prospect>(e =>
         {
             e.Property(x => x.Name).HasMaxLength(200).IsRequired();
-            e.Property(x => x.Niche).HasConversion<string>().HasMaxLength(20);
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
             e.Property(x => x.City).HasMaxLength(100);
             e.Property(x => x.Address).HasMaxLength(300);
@@ -219,6 +219,17 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.AuditError).HasMaxLength(300);
             e.HasIndex(x => new { x.Status, x.NextContactAt });
             e.HasOne(x => x.Lead).WithMany().HasForeignKey(x => x.LeadId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne(x => x.Group).WithMany(g => g.Prospects).HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        builder.Entity<ProspectGroup>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(100).IsRequired();
+            e.HasIndex(x => x.Name).IsUnique();
+            e.Property(x => x.OfferHe).HasMaxLength(600);
+            e.Property(x => x.OfferRu).HasMaxLength(600);
+            e.Property(x => x.OfferEn).HasMaxLength(600);
+            e.HasData(ProspectGroupDefaults.All);
         });
 
         builder.Entity<JobLead>(e =>

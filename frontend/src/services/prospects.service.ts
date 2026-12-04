@@ -1,14 +1,14 @@
 import api from "@/lib/axios";
 
 export type ProspectStatus = "Found" | "Researched" | "Contacted" | "Replied" | "Meeting" | "Proposal" | "Won" | "Lost";
-export type ProspectNiche = "Clinic" | "Beauty" | "Professional" | "Auto" | "Other";
 export type ProspectLanguage = "he" | "ru" | "en";
 export type ProspectFinding = "NoWebsite" | "Unreachable" | "NoBooking" | "NotMobile" | "NoContactForm" | "NoHttps" | "NoWhatsApp" | "Outdated";
 
 export interface Prospect {
   id: string;
   name: string;
-  niche: ProspectNiche;
+  groupId?: string | null;
+  groupName?: string | null;
   city?: string | null;
   address?: string | null;
   phone?: string | null;
@@ -40,7 +40,7 @@ export interface Prospect {
 
 export interface SaveProspect {
   name: string;
-  niche: ProspectNiche;
+  groupId?: string | null;
   city?: string;
   address?: string;
   phone?: string;
@@ -57,13 +57,14 @@ export interface SaveProspect {
 
 export interface ProspectStats {
   byStatus: Record<ProspectStatus, number>;
-  byNiche: Record<ProspectNiche, number>;
+  /** Business count per group id; "none" = without a group. */
+  byGroup: Record<string, number>;
   followUpsDue: number;
   total: number;
 }
 
 export const prospectsService = {
-  async list(params: { status?: ProspectStatus; niche?: ProspectNiche; due?: boolean; q?: string }): Promise<Prospect[]> {
+  async list(params: { status?: ProspectStatus; groupId?: string; noGroup?: boolean; due?: boolean; q?: string }): Promise<Prospect[]> {
     const { data } = await api.get<Prospect[]>("/api/prospects", { params });
     return data;
   },
@@ -97,6 +98,38 @@ export const prospectsService = {
   },
   async remove(id: string): Promise<void> {
     await api.delete(`/api/prospects/${id}`);
+  },
+};
+
+export interface ProspectGroup {
+  id: string;
+  name: string;
+  isActive: boolean;
+  needsBooking: boolean;
+  offerHe?: string | null;
+  offerRu?: string | null;
+  offerEn?: string | null;
+  sortOrder: number;
+  prospectCount: number;
+}
+
+export type SaveProspectGroup = Omit<ProspectGroup, "id" | "prospectCount" | "sortOrder"> & { sortOrder?: number };
+
+export const prospectGroupsService = {
+  async list(): Promise<ProspectGroup[]> {
+    const { data } = await api.get<ProspectGroup[]>("/api/prospect-groups");
+    return data;
+  },
+  async create(body: SaveProspectGroup): Promise<ProspectGroup> {
+    const { data } = await api.post<ProspectGroup>("/api/prospect-groups", body);
+    return data;
+  },
+  async update(id: string, body: SaveProspectGroup): Promise<ProspectGroup> {
+    const { data } = await api.put<ProspectGroup>(`/api/prospect-groups/${id}`, body);
+    return data;
+  },
+  async remove(id: string): Promise<void> {
+    await api.delete(`/api/prospect-groups/${id}`);
   },
 };
 

@@ -3,22 +3,26 @@
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import {
-  prospectsService, type Prospect, type ProspectLanguage, type ProspectNiche, type ProspectStatus, type SaveProspect,
+  prospectsService, type Prospect, type ProspectGroup, type ProspectLanguage, type ProspectStatus, type SaveProspect,
 } from "@/services/prospects.service";
 import { apiError } from "@/services/projects.service";
-import { NICHE_LABEL, STATUS_LABEL, STATUSES } from "./constants";
+import { STATUS_LABEL, STATUSES } from "./constants";
 
 interface Props {
   prospect?: Prospect;
+  /** All groups; archived ones are offered only to a business already in them. */
+  groups: ProspectGroup[];
+  /** Preselected group for a new business (the filter the user is looking at). */
+  defaultGroupId?: string;
   onSaved: (p: Prospect) => void;
   onCancel: () => void;
 }
 
 /** Add or edit a business. The site is checked by the server when it is new or changed. */
-export function ProspectForm({ prospect, onSaved, onCancel }: Props) {
+export function ProspectForm({ prospect, groups, defaultGroupId, onSaved, onCancel }: Props) {
   const [f, setF] = useState<SaveProspect>({
     name: prospect?.name ?? "",
-    niche: prospect?.niche ?? "Clinic",
+    groupId: prospect ? prospect.groupId ?? null : defaultGroupId ?? groups.find((g) => g.isActive)?.id ?? null,
     city: prospect?.city ?? "",
     address: prospect?.address ?? "",
     phone: prospect?.phone ?? "",
@@ -67,9 +71,12 @@ export function ProspectForm({ prospect, onSaved, onCancel }: Props) {
           <input required className={input} value={f.name} onChange={(e) => set("name", e.target.value)} autoFocus />
         </div>
         <div>
-          <label className={label}>Niche</label>
-          <select className={input} value={f.niche} onChange={(e) => set("niche", e.target.value as ProspectNiche)}>
-            {(Object.keys(NICHE_LABEL) as ProspectNiche[]).map((n) => <option key={n} value={n}>{NICHE_LABEL[n]}</option>)}
+          <label className={label}>Group</label>
+          <select className={input} value={f.groupId ?? ""} onChange={(e) => set("groupId", e.target.value || null)}>
+            {groups.filter((g) => g.isActive || g.id === prospect?.groupId).map((g) => (
+              <option key={g.id} value={g.id}>{g.name}{g.isActive ? "" : " (archived)"}</option>
+            ))}
+            <option value="">No group</option>
           </select>
         </div>
         {field("website", "Website", "example.co.il")}

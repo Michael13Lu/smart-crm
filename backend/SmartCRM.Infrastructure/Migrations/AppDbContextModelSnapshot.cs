@@ -858,6 +858,9 @@ namespace SmartCRM.Infrastructure.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<Guid?>("GroupId")
+                        .HasColumnType("uuid");
+
                     b.Property<bool?>("HasBooking")
                         .HasColumnType("boolean");
 
@@ -892,11 +895,6 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.Property<DateTime?>("NextContactAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<string>("Niche")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)");
-
                     b.Property<string>("Notes")
                         .HasMaxLength(4000)
                         .HasColumnType("character varying(4000)");
@@ -930,11 +928,106 @@ namespace SmartCRM.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("GroupId");
+
                     b.HasIndex("LeadId");
 
                     b.HasIndex("Status", "NextContactAt");
 
                     b.ToTable("Prospects");
+                });
+
+            modelBuilder.Entity("SmartCRM.Core.Entities.ProspectGroup", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<bool>("NeedsBooking")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("OfferEn")
+                        .HasMaxLength(600)
+                        .HasColumnType("character varying(600)");
+
+                    b.Property<string>("OfferHe")
+                        .HasMaxLength(600)
+                        .HasColumnType("character varying(600)");
+
+                    b.Property<string>("OfferRu")
+                        .HasMaxLength(600)
+                        .HasColumnType("character varying(600)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.ToTable("ProspectGroups");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("6f1c2a10-0000-4000-8000-000000000001"),
+                            CreatedAt = new DateTime(2026, 12, 5, 0, 0, 0, 0, DateTimeKind.Utc),
+                            IsActive = true,
+                            Name = "Clinics & dentists",
+                            NeedsBooking = true,
+                            OfferEn = "I build simple appointment booking with automatic WhatsApp and SMS reminders, which cuts no-shows and phone calls.",
+                            OfferHe = "אני בונה מערכות פשוטות לקביעת תורים עם תזכורות אוטומטיות בוואטסאפ וב-SMS, שמפחיתות ביטולים ושיחות טלפון.",
+                            OfferRu = "Я делаю простые системы онлайн-записи с автоматическими напоминаниями в WhatsApp и SMS — меньше отмен и звонков.",
+                            SortOrder = 1
+                        },
+                        new
+                        {
+                            Id = new Guid("6f1c2a10-0000-4000-8000-000000000002"),
+                            CreatedAt = new DateTime(2026, 12, 5, 0, 0, 0, 0, DateTimeKind.Utc),
+                            IsActive = true,
+                            Name = "Beauty & fitness",
+                            NeedsBooking = true,
+                            OfferEn = "I build simple online booking with WhatsApp reminders, plus client and membership tracking.",
+                            OfferHe = "אני בונה מערכות פשוטות להזמנת תורים אונליין, עם תזכורות בוואטסאפ וניהול לקוחות ומנויים.",
+                            OfferRu = "Я делаю простую онлайн-запись с напоминаниями в WhatsApp, учётом клиентов и абонементов.",
+                            SortOrder = 2
+                        },
+                        new
+                        {
+                            Id = new Guid("6f1c2a10-0000-4000-8000-000000000003"),
+                            CreatedAt = new DateTime(2026, 12, 5, 0, 0, 0, 0, DateTimeKind.Utc),
+                            IsActive = true,
+                            Name = "Accountants & lawyers",
+                            NeedsBooking = false,
+                            OfferEn = "I help offices save time: client and document tracking, Excel and report automation, and an online intake form for new clients.",
+                            OfferHe = "אני עוזר למשרדים לחסוך זמן: ניהול לקוחות ומסמכים, אוטומציה של אקסל ודוחות, וטופס קליטה אונליין ללקוחות חדשים.",
+                            OfferRu = "Я помогаю офисам экономить время: учёт клиентов и документов, автоматизация Excel и отчётов, онлайн-анкета для новых клиентов.",
+                            SortOrder = 3
+                        },
+                        new
+                        {
+                            Id = new Guid("6f1c2a10-0000-4000-8000-000000000004"),
+                            CreatedAt = new DateTime(2026, 12, 5, 0, 0, 0, 0, DateTimeKind.Utc),
+                            IsActive = true,
+                            Name = "Garages & workshops",
+                            NeedsBooking = true,
+                            OfferEn = "I build simple work-order and repair-status tracking, with an automatic message to the client when the car is ready.",
+                            OfferHe = "אני בונה מערכות פשוטות לניהול הזמנות עבודה ומעקב אחרי תיקונים, עם הודעה אוטומטית ללקוח כשהרכב מוכן.",
+                            OfferRu = "Я делаю простые системы учёта заказ-нарядов и статусов ремонта с автоматическим сообщением клиенту, когда машина готова.",
+                            SortOrder = 4
+                        });
                 });
 
             modelBuilder.Entity("SmartCRM.Core.Entities.Reminder", b =>
@@ -1214,10 +1307,17 @@ namespace SmartCRM.Infrastructure.Migrations
 
             modelBuilder.Entity("SmartCRM.Core.Entities.Prospect", b =>
                 {
+                    b.HasOne("SmartCRM.Core.Entities.ProspectGroup", "Group")
+                        .WithMany("Prospects")
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("SmartCRM.Core.Entities.Lead", "Lead")
                         .WithMany()
                         .HasForeignKey("LeadId")
                         .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Group");
 
                     b.Navigation("Lead");
                 });
@@ -1321,6 +1421,11 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.Navigation("Resources");
 
                     b.Navigation("Tasks");
+                });
+
+            modelBuilder.Entity("SmartCRM.Core.Entities.ProspectGroup", b =>
+                {
+                    b.Navigation("Prospects");
                 });
 #pragma warning restore 612, 618
         }

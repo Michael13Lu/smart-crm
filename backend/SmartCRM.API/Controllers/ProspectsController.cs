@@ -11,20 +11,21 @@ using SmartCRM.Infrastructure.Data;
 namespace SmartCRM.API.Controllers;
 
 public record ProspectDto(
-    Guid Id, string Name, ProspectNiche Niche, string? City, string? Address, string? Phone, string? Website, string? Email,
+    Guid Id, string Name, Guid? GroupId, string? GroupName, string? City, string? Address, string? Phone, string? Website, string? Email,
     string? SocialUrl, string? ContactPerson, string Language, string? Source, ProspectStatus Status, string? Notes,
     DateTime? AuditedAt, bool? SiteReachable, bool? Https, bool? MobileFriendly, bool? HasBooking, bool? HasContactForm,
     bool? HasWhatsApp, int? CopyrightYear, string? AuditError, IReadOnlyList<ProspectFinding> Findings,
     int ContactCount, DateTime? LastContactAt, DateTime? NextContactAt, Guid? LeadId, DateTime CreatedAt, DateTime UpdatedAt);
 
 public record SaveProspectRequest(
-    string Name, ProspectNiche Niche, string? City, string? Address, string? Phone, string? Website, string? Email,
+    string Name, Guid? GroupId, string? City, string? Address, string? Phone, string? Website, string? Email,
     string? SocialUrl, string? ContactPerson, string? Language, string? Source, string? Notes,
     ProspectStatus? Status, DateTime? NextContactAt);
 
 public record ProspectMessageRequest(string? Language, string? Kind);
 public record ProspectMessageDto(string Language, string Kind, string Text);
-public record ProspectStatsDto(Dictionary<ProspectStatus, int> ByStatus, Dictionary<ProspectNiche, int> ByNiche, int FollowUpsDue, int Total);
+/// <summary>ByGroup: business count per group id ("none" = without a group).</summary>
+public record ProspectStatsDto(Dictionary<ProspectStatus, int> ByStatus, Dictionary<string, int> ByGroup, int FollowUpsDue, int Total);
 
 /// <summary>
 /// Outreach to local businesses: add a business by hand, check its website, draft a personal message,
@@ -47,12 +48,13 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
     /// <summary>Businesses, follow-ups that are due first. due=true: only those due now.</summary>
     [HttpGet]
     public async Task<ActionResult<IEnumerable<ProspectDto>>> GetAll(
-        [FromQuery] ProspectStatus? status, [FromQuery] ProspectNiche? niche, [FromQuery] bool due = false, [FromQuery] string? q = null)
+        [FromQuery] ProspectStatus? status, [FromQuery] Guid? groupId, [FromQuery] bool noGroup = false, [FromQuery] bool due = false, [FromQuery] string? q = null)
     {
         var now = DateTime.UtcNow;
-        var query = db.Prospects.AsNoTracking();
+        var query = db.Prospects.AsNoTracking().Include(p => p.Group).AsQueryable();
         if (status is not null) query = query.Where(p => p.Status == status);
-        if (niche is not null) query = query.Where(p => p.Niche == niche);
+        if (groupId is not null) query = query.Where(p => p.GroupId == groupId);
+        else if (noGroup) query = query.Where(p => p.GroupId == null);
         if (due) query = query.Where(p => p.NextContactAt != null && p.NextContactAt <= now && p.Status != ProspectStatus.Won && p.Status != ProspectStatus.Lost);
         if (!string.IsNullOrWhiteSpace(q))
         {
@@ -72,10 +74,10 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
     public async Task<ActionResult<ProspectStatsDto>> Stats()
     {
         var now = DateTime.UtcNow;
-        var rows = await db.Prospects.AsNoTracking().Select(p => new { p.Status, p.Niche, p.NextContactAt }).ToListAsync();
+        var rows = await db.Prospects.AsNoTracking().Select(p => new { p.Status, p.GroupId, p.NextContactAt }).ToListAsync();
         return Ok(new ProspectStatsDto(
             Enum.GetValues<ProspectStatus>().ToDictionary(s => s, s => rows.Count(r => r.Status == s)),
-            Enum.GetValues<ProspectNiche>().ToDictionary(n => n, n => rows.Count(r => r.Niche == n)),
+            rows.GroupBy(r => r.GroupId?.ToString() ?? "none").ToDictionary(g => g.Key, g => g.Count()),
             rows.Count(r => r.NextContactAt <= now && r.Status is not (ProspectStatus.Won or ProspectStatus.Lost)),
             rows.Count));
     }
@@ -83,7 +85,7 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<ProspectDto>> Get(Guid id)
     {
-        var p = await db.Prospects.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
+        var p = await db.Prospects.AsNoTracking().Include(x => x.Group).FirstOrDefaultAsync(x => x.Id == id);
         return p is null ? NotFound() : Ok(ToDto(p, DateTime.UtcNow));
     }
 
@@ -93,6 +95,7 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
     public async Task<ActionResult<ProspectDto>> Create([FromBody] SaveProspectRequest r, CancellationToken ct)
     {
         if (Validate(r) is { } error) return BadRequest(new { message = error });
+        if (await GroupErrorAsync(r.GroupId) is { } groupError) return BadRequest(new { message = groupError });
         if (await FindDuplicateAsync(r.Phone, r.Website, null) is { } existing)
             return Conflict(new { message = $"This business is already in the list: {existing.Name}", id = existing.Id });
 
@@ -101,6 +104,7 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         db.Prospects.Add(p);
         if (!string.IsNullOrWhiteSpace(p.Website)) await AuditAsync(p, ct);
         await db.SaveChangesAsync(ct);
+        await db.Entry(p).Reference(x => x.Group).LoadAsync(ct);
         return CreatedAtAction(nameof(Get), new { id = p.Id }, ToDto(p, DateTime.UtcNow));
     }
 
@@ -111,6 +115,7 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         var p = await db.Prospects.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (p is null) return NotFound();
         if (Validate(r) is { } error) return BadRequest(new { message = error });
+        if (r.GroupId != p.GroupId && await GroupErrorAsync(r.GroupId) is { } groupError) return BadRequest(new { message = groupError });
         if (await FindDuplicateAsync(r.Phone, r.Website, id) is { } existing)
             return Conflict(new { message = $"Another business has this phone or site: {existing.Name}", id = existing.Id });
 
@@ -118,6 +123,7 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         Apply(p, r);
         if (siteChanged) await AuditAsync(p, ct);
         await db.SaveChangesAsync(ct);
+        await db.Entry(p).Reference(x => x.Group).LoadAsync(ct);
         return Ok(ToDto(p, DateTime.UtcNow));
     }
 
@@ -126,7 +132,7 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
     [Authorize(Roles = "Admin,Manager")]
     public async Task<ActionResult<ProspectDto>> Audit(Guid id, CancellationToken ct)
     {
-        var p = await db.Prospects.FirstOrDefaultAsync(x => x.Id == id, ct);
+        var p = await db.Prospects.Include(x => x.Group).FirstOrDefaultAsync(x => x.Id == id, ct);
         if (p is null) return NotFound();
         if (string.IsNullOrWhiteSpace(p.Website)) return BadRequest(new { message = "Add the business's website first." });
         await AuditAsync(p, ct);
@@ -138,7 +144,7 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
     [HttpPost("{id:guid}/message")]
     public async Task<ActionResult<ProspectMessageDto>> Message(Guid id, [FromBody] ProspectMessageRequest r)
     {
-        var p = await db.Prospects.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
+        var p = await db.Prospects.AsNoTracking().Include(x => x.Group).FirstOrDefaultAsync(x => x.Id == id);
         if (p is null) return NotFound();
         var lang = ProspectMessages.Languages.Contains(r.Language) ? r.Language! : p.Language;
         var kind = r.Kind == "followup" ? "followup" : "first";
@@ -151,7 +157,7 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
     [Authorize(Roles = "Admin,Manager")]
     public async Task<ActionResult<ProspectDto>> Contacted(Guid id)
     {
-        var p = await db.Prospects.FirstOrDefaultAsync(x => x.Id == id);
+        var p = await db.Prospects.Include(x => x.Group).FirstOrDefaultAsync(x => x.Id == id);
         if (p is null) return NotFound();
         var now = DateTime.UtcNow;
         p.ContactCount++;
@@ -168,13 +174,13 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
     [Authorize(Roles = "Admin,Manager")]
     public async Task<ActionResult<ProspectDto>> MakeClient(Guid id)
     {
-        var p = await db.Prospects.FirstOrDefaultAsync(x => x.Id == id);
+        var p = await db.Prospects.Include(x => x.Group).FirstOrDefaultAsync(x => x.Id == id);
         if (p is null) return NotFound();
         if (p.LeadId is { } existing && await db.Leads.AnyAsync(l => l.Id == existing)) return Ok(ToDto(p, DateTime.UtcNow));
 
         var notes = string.Join('\n', new[]
         {
-            $"From outreach ({p.Niche}{(p.City is null ? "" : ", " + p.City)})",
+            $"From outreach ({p.Group?.Name ?? "no group"}{(p.City is null ? "" : ", " + p.City)})",
             p.Website is null ? null : "Site: " + p.Website,
             p.Address is null ? null : "Address: " + p.Address,
             p.Notes,
@@ -226,6 +232,14 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         if (p.Status == ProspectStatus.Found) p.Status = ProspectStatus.Researched;
     }
 
+    /// <summary>A business can only be put into an existing, active group.</summary>
+    private async Task<string?> GroupErrorAsync(Guid? groupId)
+    {
+        if (groupId is null) return null;
+        var g = await db.ProspectGroups.AsNoTracking().FirstOrDefaultAsync(x => x.Id == groupId);
+        return g is null ? "That group does not exist." : g.IsActive ? null : $"The group \"{g.Name}\" is archived.";
+    }
+
     private async Task<Prospect?> FindDuplicateAsync(string? phone, string? website, Guid? except)
     {
         var digits = PhoneKey(phone);
@@ -261,7 +275,7 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
     private static void Apply(Prospect p, SaveProspectRequest r)
     {
         p.Name = Clean(r.Name, 200)!;
-        p.Niche = r.Niche;
+        p.GroupId = r.GroupId;
         p.City = Clean(r.City, 100);
         p.Address = Clean(r.Address, 300);
         p.Phone = Clean(r.Phone, 50);
@@ -284,7 +298,7 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
     }
 
     private static ProspectDto ToDto(Prospect p, DateTime now) => new(
-        p.Id, p.Name, p.Niche, p.City, p.Address, p.Phone, p.Website, p.Email, p.SocialUrl, p.ContactPerson, p.Language,
+        p.Id, p.Name, p.GroupId, p.Group?.Name, p.City, p.Address, p.Phone, p.Website, p.Email, p.SocialUrl, p.ContactPerson, p.Language,
         p.Source, p.Status, p.Notes, p.AuditedAt, p.SiteReachable, p.Https, p.MobileFriendly, p.HasBooking, p.HasContactForm,
         p.HasWhatsApp, p.CopyrightYear, p.AuditError, ProspectMessages.Findings(p, now),
         p.ContactCount, p.LastContactAt, p.NextContactAt, p.LeadId, p.CreatedAt, p.UpdatedAt);

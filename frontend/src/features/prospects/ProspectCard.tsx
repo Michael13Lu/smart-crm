@@ -7,14 +7,15 @@ import {
   RefreshCw, Send, Trash2, UserPlus, XCircle,
 } from "lucide-react";
 import {
-  prospectsService, whatsappNumber, type Prospect, type ProspectLanguage,
+  prospectsService, whatsappNumber, type Prospect, type ProspectGroup, type ProspectLanguage,
 } from "@/services/prospects.service";
 import { apiError } from "@/services/projects.service";
 import { ProspectForm } from "./ProspectForm";
-import { FINDING_LABEL, NICHE_LABEL, STATUS_LABEL, STATUS_STYLE } from "./constants";
+import { FINDING_LABEL, STATUS_LABEL, STATUS_STYLE } from "./constants";
 
 interface Props {
   prospect: Prospect;
+  groups: ProspectGroup[];
   now: number;
   canEdit: boolean;
   onChanged: (p: Prospect) => void;
@@ -31,7 +32,7 @@ function days(iso: string, now: number) {
   return d > 0 ? `in ${d} ${d === 1 ? "day" : "days"}` : `${-d} ${d === -1 ? "day" : "days"} overdue`;
 }
 
-export function ProspectCard({ prospect: p, now, canEdit, onChanged, onRemoved }: Props) {
+export function ProspectCard({ prospect: p, groups, now, canEdit, onChanged, onRemoved }: Props) {
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -70,7 +71,7 @@ export function ProspectCard({ prospect: p, now, canEdit, onChanged, onRemoved }
   }
 
   if (editing) {
-    return <ProspectForm prospect={p} onCancel={() => setEditing(false)} onSaved={(x) => { setEditing(false); onChanged(x); }} />;
+    return <ProspectForm prospect={p} groups={groups} onCancel={() => setEditing(false)} onSaved={(x) => { setEditing(false); onChanged(x); }} />;
   }
 
   const wa = whatsappNumber(p.phone);
@@ -86,7 +87,7 @@ export function ProspectCard({ prospect: p, now, canEdit, onChanged, onRemoved }
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-sm font-semibold text-gray-900">{p.name}</h3>
         <span className={`text-xs px-2 py-0.5 rounded-full ${STATUS_STYLE[p.status]}`}>{STATUS_LABEL[p.status]}</span>
-        <span className="text-xs text-gray-500">{NICHE_LABEL[p.niche]}{p.city ? ` · ${p.city}` : ""}</span>
+        <span className="text-xs text-gray-500">{[p.groupName ?? "No group", p.city].filter(Boolean).join(" · ")}</span>
         {p.nextContactAt && p.status !== "Won" && p.status !== "Lost" && (
           <span className={`text-xs ${due ? "text-red-600 font-medium" : "text-gray-500"}`}>
             · follow up {days(p.nextContactAt, now)}

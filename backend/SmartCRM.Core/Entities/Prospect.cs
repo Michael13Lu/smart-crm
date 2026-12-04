@@ -3,8 +3,25 @@ namespace SmartCRM.Core.Entities;
 /// <summary>Where a business is in the outreach funnel.</summary>
 public enum ProspectStatus { Found, Researched, Contacted, Replied, Meeting, Proposal, Won, Lost }
 
-/// <summary>The niches the outreach texts are written for.</summary>
-public enum ProspectNiche { Clinic, Beauty, Professional, Auto, Other }
+/// <summary>
+/// A group of businesses the user works with (clinics, garages…): its own offer text per language.
+/// Groups are added, renamed and archived freely; an archived group keeps its businesses but is hidden from new work.
+/// </summary>
+public class ProspectGroup
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Name { get; set; } = string.Empty;
+    public bool IsActive { get; set; } = true;
+    /// <summary>Clients of this kind book appointments, so a site without online booking is worth mentioning.</summary>
+    public bool NeedsBooking { get; set; }
+    /// <summary>What to offer this kind of business, one sentence per language. Empty = a general offer.</summary>
+    public string? OfferHe { get; set; }
+    public string? OfferRu { get; set; }
+    public string? OfferEn { get; set; }
+    public int SortOrder { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public ICollection<Prospect> Prospects { get; set; } = [];
+}
 
 /// <summary>
 /// A local business that might need software: found by hand (Google Maps, B144, Facebook…),
@@ -15,7 +32,8 @@ public class Prospect
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = string.Empty;
-    public ProspectNiche Niche { get; set; } = ProspectNiche.Other;
+    public Guid? GroupId { get; set; }
+    public ProspectGroup? Group { get; set; }
     public string? City { get; set; }
     public string? Address { get; set; }
     public string? Phone { get; set; }

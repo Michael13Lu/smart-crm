@@ -1,15 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Loader2, Plus, Search } from "lucide-react";
+import { Layers, Loader2, Plus, Search } from "lucide-react";
 import {
-  prospectsService, type Prospect, type ProspectNiche, type ProspectStats, type ProspectStatus,
+  prospectGroupsService, prospectsService, type Prospect, type ProspectGroup, type ProspectStats, type ProspectStatus,
 } from "@/services/prospects.service";
 import { apiError } from "@/services/projects.service";
 import { useAuth } from "@/lib/auth-context";
 import { ProspectCard } from "./ProspectCard";
 import { ProspectForm } from "./ProspectForm";
-import { NICHE_LABEL, STATUS_LABEL, STATUSES } from "./constants";
+import { GroupsManager } from "./GroupsManager";
+import { STATUS_LABEL, STATUSES } from "./constants";
 
 type Filter = { kind: "all" } | { kind: "due" } | { kind: "status"; status: ProspectStatus };
 
@@ -17,7 +18,10 @@ type Filter = { kind: "all" } | { kind: "due" } | { kind: "status"; status: Pros
 export function ProspectsView() {
   const { isManager } = useAuth();
   const [filter, setFilter] = useState<Filter>({ kind: "all" });
-  const [niche, setNiche] = useState<ProspectNiche | "">("");
+  /** "" = all groups, "none" = businesses without a group, otherwise a group id. */
+  const [group, setGroup] = useState("");
+  const [groups, setGroups] = useState<ProspectGroup[]>([]);
+  const [managing, setManaging] = useState(false);
   const [q, setQ] = useState("");
   const [query, setQuery] = useState("");
   const [items, setItems] = useState<Prospect[] | null>(null);
@@ -33,18 +37,21 @@ export function ProspectsView() {
       prospectsService.list({
         status: filter.kind === "status" ? filter.status : undefined,
         due: filter.kind === "due" || undefined,
-        niche: niche || undefined,
+        groupId: group && group !== "none" ? group : undefined,
+        noGroup: group === "none" || undefined,
         q: query || undefined,
       }),
       prospectsService.stats(),
-    ]).then(([list, s]) => {
+      prospectGroupsService.list(),
+    ]).then(([list, s, g]) => {
       if (cancelled) return;
       setItems(list);
       setStats(s);
+      setGroups(g);
       setNow(Date.now());
     }).catch((e) => { if (!cancelled) setError(apiError(e, "Failed to load businesses.")); });
     return () => { cancelled = true; };
-  }, [filter, niche, query, reload]);
+  }, [filter, group, query, reload]);
 
   const refresh = useCallback(() => setReload((n) => n + 1), []);
 
@@ -69,13 +76,25 @@ export function ProspectsView() {
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name, city or phone"
             className="w-full pl-9 pr-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500" />
         </form>
-        <select value={niche} onChange={(e) => { setItems(null); setNiche(e.target.value as ProspectNiche | ""); }}
-          className="px-3 py-2 text-sm border border-gray-200 rounded-lg bg-white">
-          <option value="">All niches</option>
-          {(Object.keys(NICHE_LABEL) as ProspectNiche[]).map((n) => (
-            <option key={n} value={n}>{NICHE_LABEL[n]}{stats ? ` (${stats.byNiche[n] ?? 0})` : ""}</option>
+        <select value={group} onChange={(e) => { setItems(null); setGroup(e.target.value); }}
+          className="px-3 py-2 text-sm border border-gray-200 rounded-lg bg-white max-w-[220px]">
+          <option value="">All groups</option>
+          {groups.filter((g) => g.isActive).map((g) => (
+            <option key={g.id} value={g.id}>{g.name} ({stats?.byGroup[g.id] ?? 0})</option>
           ))}
+          <option value="none">No group ({stats?.byGroup["none"] ?? 0})</option>
+          {groups.some((g) => !g.isActive) && (
+            <optgroup label="Archived">
+              {groups.filter((g) => !g.isActive).map((g) => (
+                <option key={g.id} value={g.id}>{g.name} ({stats?.byGroup[g.id] ?? 0})</option>
+              ))}
+            </optgroup>
+          )}
         </select>
+        <button onClick={() => setManaging((v) => !v)}
+          className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50">
+          <Layers className="w-4 h-4" /> Groups
+        </button>
         {isManager && (
           <button onClick={() => setAdding(true)}
             className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg bg-indigo-600 text-white hover:bg-indigo-700">
@@ -84,8 +103,14 @@ export function ProspectsView() {
         )}
       </div>
 
+      {managing && (
+        <GroupsManager groups={groups} canEdit={isManager} onClose={() => setManaging(false)}
+          onChanged={() => prospectGroupsService.list().then(setGroups).then(refresh).catch(() => {})} />
+      )}
+
       {adding && (
-        <ProspectForm onCancel={() => setAdding(false)}
+        <ProspectForm groups={groups} defaultGroupId={group && group !== "none" && groups.find((g) => g.id === group)?.isActive ? group : undefined}
+          onCancel={() => setAdding(false)}
           onSaved={() => { setAdding(false); setFilter({ kind: "all" }); refresh(); }} />
       )}
 
@@ -120,7 +145,7 @@ export function ProspectsView() {
       ) : (
         <div className="space-y-3">
           {items.map((p) => (
-            <ProspectCard key={p.id} prospect={p} now={now} canEdit={isManager} onChanged={changed} onRemoved={removed} />
+            <ProspectCard key={p.id} prospect={p} groups={groups} now={now} canEdit={isManager} onChanged={changed} onRemoved={removed} />
           ))}
         </div>
       )}
