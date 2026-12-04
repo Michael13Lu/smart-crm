@@ -104,6 +104,7 @@ public class Project
     public ICollection<ProjectQuestion> Questions { get; set; } = [];
     public ICollection<ProjectResource> Resources { get; set; } = [];
     public ICollection<Reminder> Reminders { get; set; } = [];
+    public ICollection<TaskItem> Tasks { get; set; } = [];
 
     public bool IsEstimateLocked => EstimateApprovedAt.HasValue;
     public bool IsClosed => Status is ProjectStatus.Paid or ProjectStatus.Lost;

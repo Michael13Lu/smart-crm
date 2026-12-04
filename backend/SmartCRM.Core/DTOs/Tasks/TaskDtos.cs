@@ -13,6 +13,7 @@ public record TaskDto(
     AssignedUserDto? AssignedTo,
     TaskRelatedDto? RelatedLead,
     TaskRelatedDto? RelatedDeal,
+    TaskRelatedDto? RelatedProject,
     DateTime CreatedAt,
     DateTime UpdatedAt
 );
@@ -26,7 +27,8 @@ public record CreateTaskRequest(
     DateTime? DueDate,
     string? AssignedToId,
     Guid? RelatedLeadId,
-    Guid? RelatedDealId
+    Guid? RelatedDealId,
+    Guid? RelatedProjectId = null
 );
 
 public record UpdateTaskRequest(
@@ -35,5 +37,7 @@ public record UpdateTaskRequest(
     SmartCRM.Core.Entities.TaskStatus? Status,
     TaskPriority? Priority,
     DateTime? DueDate,
-    string? AssignedToId
+    string? AssignedToId,
+    Guid? RelatedProjectId = null,
+    bool ClearProject = false
 );

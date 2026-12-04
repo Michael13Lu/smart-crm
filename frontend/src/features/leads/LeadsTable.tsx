@@ -66,7 +66,7 @@ export function LeadsTable() {
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search leads..."
+              placeholder="Search clients..."
               className="pl-9 pr-4 py-2 w-full sm:w-64 rounded-xl border border-gray-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>
@@ -76,7 +76,7 @@ export function LeadsTable() {
               className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 text-white rounded-xl text-sm font-medium hover:bg-indigo-700 transition-colors whitespace-nowrap"
             >
               <Plus className="w-4 h-4" />
-              Add Lead
+              Add client
             </button>
           )}
         </div>

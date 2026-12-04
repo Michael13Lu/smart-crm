@@ -728,6 +728,9 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.Property<Guid?>("RelatedLeadId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("RelatedProjectId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasColumnType("text");
@@ -747,6 +750,8 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.HasIndex("RelatedDealId");
 
                     b.HasIndex("RelatedLeadId");
+
+                    b.HasIndex("RelatedProjectId");
 
                     b.ToTable("Tasks");
                 });
@@ -947,11 +952,18 @@ namespace SmartCRM.Infrastructure.Migrations
                         .HasForeignKey("RelatedLeadId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("SmartCRM.Core.Entities.Project", "RelatedProject")
+                        .WithMany("Tasks")
+                        .HasForeignKey("RelatedProjectId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.Navigation("AssignedTo");
 
                     b.Navigation("RelatedDeal");
 
                     b.Navigation("RelatedLead");
+
+                    b.Navigation("RelatedProject");
                 });
 
             modelBuilder.Entity("SmartCRM.Core.Entities.WorkTimer", b =>
@@ -1009,6 +1021,8 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.Navigation("Reminders");
 
                     b.Navigation("Resources");
+
+                    b.Navigation("Tasks");
                 });
 #pragma warning restore 612, 618
         }

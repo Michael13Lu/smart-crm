@@ -11,14 +11,17 @@ public static class AgendaBuilder
 {
     public static async Task<AgendaDto> BuildAsync(AppDbContext db, DateTime now, DateTime end)
     {
+        // Read/unread is only about the bell notification. The work is still pending until the date
+        // moves or the status changes (which rewrites or removes the reminder), so both count here.
         var reminders = await db.Reminders.AsNoTracking()
             .Include(r => r.Project)
-            .Where(r => r.Status == ReminderStatus.Scheduled && r.RemindAt <= end
+            .Where(r => r.RemindAt <= end
                         && r.Project.Status != ProjectStatus.Paid && r.Project.Status != ProjectStatus.Lost)
             .OrderBy(r => r.DueAt)
             .ToListAsync();
 
         var tasks = await db.Tasks.AsNoTracking()
+            .Include(t => t.RelatedProject)
             .Where(t => t.Status != Core.Entities.TaskStatus.Done && t.DueDate != null && t.DueDate <= end)
             .OrderBy(t => t.DueDate)
             .ToListAsync();
@@ -35,10 +38,10 @@ public static class AgendaBuilder
             .Concat(tasks.Select(t => new AgendaItemDto(
                 Kind: "Task",
                 Title: t.Title,
-                Subtitle: t.Priority.ToString() + " priority",
+                Subtitle: t.RelatedProject?.Title ?? t.Priority.ToString() + " priority",
                 Date: t.DueDate,
                 IsOverdue: t.DueDate < now,
-                ProjectId: null,
+                ProjectId: t.RelatedProjectId,
                 ReminderId: null,
                 TaskId: t.Id)))
             .OrderBy(i => i.Date)

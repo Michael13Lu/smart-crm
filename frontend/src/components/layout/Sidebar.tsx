@@ -5,7 +5,6 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard,
   Users,
-  TrendingUp,
   Briefcase,
   CheckSquare,
   Settings,
@@ -22,9 +21,8 @@ import { useSidebar } from "@/components/layout/sidebar-context";
 const navItems = [
   { href: "/today", label: "Today", icon: CalendarCheck },
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/leads", label: "Leads", icon: Users },
-  { href: "/deals", label: "Pipeline", icon: TrendingUp },
   { href: "/projects", label: "Orders", icon: Briefcase },
+  { href: "/leads", label: "Clients", icon: Users },
   { href: "/tasks", label: "Tasks", icon: CheckSquare },
   { href: "/reports", label: "Income", icon: BarChart3 },
   { href: "/users", label: "Users", icon: UserCog, adminOnly: true },

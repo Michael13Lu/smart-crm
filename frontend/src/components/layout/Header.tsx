@@ -47,7 +47,7 @@ export function Header({ title }: HeaderProps) {
             className="hidden md:flex items-center gap-2 px-3 py-1.5 bg-gray-100 rounded-lg text-sm text-gray-500 w-56 cursor-pointer hover:bg-gray-200 transition-colors"
           >
             <Search className="w-4 h-4" />
-            <span>Search leads, deals…</span>
+            <span>Search orders, clients…</span>
             <kbd className="ml-auto text-xs text-gray-400 font-medium">⌘K</kbd>
           </button>
 

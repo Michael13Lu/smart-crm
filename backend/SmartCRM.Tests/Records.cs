@@ -15,3 +15,7 @@ public record OutstandingView(string Currency, decimal AwaitingPayment, int Awai
 public record PaymentRowView(DateTime Date, Guid ProjectId, string ProjectTitle, string Currency, decimal Amount, string Summary, string? Note);
 public record IncomeReportView(string FromMonth, string ToMonth, IReadOnlyList<string> Currencies,
     IReadOnlyList<MonthIncomeView> Months, IReadOnlyList<OutstandingView> Outstanding, IReadOnlyList<PaymentRowView> Payments);
+public record AgendaItemView(string Kind, string Title, Guid? ProjectId, Guid? ReminderId, bool IsOverdue);
+public record AgendaView(IReadOnlyList<AgendaItemView> Overdue, IReadOnlyList<AgendaItemView> Today);
+public record TaskRelatedView(Guid Id, string Name);
+public record TaskView(Guid Id, string Title, string Status, TaskRelatedView? RelatedProject);

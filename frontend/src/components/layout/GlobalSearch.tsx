@@ -2,14 +2,15 @@
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { Search, Users, TrendingUp, CheckSquare, ArrowRight, X } from "lucide-react";
+import { Search, Users, Briefcase, CheckSquare, ArrowRight, X } from "lucide-react";
 import { leadsService } from "@/services/leads.service";
-import { dealsService } from "@/services/deals.service";
+import { projectsService } from "@/services/projects.service";
 import { tasksService } from "@/services/tasks.service";
-import type { Lead, Deal, Task } from "@/types";
+import { statusLabel } from "@/features/projects/constants";
+import type { Lead, ProjectSummary, Task } from "@/types";
 
 interface SearchResult {
-  type: "lead" | "deal" | "task";
+  type: "lead" | "order" | "task";
   id: string;
   title: string;
   subtitle: string;
@@ -65,9 +66,9 @@ export function GlobalSearch({ open, onClose }: Props) {
 
     Promise.allSettled([
       leadsService.getAll({ search: debouncedQuery }),
-      dealsService.getAll(),
+      projectsService.getAll({ search: debouncedQuery }),
       tasksService.getAll(),
-    ]).then(([leadsRes, dealsRes, tasksRes]) => {
+    ]).then(([leadsRes, ordersRes, tasksRes]) => {
       const out: SearchResult[] = [];
 
       if (leadsRes.status === "fulfilled") {
@@ -82,22 +83,16 @@ export function GlobalSearch({ open, onClose }: Props) {
         });
       }
 
-      if (dealsRes.status === "fulfilled") {
-        dealsRes.value
-          .filter((d: Deal) =>
-            d.title.toLowerCase().includes(q) ||
-            (d.lead?.name ?? "").toLowerCase().includes(q)
-          )
-          .slice(0, 3)
-          .forEach((d: Deal) => {
-            out.push({
-              type: "deal",
-              id: d.id,
-              title: d.title,
-              subtitle: `${d.stage} · $${d.value.toLocaleString()}`,
-              href: "/deals",
-            });
+      if (ordersRes.status === "fulfilled") {
+        ordersRes.value.slice(0, 4).forEach((o: ProjectSummary) => {
+          out.push({
+            type: "order",
+            id: o.id,
+            title: o.title,
+            subtitle: [statusLabel(o.status), o.lead?.name].filter(Boolean).join(" · "),
+            href: `/projects/${o.id}`,
           });
+        });
       }
 
       if (tasksRes.status === "fulfilled") {
@@ -110,7 +105,7 @@ export function GlobalSearch({ open, onClose }: Props) {
               id: t.id,
               title: t.title,
               subtitle: `${t.priority} priority · ${t.status}`,
-              href: "/tasks",
+              href: t.relatedProject ? `/projects/${t.relatedProject.id}` : "/tasks",
             });
           });
       }
@@ -140,15 +135,15 @@ export function GlobalSearch({ open, onClose }: Props) {
 
   const ICONS = {
     lead: <Users className="w-3.5 h-3.5" />,
-    deal: <TrendingUp className="w-3.5 h-3.5" />,
+    order: <Briefcase className="w-3.5 h-3.5" />,
     task: <CheckSquare className="w-3.5 h-3.5" />,
   };
   const COLORS = {
     lead: "bg-indigo-100 text-indigo-600",
-    deal: "bg-emerald-100 text-emerald-600",
+    order: "bg-emerald-100 text-emerald-600",
     task: "bg-amber-100 text-amber-600",
   };
-  const TYPE_LABELS = { lead: "Lead", deal: "Deal", task: "Task" };
+  const TYPE_LABELS = { lead: "Client", order: "Order", task: "Task" };
 
   if (!open) return null;
 
@@ -166,7 +161,7 @@ export function GlobalSearch({ open, onClose }: Props) {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={onKeyDown}
-            placeholder="Search leads, deals, tasks…"
+            placeholder="Search orders, clients, tasks…"
             className="flex-1 text-sm text-gray-900 placeholder-gray-400 outline-none bg-transparent"
           />
           {query && (
@@ -221,8 +216,8 @@ export function GlobalSearch({ open, onClose }: Props) {
         {!query.trim() && (
           <div className="px-4 py-6 text-center">
             <p className="text-xs text-gray-400">
-              Type to search across <span className="font-medium text-gray-500">leads</span>,{" "}
-              <span className="font-medium text-gray-500">deals</span> and{" "}
+              Type to search across <span className="font-medium text-gray-500">orders</span>,{" "}
+              <span className="font-medium text-gray-500">clients</span> and{" "}
               <span className="font-medium text-gray-500">tasks</span>
             </p>
           </div>

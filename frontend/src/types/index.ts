@@ -75,6 +75,7 @@ export interface Task {
   assignedTo?: AssignedUser;
   relatedLead?: { id: string; name: string };
   relatedDeal?: { id: string; name: string };
+  relatedProject?: { id: string; name: string };
   createdAt: string;
   updatedAt: string;
 }

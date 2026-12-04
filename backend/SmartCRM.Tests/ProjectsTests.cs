@@ -19,6 +19,29 @@ public class ProjectsTests(CrmApp app) : IClassFixture<CrmApp>
     }
 
     [Fact]
+    public async Task An_overdue_follow_up_stays_overdue_after_its_notification_is_read()
+    {
+        var client = await app.ClientFor(CrmApp.Manager);
+        var res = await client.PostJson("/api/projects", new
+        {
+            title = $"Follow-up {Guid.NewGuid():N}",
+            status = "BidSent",
+            nextContactAt = DateTime.UtcNow.AddDays(-2),
+        });
+        var project = await res.Read<ProjectView>();
+
+        var before = await (await client.GetAsync("/api/projects/agenda")).Read<AgendaView>();
+        var item = Assert.Single(before.Overdue, i => i.ProjectId == project.Id);
+        Assert.NotNull(item.ReminderId);
+
+        // Reading the bell notification does not mean the client was contacted.
+        Assert.True((await client.PostAsync($"/api/reminders/{item.ReminderId}/read", null)).IsSuccessStatusCode);
+
+        var after = await (await client.GetAsync("/api/projects/agenda")).Read<AgendaView>();
+        Assert.Contains(after.Overdue, i => i.ProjectId == project.Id);
+    }
+
+    [Fact]
     public async Task Viewer_can_read_orders_but_not_change_them()
     {
         var viewer = await app.ClientFor(CrmApp.Viewer);

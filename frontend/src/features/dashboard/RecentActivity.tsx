@@ -6,17 +6,25 @@ import { formatRelativeTime } from "@/lib/utils";
 import type { ActivityLog } from "@/types";
 
 export function RecentActivity() {
-  const [logs, setLogs] = useState<ActivityLog[]>([]);
+  // null while loading; an empty list means there is simply nothing yet.
+  const [logs, setLogs] = useState<ActivityLog[] | null>(null);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    dashboardService.getStats().then((s) => setLogs(s.recentActivity)).catch(console.error);
+    dashboardService.getStats()
+      .then((s) => setLogs(s.recentActivity))
+      .catch(() => setFailed(true));
   }, []);
 
   return (
     <div className="bg-white rounded-2xl border border-gray-100 p-6 shadow-sm h-full">
       <h2 className="text-sm font-semibold text-gray-900 mb-5">Recent Activity</h2>
 
-      {logs.length === 0 ? (
+      {failed ? (
+        <p className="text-sm text-gray-400">Activity is unavailable right now.</p>
+      ) : logs?.length === 0 ? (
+        <p className="text-sm text-gray-400">No activity yet.</p>
+      ) : logs === null ? (
         <div className="space-y-4">
           {Array(4).fill(0).map((_, i) => (
             <div key={i} className="flex gap-3 animate-pulse">

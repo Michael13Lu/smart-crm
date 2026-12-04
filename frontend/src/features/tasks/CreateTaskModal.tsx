@@ -3,7 +3,8 @@
 import { useState, useEffect, useRef } from "react";
 import { X, Loader2 } from "lucide-react";
 import { tasksService } from "@/services/tasks.service";
-import type { Task, TaskPriority } from "@/types";
+import { projectsService } from "@/services/projects.service";
+import type { ProjectSummary, Task, TaskPriority } from "@/types";
 
 interface Props {
   open: boolean;
@@ -11,6 +12,8 @@ interface Props {
   onCreated: (task: Task) => void;
   onUpdated?: (task: Task) => void;
   editTask?: Task | null;
+  /** Pre-selects the order when the task is created from an order card. */
+  defaultProjectId?: string;
 }
 
 const PRIORITIES: { value: TaskPriority; label: string }[] = [
@@ -19,11 +22,13 @@ const PRIORITIES: { value: TaskPriority; label: string }[] = [
   { value: "High",   label: "High"   },
 ];
 
-export function CreateTaskModal({ open, onClose, onCreated, onUpdated, editTask }: Props) {
+export function CreateTaskModal({ open, onClose, onCreated, onUpdated, editTask, defaultProjectId }: Props) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [priority, setPriority] = useState<TaskPriority>("Medium");
   const [dueDate, setDueDate] = useState("");
+  const [projectId, setProjectId] = useState("");
+  const [orders, setOrders] = useState<ProjectSummary[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const titleRef = useRef<HTMLInputElement>(null);
@@ -37,13 +42,21 @@ export function CreateTaskModal({ open, onClose, onCreated, onUpdated, editTask 
         setDescription(editTask.description ?? "");
         setPriority(editTask.priority);
         setDueDate(editTask.dueDate ? editTask.dueDate.split("T")[0] : "");
+        setProjectId(editTask.relatedProject?.id ?? "");
       } else {
         setTitle(""); setDescription(""); setPriority("Medium"); setDueDate("");
+        setProjectId(defaultProjectId ?? "");
       }
       setError("");
       setTimeout(() => titleRef.current?.focus(), 50);
     }
-  }, [open, editTask]);
+  }, [open, editTask, defaultProjectId]);
+
+  // Open orders to attach the task to (closed ones only when the task already points at one).
+  useEffect(() => {
+    if (!open) return;
+    projectsService.getAll().then(setOrders).catch(() => setOrders([]));
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -64,10 +77,14 @@ export function CreateTaskModal({ open, onClose, onCreated, onUpdated, editTask 
         dueDate: dueDate ? dueDate + "T00:00:00Z" : undefined,
       };
       if (isEdit && editTask) {
-        const task = await tasksService.update(editTask.id, payload);
+        const task = await tasksService.update(editTask.id, {
+          ...payload,
+          relatedProjectId: projectId || undefined,
+          clearProject: !projectId && !!editTask.relatedProject,
+        });
         onUpdated?.(task);
       } else {
-        const task = await tasksService.create(payload);
+        const task = await tasksService.create({ ...payload, relatedProjectId: projectId || undefined });
         onCreated(task);
       }
       onClose();
@@ -155,6 +172,20 @@ export function CreateTaskModal({ open, onClose, onCreated, onUpdated, editTask 
               onChange={(e) => setDueDate(e.target.value)}
               className="w-full px-3 py-2 rounded-xl border border-gray-200 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-gray-700 mb-1.5">Order</label>
+            <select
+              value={projectId}
+              onChange={(e) => setProjectId(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-gray-200 text-sm text-gray-700 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            >
+              <option value="">No order</option>
+              {orders
+                .filter((o) => o.id === projectId || (o.status !== "Paid" && o.status !== "Lost"))
+                .map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}
+            </select>
           </div>
 
           {error && (

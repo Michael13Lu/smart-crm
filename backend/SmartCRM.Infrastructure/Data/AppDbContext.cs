@@ -72,6 +72,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
              .WithMany(d => d.Tasks)
              .HasForeignKey(x => x.RelatedDealId)
              .OnDelete(DeleteBehavior.SetNull);
+            e.HasOne(x => x.RelatedProject)
+             .WithMany(p => p.Tasks)
+             .HasForeignKey(x => x.RelatedProjectId)
+             .OnDelete(DeleteBehavior.SetNull);
         });
 
         // ActivityLog

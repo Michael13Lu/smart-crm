@@ -4,6 +4,8 @@ using Microsoft.AspNetCore.Mvc;
 using SmartCRM.Core.DTOs.Tasks;
 using SmartCRM.Core.Entities;
 using SmartCRM.Core.Interfaces;
+using SmartCRM.Infrastructure.Data;
+using Microsoft.EntityFrameworkCore;
 using TaskStatus = SmartCRM.Core.Entities.TaskStatus;
 
 namespace SmartCRM.API.Controllers;
@@ -13,7 +15,8 @@ namespace SmartCRM.API.Controllers;
 [Authorize]
 public class TasksController(
     ITaskRepository tasks,
-    IActivityLogRepository activity) : ControllerBase
+    IActivityLogRepository activity,
+    AppDbContext db) : ControllerBase
 {
     private string CurrentUserId =>
         User.FindFirstValue(ClaimTypes.NameIdentifier)
@@ -23,9 +26,13 @@ public class TasksController(
     [HttpGet]
     public async Task<ActionResult<IEnumerable<TaskDto>>> GetAll(
         [FromQuery] string? status,
-        [FromQuery] string? assignedTo)
+        [FromQuery] string? assignedTo,
+        [FromQuery] Guid? projectId)
     {
         var all = await tasks.GetAllWithDetailsAsync();
+
+        if (projectId.HasValue)
+            all = all.Where(t => t.RelatedProjectId == projectId);
 
         if (!string.IsNullOrEmpty(status) && Enum.TryParse<TaskStatus>(status, true, out var s))
             all = all.Where(t => t.Status == s);
@@ -47,6 +54,9 @@ public class TasksController(
     [Authorize(Roles = "Admin,Manager")]
     public async Task<ActionResult<TaskDto>> Create([FromBody] CreateTaskRequest request)
     {
+        if (request.RelatedProjectId is { } pid && !await db.Projects.AnyAsync(p => p.Id == pid))
+            return BadRequest(new { message = "Order not found." });
+
         var task = new TaskItem
         {
             Title = request.Title,
@@ -56,6 +66,7 @@ public class TasksController(
             AssignedToId = request.AssignedToId,
             RelatedLeadId = request.RelatedLeadId,
             RelatedDealId = request.RelatedDealId,
+            RelatedProjectId = request.RelatedProjectId,
         };
 
         await tasks.AddAsync(task);
@@ -79,6 +90,13 @@ public class TasksController(
         if (request.Priority.HasValue) task.Priority = request.Priority.Value;
         if (request.DueDate.HasValue) task.DueDate = request.DueDate;
         if (request.AssignedToId is not null) task.AssignedToId = request.AssignedToId;
+        if (request.ClearProject) task.RelatedProjectId = null;
+        else if (request.RelatedProjectId is { } pid)
+        {
+            if (!await db.Projects.AnyAsync(p => p.Id == pid))
+                return BadRequest(new { message = "Order not found." });
+            task.RelatedProjectId = pid;
+        }
         task.UpdatedAt = DateTime.UtcNow;
 
         tasks.Update(task);
@@ -128,6 +146,7 @@ public class TasksController(
             : new SmartCRM.Core.DTOs.Leads.AssignedUserDto(t.AssignedTo.Id, t.AssignedTo.FullName, t.AssignedTo.Email!),
         RelatedLead: t.RelatedLead is null ? null : new TaskRelatedDto(t.RelatedLead.Id, t.RelatedLead.Name),
         RelatedDeal: t.RelatedDeal is null ? null : new TaskRelatedDto(t.RelatedDeal.Id, t.RelatedDeal.Title),
+        RelatedProject: t.RelatedProject is null ? null : new TaskRelatedDto(t.RelatedProject.Id, t.RelatedProject.Title),
         CreatedAt: t.CreatedAt,
         UpdatedAt: t.UpdatedAt
     );

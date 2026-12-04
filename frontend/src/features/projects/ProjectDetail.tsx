@@ -22,6 +22,7 @@ import { QuestionsSection } from "./QuestionsSection";
 import { PaymentSection } from "./PaymentSection";
 import { ResourcesSection } from "./ResourcesSection";
 import { RetroSection } from "./RetroSection";
+import { TasksSection } from "./TasksSection";
 import type { ProjectDetail as Project, ProjectStatus } from "@/types";
 
 export function ProjectDetail({ id }: { id: string }) {
@@ -226,6 +227,7 @@ export function ProjectDetail({ id }: { id: string }) {
               <DateRow k="Closed" v={project.completedAt} />
               <DateRow k="Created" v={project.createdAt} />
             </section>
+            <TasksSection projectId={project.id} canEdit={isManager} />
             <ResourcesSection project={project} busy={busy} canEdit={isManager} run={run} />
             <RetroSection key={project.retrospective ?? ""} project={project} canEdit={isManager} run={run} />
           </div>

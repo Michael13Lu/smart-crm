@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import Link from "next/link";
 import { CheckCircle2, Circle, Clock, Plus, Calendar, ClipboardList, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { tasksService } from "@/services/tasks.service";
 import { formatDate } from "@/lib/utils";
@@ -130,6 +131,11 @@ function TaskRow({ task, onCycle, onEdit, onDelete, isManager }: TaskRowProps) {
               </div>
               <span className="text-xs text-gray-400">{task.assignedTo.fullName}</span>
             </div>
+          )}
+          {task.relatedProject && (
+            <Link href={`/projects/${task.relatedProject.id}`} className="text-xs text-indigo-600 hover:underline truncate">
+              Order: {task.relatedProject.name}
+            </Link>
           )}
           {task.relatedLead && (
             <span className="text-xs text-gray-400 truncate">Lead: {task.relatedLead.name}</span>

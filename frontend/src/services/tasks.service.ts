@@ -2,7 +2,7 @@ import api from "@/lib/axios";
 import type { Task, TaskPriority } from "@/types";
 
 export const tasksService = {
-  async getAll(params?: { status?: string; assignedTo?: string }): Promise<Task[]> {
+  async getAll(params?: { status?: string; assignedTo?: string; projectId?: string }): Promise<Task[]> {
     const { data } = await api.get<Task[]>("/api/tasks", { params });
     return data;
   },
@@ -20,12 +20,13 @@ export const tasksService = {
     assignedToId?: string;
     relatedLeadId?: string;
     relatedDealId?: string;
+    relatedProjectId?: string;
   }): Promise<Task> {
     const { data } = await api.post<Task>("/api/tasks", payload);
     return data;
   },
 
-  async update(id: string, payload: Partial<Task & { assignedToId?: string }>): Promise<Task> {
+  async update(id: string, payload: Partial<Task & { assignedToId?: string; relatedProjectId?: string; clearProject?: boolean }>): Promise<Task> {
     const { data } = await api.put<Task>(`/api/tasks/${id}`, payload);
     return data;
   },
