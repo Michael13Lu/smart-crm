@@ -2,9 +2,9 @@
 
 import { useState, useEffect } from "react";
 import { Menu, Search } from "lucide-react";
-import { useAuth } from "@/lib/auth-context";
 import { GlobalSearch } from "@/components/layout/GlobalSearch";
 import { NotificationsBell } from "@/components/layout/NotificationsBell";
+import { AccountMenu } from "@/components/layout/AccountMenu";
 import { HeaderTimer } from "@/components/layout/TimerControl";
 import { useSidebar } from "@/components/layout/sidebar-context";
 
@@ -13,7 +13,6 @@ interface HeaderProps {
 }
 
 export function Header({ title }: HeaderProps) {
-  const { user } = useAuth();
   const [searchOpen, setSearchOpen] = useState(false);
   const { setOpen: openNav } = useSidebar();
 
@@ -54,6 +53,7 @@ export function Header({ title }: HeaderProps) {
           {/* Mobile search button */}
           <button
             onClick={() => setSearchOpen(true)}
+            aria-label="Search"
             className="md:hidden p-2 rounded-lg text-gray-500 hover:bg-gray-100 transition-colors"
           >
             <Search className="w-5 h-5" />
@@ -65,25 +65,8 @@ export function Header({ title }: HeaderProps) {
           {/* Reminders */}
           <NotificationsBell />
 
-          {/* Avatar */}
-          {user && (
-            <div className="hidden sm:flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-full bg-indigo-100 flex items-center justify-center">
-                <span className="text-xs font-semibold text-indigo-700">
-                  {user.fullName
-                    .split(" ")
-                    .map((n) => n[0])
-                    .join("")
-                    .slice(0, 2)
-                    .toUpperCase()}
-                </span>
-              </div>
-              <div className="hidden md:block">
-                <p className="text-sm font-medium text-gray-900 leading-none">{user.fullName}</p>
-                <p className="text-xs text-gray-500 mt-0.5">{user.role}</p>
-              </div>
-            </div>
-          )}
+          {/* Account */}
+          <AccountMenu />
         </div>
       </header>
 
