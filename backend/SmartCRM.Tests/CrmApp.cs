@@ -54,12 +54,17 @@ public sealed class CrmApp : WebApplicationFactory<Program>, IAsyncLifetime
     /// <summary>Listings the client search "finds" instead of calling Freelancer.com.</summary>
     public FakeJobFeed Feed { get; } = new();
 
+    /// <summary>Websites the outreach check "opens" instead of the internet.</summary>
+    public FakeSiteFetcher Sites { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder) =>
         builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<ITelegramClient>(Telegram);
             services.RemoveAll<IJobFeed>();
             services.AddSingleton<IJobFeed>(Feed);
+            services.RemoveAll<ISiteFetcher>();
+            services.AddSingleton<ISiteFetcher>(Sites);
         });
 
     /// <summary>Starts the app: migrations and demo seed run on start.</summary>

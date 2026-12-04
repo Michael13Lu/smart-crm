@@ -67,7 +67,12 @@ public sealed class DigestService(AppDbContext db, ITelegramClient telegram, ILo
         var today = agenda.Today.ToList();
         var unpaid = agenda.AwaitingPayment.ToList();
         var replies = agenda.AwaitingReply.Count();
-        if (overdue.Count + today.Count + unpaid.Count == 0) return null;
+        // Outreach: businesses whose follow-up falls today or earlier
+        var followUps = await db.Prospects.AsNoTracking()
+            .Where(p => p.NextContactAt != null && p.NextContactAt < endOfDayUtc
+                        && p.Status != SmartCRM.Core.Entities.ProspectStatus.Won && p.Status != SmartCRM.Core.Entities.ProspectStatus.Lost)
+            .OrderBy(p => p.NextContactAt).Select(p => p.Name).ToListAsync(ct);
+        if (overdue.Count + today.Count + unpaid.Count + followUps.Count == 0) return null;
 
         var sb = new StringBuilder();
         sb.Append("<b>Smart CRM · ").Append(E(local.ToString("dddd d MMM", CultureInfo.InvariantCulture))).Append("</b>\n");
@@ -86,6 +91,13 @@ public sealed class DigestService(AppDbContext db, ITelegramClient telegram, ILo
             if (unpaid.Count > 8) sb.Append("…and ").Append(unpaid.Count - 8).Append(" more\n");
         }
         if (replies > 0) sb.Append("\n💬 Waiting for a client reply: ").Append(replies).Append('\n');
+        if (followUps.Count > 0)
+        {
+            sb.Append("\n<b>📞 Follow up with businesses (").Append(followUps.Count).Append(")</b>\n");
+            foreach (var name in followUps.Take(8)) sb.Append("• ").Append(E(name)).Append('\n');
+            if (followUps.Count > 8) sb.Append("…and ").Append(followUps.Count - 8).Append(" more\n");
+            if (AppUrl is not null) sb.Append("<a href=\"").Append(E(AppUrl)).Append("/prospects\">Open Prospects</a>\n");
+        }
         if (AppUrl is not null) sb.Append("\n<a href=\"").Append(E(AppUrl)).Append("/today\">Open Today</a>");
         return sb.ToString();
     }

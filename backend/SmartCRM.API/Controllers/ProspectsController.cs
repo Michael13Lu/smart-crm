@@ -1,0 +1,291 @@
+using System.Security.Claims;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using SmartCRM.API.Services;
+using SmartCRM.Core.Entities;
+using SmartCRM.Core.Interfaces;
+using SmartCRM.Infrastructure.Data;
+
+namespace SmartCRM.API.Controllers;
+
+public record ProspectDto(
+    Guid Id, string Name, ProspectNiche Niche, string? City, string? Address, string? Phone, string? Website, string? Email,
+    string? SocialUrl, string? ContactPerson, string Language, string? Source, ProspectStatus Status, string? Notes,
+    DateTime? AuditedAt, bool? SiteReachable, bool? Https, bool? MobileFriendly, bool? HasBooking, bool? HasContactForm,
+    bool? HasWhatsApp, int? CopyrightYear, string? AuditError, IReadOnlyList<ProspectFinding> Findings,
+    int ContactCount, DateTime? LastContactAt, DateTime? NextContactAt, Guid? LeadId, DateTime CreatedAt, DateTime UpdatedAt);
+
+public record SaveProspectRequest(
+    string Name, ProspectNiche Niche, string? City, string? Address, string? Phone, string? Website, string? Email,
+    string? SocialUrl, string? ContactPerson, string? Language, string? Source, string? Notes,
+    ProspectStatus? Status, DateTime? NextContactAt);
+
+public record ProspectMessageRequest(string? Language, string? Kind);
+public record ProspectMessageDto(string Language, string Kind, string Text);
+public record ProspectStatsDto(Dictionary<ProspectStatus, int> ByStatus, Dictionary<ProspectNiche, int> ByNiche, int FollowUpsDue, int Total);
+
+/// <summary>
+/// Outreach to local businesses: add a business by hand, check its website, draft a personal message,
+/// note each contact and the next follow-up, turn it into a client when it answers.
+/// Nothing is sent from here: the user sends every message himself.
+/// </summary>
+[ApiController]
+[Route("api/prospects")]
+[Authorize]
+public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivityLogRepository activity) : ControllerBase
+{
+    /// <summary>Days until the next contact after a message without an answer.</summary>
+    public const int FollowUpDays = 4;
+
+    private string CurrentUserId =>
+        User.FindFirstValue(ClaimTypes.NameIdentifier)
+        ?? User.FindFirstValue(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)
+        ?? throw new UnauthorizedAccessException();
+
+    /// <summary>Businesses, follow-ups that are due first. due=true: only those due now.</summary>
+    [HttpGet]
+    public async Task<ActionResult<IEnumerable<ProspectDto>>> GetAll(
+        [FromQuery] ProspectStatus? status, [FromQuery] ProspectNiche? niche, [FromQuery] bool due = false, [FromQuery] string? q = null)
+    {
+        var now = DateTime.UtcNow;
+        var query = db.Prospects.AsNoTracking();
+        if (status is not null) query = query.Where(p => p.Status == status);
+        if (niche is not null) query = query.Where(p => p.Niche == niche);
+        if (due) query = query.Where(p => p.NextContactAt != null && p.NextContactAt <= now && p.Status != ProspectStatus.Won && p.Status != ProspectStatus.Lost);
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var like = $"%{q.Trim()}%";
+            query = query.Where(p => EF.Functions.ILike(p.Name, like) || (p.City != null && EF.Functions.ILike(p.City, like))
+                                     || (p.Phone != null && EF.Functions.ILike(p.Phone, like)));
+        }
+        var list = await query
+            .OrderBy(p => p.NextContactAt == null || p.NextContactAt > now ? 1 : 0)
+            .ThenBy(p => p.NextContactAt)
+            .ThenByDescending(p => p.UpdatedAt)
+            .Take(500).ToListAsync();
+        return Ok(list.Select(p => ToDto(p, now)));
+    }
+
+    [HttpGet("stats")]
+    public async Task<ActionResult<ProspectStatsDto>> Stats()
+    {
+        var now = DateTime.UtcNow;
+        var rows = await db.Prospects.AsNoTracking().Select(p => new { p.Status, p.Niche, p.NextContactAt }).ToListAsync();
+        return Ok(new ProspectStatsDto(
+            Enum.GetValues<ProspectStatus>().ToDictionary(s => s, s => rows.Count(r => r.Status == s)),
+            Enum.GetValues<ProspectNiche>().ToDictionary(n => n, n => rows.Count(r => r.Niche == n)),
+            rows.Count(r => r.NextContactAt <= now && r.Status is not (ProspectStatus.Won or ProspectStatus.Lost)),
+            rows.Count));
+    }
+
+    [HttpGet("{id:guid}")]
+    public async Task<ActionResult<ProspectDto>> Get(Guid id)
+    {
+        var p = await db.Prospects.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
+        return p is null ? NotFound() : Ok(ToDto(p, DateTime.UtcNow));
+    }
+
+    /// <summary>Adds a business. Its website, if any, is checked right away. The same phone or site twice is refused.</summary>
+    [HttpPost]
+    [Authorize(Roles = "Admin,Manager")]
+    public async Task<ActionResult<ProspectDto>> Create([FromBody] SaveProspectRequest r, CancellationToken ct)
+    {
+        if (Validate(r) is { } error) return BadRequest(new { message = error });
+        if (await FindDuplicateAsync(r.Phone, r.Website, null) is { } existing)
+            return Conflict(new { message = $"This business is already in the list: {existing.Name}", id = existing.Id });
+
+        var p = new Prospect();
+        Apply(p, r);
+        db.Prospects.Add(p);
+        if (!string.IsNullOrWhiteSpace(p.Website)) await AuditAsync(p, ct);
+        await db.SaveChangesAsync(ct);
+        return CreatedAtAction(nameof(Get), new { id = p.Id }, ToDto(p, DateTime.UtcNow));
+    }
+
+    [HttpPut("{id:guid}")]
+    [Authorize(Roles = "Admin,Manager")]
+    public async Task<ActionResult<ProspectDto>> Update(Guid id, [FromBody] SaveProspectRequest r, CancellationToken ct)
+    {
+        var p = await db.Prospects.FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (p is null) return NotFound();
+        if (Validate(r) is { } error) return BadRequest(new { message = error });
+        if (await FindDuplicateAsync(r.Phone, r.Website, id) is { } existing)
+            return Conflict(new { message = $"Another business has this phone or site: {existing.Name}", id = existing.Id });
+
+        var siteChanged = !string.Equals(Clean(r.Website, 500), p.Website, StringComparison.OrdinalIgnoreCase);
+        Apply(p, r);
+        if (siteChanged) await AuditAsync(p, ct);
+        await db.SaveChangesAsync(ct);
+        return Ok(ToDto(p, DateTime.UtcNow));
+    }
+
+    /// <summary>Checks the website again.</summary>
+    [HttpPost("{id:guid}/audit")]
+    [Authorize(Roles = "Admin,Manager")]
+    public async Task<ActionResult<ProspectDto>> Audit(Guid id, CancellationToken ct)
+    {
+        var p = await db.Prospects.FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (p is null) return NotFound();
+        if (string.IsNullOrWhiteSpace(p.Website)) return BadRequest(new { message = "Add the business's website first." });
+        await AuditAsync(p, ct);
+        await db.SaveChangesAsync(ct);
+        return Ok(ToDto(p, DateTime.UtcNow));
+    }
+
+    /// <summary>A draft message for this business, signed with the current user's name. Not sent.</summary>
+    [HttpPost("{id:guid}/message")]
+    public async Task<ActionResult<ProspectMessageDto>> Message(Guid id, [FromBody] ProspectMessageRequest r)
+    {
+        var p = await db.Prospects.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
+        if (p is null) return NotFound();
+        var lang = ProspectMessages.Languages.Contains(r.Language) ? r.Language! : p.Language;
+        var kind = r.Kind == "followup" ? "followup" : "first";
+        var sender = (await db.Users.AsNoTracking().Where(u => u.Id == CurrentUserId).Select(u => u.FullName).FirstOrDefaultAsync()) ?? "";
+        return Ok(new ProspectMessageDto(lang, kind, ProspectMessages.Build(p, lang, kind, sender.Trim(), DateTime.UtcNow)));
+    }
+
+    /// <summary>Notes that a message was sent or a call made: the next follow-up is planned in a few days.</summary>
+    [HttpPost("{id:guid}/contacted")]
+    [Authorize(Roles = "Admin,Manager")]
+    public async Task<ActionResult<ProspectDto>> Contacted(Guid id)
+    {
+        var p = await db.Prospects.FirstOrDefaultAsync(x => x.Id == id);
+        if (p is null) return NotFound();
+        var now = DateTime.UtcNow;
+        p.ContactCount++;
+        p.LastContactAt = now;
+        p.NextContactAt = now.AddDays(FollowUpDays);
+        if (p.Status is ProspectStatus.Found or ProspectStatus.Researched) p.Status = ProspectStatus.Contacted;
+        p.UpdatedAt = now;
+        await db.SaveChangesAsync();
+        return Ok(ToDto(p, now));
+    }
+
+    /// <summary>Makes a client card from the business (once) and links it.</summary>
+    [HttpPost("{id:guid}/client")]
+    [Authorize(Roles = "Admin,Manager")]
+    public async Task<ActionResult<ProspectDto>> MakeClient(Guid id)
+    {
+        var p = await db.Prospects.FirstOrDefaultAsync(x => x.Id == id);
+        if (p is null) return NotFound();
+        if (p.LeadId is { } existing && await db.Leads.AnyAsync(l => l.Id == existing)) return Ok(ToDto(p, DateTime.UtcNow));
+
+        var notes = string.Join('\n', new[]
+        {
+            $"From outreach ({p.Niche}{(p.City is null ? "" : ", " + p.City)})",
+            p.Website is null ? null : "Site: " + p.Website,
+            p.Address is null ? null : "Address: " + p.Address,
+            p.Notes,
+        }.Where(x => !string.IsNullOrWhiteSpace(x)));
+        var lead = new Lead
+        {
+            Name = Clean(p.ContactPerson, 200) ?? p.Name,
+            Company = p.Name,
+            Email = p.Email ?? "",
+            Phone = p.Phone,
+            Source = p.Source is null ? "Outreach" : $"Outreach · {p.Source}",
+            Notes = notes.Length > 2000 ? notes[..2000] : notes,
+            Status = p.Status >= ProspectStatus.Replied ? LeadStatus.Qualified : LeadStatus.Contacted,
+            AssignedToId = CurrentUserId,
+        };
+        db.Leads.Add(lead);
+        p.LeadId = lead.Id;
+        p.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+        await activity.LogAsync("Created client from outreach", EntityType.Lead, lead.Id, lead.Company ?? lead.Name, CurrentUserId);
+        return Ok(ToDto(p, DateTime.UtcNow));
+    }
+
+    [HttpDelete("{id:guid}")]
+    [Authorize(Roles = "Admin,Manager")]
+    public async Task<IActionResult> Delete(Guid id)
+    {
+        var deleted = await db.Prospects.Where(x => x.Id == id).ExecuteDeleteAsync();
+        return deleted == 0 ? NotFound() : NoContent();
+    }
+
+    private async Task AuditAsync(Prospect p, CancellationToken ct)
+    {
+        SiteAuditResult a;
+        using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct))
+        {
+            timeout.CancelAfter(TimeSpan.FromSeconds(25));
+            a = await auditor.AuditAsync(p.Website!, timeout.Token);
+        }
+        p.AuditedAt = DateTime.UtcNow;
+        p.SiteReachable = a.Reachable;
+        p.Https = a.Https;
+        p.MobileFriendly = a.MobileFriendly;
+        p.HasBooking = a.HasBooking;
+        p.HasContactForm = a.HasContactForm;
+        p.HasWhatsApp = a.HasWhatsApp;
+        p.CopyrightYear = a.CopyrightYear;
+        p.AuditError = a.Error is null ? null : a.Error.Length > 300 ? a.Error[..300] : a.Error;
+        if (p.Status == ProspectStatus.Found) p.Status = ProspectStatus.Researched;
+    }
+
+    private async Task<Prospect?> FindDuplicateAsync(string? phone, string? website, Guid? except)
+    {
+        var digits = PhoneKey(phone);
+        var host = SiteAuditor.TryNormalize(website, out var u) ? u.Host.Replace("www.", "").ToLowerInvariant() : null;
+        if (digits is null && host is null) return null;
+        var candidates = await db.Prospects.AsNoTracking()
+            .Where(p => p.Id != except && (p.Phone != null || p.Website != null))
+            .Select(p => new Prospect { Id = p.Id, Name = p.Name, Phone = p.Phone, Website = p.Website })
+            .ToListAsync();
+        return candidates.FirstOrDefault(p =>
+            (digits is not null && PhoneKey(p.Phone) == digits)
+            || (host is not null && SiteAuditor.TryNormalize(p.Website, out var w) && w.Host.Replace("www.", "").ToLowerInvariant() == host));
+    }
+
+    /// <summary>Israeli numbers compared without the country code: "+972 50-123-4567" = "050 1234567".</summary>
+    public static string? PhoneKey(string? phone)
+    {
+        var d = Regex.Replace(phone ?? "", @"\D", "");
+        if (d.StartsWith("972")) d = d[3..];
+        d = d.TrimStart('0');
+        return d.Length >= 7 ? d : null;
+    }
+
+    private static string? Validate(SaveProspectRequest r)
+    {
+        if (string.IsNullOrWhiteSpace(r.Name)) return "Enter the business name.";
+        if (!string.IsNullOrWhiteSpace(r.Website) && !SiteAuditor.TryNormalize(r.Website, out _)) return "The website should look like example.co.il.";
+        if (!string.IsNullOrWhiteSpace(r.Email) && !r.Email.Contains('@')) return "The email address does not look right.";
+        if (r.Language is { Length: > 0 } l && !ProspectMessages.Languages.Contains(l)) return "Language must be he, ru or en.";
+        return null;
+    }
+
+    private static void Apply(Prospect p, SaveProspectRequest r)
+    {
+        p.Name = Clean(r.Name, 200)!;
+        p.Niche = r.Niche;
+        p.City = Clean(r.City, 100);
+        p.Address = Clean(r.Address, 300);
+        p.Phone = Clean(r.Phone, 50);
+        p.Website = Clean(r.Website, 500);
+        p.Email = Clean(r.Email, 200);
+        p.SocialUrl = Clean(r.SocialUrl, 500);
+        p.ContactPerson = Clean(r.ContactPerson, 150);
+        p.Language = r.Language is { Length: > 0 } l ? l : p.Language;
+        p.Source = Clean(r.Source, 100);
+        p.Notes = Clean(r.Notes, 4000);
+        if (r.Status is { } s) p.Status = s;
+        p.NextContactAt = r.NextContactAt is { } next ? DateTime.SpecifyKind(next, DateTimeKind.Utc) : null;
+        p.UpdatedAt = DateTime.UtcNow;
+    }
+
+    private static string? Clean(string? s, int max)
+    {
+        var t = s?.Trim();
+        return string.IsNullOrEmpty(t) ? null : t.Length <= max ? t : t[..max];
+    }
+
+    private static ProspectDto ToDto(Prospect p, DateTime now) => new(
+        p.Id, p.Name, p.Niche, p.City, p.Address, p.Phone, p.Website, p.Email, p.SocialUrl, p.ContactPerson, p.Language,
+        p.Source, p.Status, p.Notes, p.AuditedAt, p.SiteReachable, p.Https, p.MobileFriendly, p.HasBooking, p.HasContactForm,
+        p.HasWhatsApp, p.CopyrightYear, p.AuditError, ProspectMessages.Findings(p, now),
+        p.ContactCount, p.LastContactAt, p.NextContactAt, p.LeadId, p.CreatedAt, p.UpdatedAt);
+}

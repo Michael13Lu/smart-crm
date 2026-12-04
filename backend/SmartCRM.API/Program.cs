@@ -76,6 +76,14 @@ builder.Services.AddScoped<SmartCRM.API.Services.LeadSearchService>();
 if (!string.Equals(Environment.GetEnvironmentVariable("LEAD_SEARCH_WORKER"), "false", StringComparison.OrdinalIgnoreCase))
     builder.Services.AddHostedService<SmartCRM.API.Services.LeadSearchWorker>();
 
+// ── Outreach: website check of local businesses (public addresses only) ──
+builder.Services.AddHttpClient<SmartCRM.API.Services.ISiteFetcher, SmartCRM.API.Services.SiteFetcher>(c =>
+{
+    c.Timeout = TimeSpan.FromSeconds(15);
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (compatible; SmartCRM site check)");
+}).ConfigurePrimaryHttpMessageHandler(SmartCRM.API.Services.SiteFetcher.CreateHandler);
+builder.Services.AddScoped<SmartCRM.API.Services.SiteAuditor>();
+
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {

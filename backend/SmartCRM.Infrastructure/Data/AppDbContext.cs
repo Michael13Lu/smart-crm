@@ -19,6 +19,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Reminder> Reminders => Set<Reminder>();
     public DbSet<WorkTimer> WorkTimers => Set<WorkTimer>();
     public DbSet<JobLead> JobLeads => Set<JobLead>();
+    public DbSet<Prospect> Prospects => Set<Prospect>();
     public DbSet<LeadSearchSettings> LeadSearchSettings => Set<LeadSearchSettings>();
 
     protected override void OnModelCreating(ModelBuilder builder)
@@ -199,6 +200,27 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         });
 
         // Client search: listings found on freelance platforms
+        // Prospect (outreach to local businesses)
+        builder.Entity<Prospect>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(200).IsRequired();
+            e.Property(x => x.Niche).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.City).HasMaxLength(100);
+            e.Property(x => x.Address).HasMaxLength(300);
+            e.Property(x => x.Phone).HasMaxLength(50);
+            e.Property(x => x.Website).HasMaxLength(500);
+            e.Property(x => x.Email).HasMaxLength(200);
+            e.Property(x => x.SocialUrl).HasMaxLength(500);
+            e.Property(x => x.ContactPerson).HasMaxLength(150);
+            e.Property(x => x.Language).HasMaxLength(2);
+            e.Property(x => x.Source).HasMaxLength(100);
+            e.Property(x => x.Notes).HasMaxLength(4000);
+            e.Property(x => x.AuditError).HasMaxLength(300);
+            e.HasIndex(x => new { x.Status, x.NextContactAt });
+            e.HasOne(x => x.Lead).WithMany().HasForeignKey(x => x.LeadId).OnDelete(DeleteBehavior.SetNull);
+        });
+
         builder.Entity<JobLead>(e =>
         {
             e.HasKey(x => x.Id);

@@ -1,0 +1,123 @@
+"use client";
+
+import { useState } from "react";
+import { Loader2 } from "lucide-react";
+import {
+  prospectsService, type Prospect, type ProspectLanguage, type ProspectNiche, type ProspectStatus, type SaveProspect,
+} from "@/services/prospects.service";
+import { apiError } from "@/services/projects.service";
+import { NICHE_LABEL, STATUS_LABEL, STATUSES } from "./constants";
+
+interface Props {
+  prospect?: Prospect;
+  onSaved: (p: Prospect) => void;
+  onCancel: () => void;
+}
+
+/** Add or edit a business. The site is checked by the server when it is new or changed. */
+export function ProspectForm({ prospect, onSaved, onCancel }: Props) {
+  const [f, setF] = useState<SaveProspect>({
+    name: prospect?.name ?? "",
+    niche: prospect?.niche ?? "Clinic",
+    city: prospect?.city ?? "",
+    address: prospect?.address ?? "",
+    phone: prospect?.phone ?? "",
+    website: prospect?.website ?? "",
+    email: prospect?.email ?? "",
+    socialUrl: prospect?.socialUrl ?? "",
+    contactPerson: prospect?.contactPerson ?? "",
+    language: prospect?.language ?? "he",
+    source: prospect?.source ?? "Google Maps",
+    notes: prospect?.notes ?? "",
+    status: prospect?.status,
+    nextContactAt: prospect?.nextContactAt ?? null,
+  });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const set = <K extends keyof SaveProspect>(k: K, v: SaveProspect[K]) => setF((x) => ({ ...x, [k]: v }));
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError("");
+    try {
+      onSaved(prospect ? await prospectsService.update(prospect.id, f) : await prospectsService.create(f));
+    } catch (err) {
+      setError(apiError(err, "Could not save the business."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const input = "w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500";
+  const label = "block text-xs font-medium text-gray-600 mb-1";
+  const field = (key: keyof SaveProspect, title: string, placeholder = "", type = "text") => (
+    <div>
+      <label className={label}>{title}</label>
+      <input type={type} className={input} placeholder={placeholder} value={(f[key] as string | undefined) ?? ""}
+        onChange={(e) => set(key, e.target.value as never)} />
+    </div>
+  );
+
+  return (
+    <form onSubmit={save} className="bg-white border border-gray-100 rounded-xl p-4 space-y-4">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <label className={label}>Business name *</label>
+          <input required className={input} value={f.name} onChange={(e) => set("name", e.target.value)} autoFocus />
+        </div>
+        <div>
+          <label className={label}>Niche</label>
+          <select className={input} value={f.niche} onChange={(e) => set("niche", e.target.value as ProspectNiche)}>
+            {(Object.keys(NICHE_LABEL) as ProspectNiche[]).map((n) => <option key={n} value={n}>{NICHE_LABEL[n]}</option>)}
+          </select>
+        </div>
+        {field("website", "Website", "example.co.il")}
+        {field("phone", "Phone", "050-1234567")}
+        {field("city", "City", "ראשון לציון")}
+        {field("contactPerson", "Contact person", "Owner or manager")}
+        {field("email", "Email", "", "email")}
+        {field("socialUrl", "Instagram / Facebook", "https://instagram.com/…")}
+        {field("address", "Address")}
+        {field("source", "Found on", "Google Maps, B144, Facebook…")}
+        <div>
+          <label className={label}>Message language</label>
+          <select className={input} value={f.language} onChange={(e) => set("language", e.target.value as ProspectLanguage)}>
+            <option value="he">Hebrew</option>
+            <option value="ru">Russian</option>
+            <option value="en">English</option>
+          </select>
+        </div>
+        {prospect && (
+          <div>
+            <label className={label}>Stage</label>
+            <select className={input} value={f.status} onChange={(e) => set("status", e.target.value as ProspectStatus)}>
+              {STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
+            </select>
+          </div>
+        )}
+        {prospect && (
+          <div>
+            <label className={label}>Next contact</label>
+            <input type="date" className={input} value={f.nextContactAt ? f.nextContactAt.slice(0, 10) : ""}
+              onChange={(e) => set("nextContactAt", e.target.value ? `${e.target.value}T06:00:00Z` : null)} />
+          </div>
+        )}
+      </div>
+      <div>
+        <label className={label}>Notes</label>
+        <textarea rows={3} className={input} value={f.notes ?? ""} onChange={(e) => set("notes", e.target.value)}
+          placeholder="What you saw, who you talked to, what they need…" />
+      </div>
+      {error && <p className="text-sm text-red-700">{error}</p>}
+      <div className="flex items-center gap-2">
+        <button type="submit" disabled={saving}
+          className="inline-flex items-center gap-1.5 px-4 py-2 text-sm rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-60">
+          {saving && <Loader2 className="w-4 h-4 animate-spin" />}
+          {saving ? (f.website ? "Saving and checking the site…" : "Saving…") : "Save"}
+        </button>
+        <button type="button" onClick={onCancel} className="px-4 py-2 text-sm rounded-lg text-gray-600 hover:bg-gray-100">Cancel</button>
+      </div>
+    </form>
+  );
+}
