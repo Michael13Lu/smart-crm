@@ -7,7 +7,7 @@ import {
   MapPinned, RefreshCw, Send, Star, Trash2, UserPlus, XCircle,
 } from "lucide-react";
 import {
-  placeUrl, prospectsService, whatsappNumber, type Prospect, type ProspectGroup, type ProspectLanguage,
+  isIsrael, placeUrl, prospectsService, whatsappNumber, type Prospect, type ProspectGroup, type ProspectLanguage,
 } from "@/services/prospects.service";
 import { apiError } from "@/services/projects.service";
 import { ProspectForm } from "./ProspectForm";
@@ -100,7 +100,7 @@ export function ProspectCard({ prospect: p, groups, now, canEdit, onChanged, onR
         <Link href={`/prospects/${p.id}`} className="text-sm font-semibold text-gray-900 hover:text-indigo-700 hover:underline"
           title="Open the business: log, meetings, score">{p.name}</Link>
         <span className={`text-xs px-2 py-0.5 rounded-full ${STATUS_STYLE[p.status]}`}>{STATUS_LABEL[p.status]}</span>
-        <span className="text-xs text-gray-500">{[p.groupName ?? "No group", p.city].filter(Boolean).join(" · ")}</span>
+        <span className="text-xs text-gray-500">{[p.groupName ?? "No group", p.city, isIsrael(p.country) ? null : p.country].filter(Boolean).join(" · ")}</span>
         {p.doNotContact && (
           <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-red-50 text-red-700"
             title={p.doNotContactReason ?? undefined}>

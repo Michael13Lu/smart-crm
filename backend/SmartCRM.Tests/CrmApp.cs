@@ -60,6 +60,9 @@ public sealed class CrmApp : WebApplicationFactory<Program>, IAsyncLifetime
     /// <summary>Businesses a Google Places search "finds" instead of calling Google.</summary>
     public FakePlaces Places { get; } = new();
 
+    /// <summary>The register of cities and streets instead of data.gov.il.</summary>
+    public FakeAddressSource Addresses { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder) =>
         builder.ConfigureTestServices(services =>
         {
@@ -70,6 +73,8 @@ public sealed class CrmApp : WebApplicationFactory<Program>, IAsyncLifetime
             services.AddSingleton<IJobFeed>(Feed);
             services.RemoveAll<ISiteFetcher>();
             services.AddSingleton<ISiteFetcher>(Sites);
+            services.RemoveAll<IAddressSource>();
+            services.AddSingleton<IAddressSource>(Addresses);
         });
 
     /// <summary>Starts the app: migrations and demo seed run on start.</summary>

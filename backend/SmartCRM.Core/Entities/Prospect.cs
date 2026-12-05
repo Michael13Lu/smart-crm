@@ -42,6 +42,8 @@ public class Prospect
     public string Name { get; set; } = string.Empty;
     public Guid? GroupId { get; set; }
     public ProspectGroup? Group { get; set; }
+    /// <summary>Empty means Israel, where almost every business in the list is.</summary>
+    public string? Country { get; set; }
     public string? City { get; set; }
     public string? Address { get; set; }
     public string? Phone { get; set; }

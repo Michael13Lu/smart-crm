@@ -15,6 +15,8 @@ export interface Prospect {
   name: string;
   groupId?: string | null;
   groupName?: string | null;
+  /** Empty means Israel. */
+  country?: string | null;
   city?: string | null;
   address?: string | null;
   phone?: string | null;
@@ -70,6 +72,8 @@ export interface Prospect {
 export interface SaveProspect {
   name: string;
   groupId?: string | null;
+  /** Empty or "Israel" means Israel. */
+  country?: string | null;
   city?: string;
   address?: string;
   phone?: string;
@@ -470,4 +474,24 @@ export const placesService = {
 /** Google Maps link for a stored place ID (Maps URLs: query is required, query_place_id picks the place). */
 export function placeUrl(placeId: string, name: string) {
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(name)}&query_place_id=${encodeURIComponent(placeId)}`;
+}
+
+export interface CitySuggestion { name: string; nameEn: string }
+
+/** City and street suggestions for addresses in Israel (the official register on data.gov.il). */
+export const addressService = {
+  async cities(q: string): Promise<CitySuggestion[]> {
+    const { data } = await api.get<CitySuggestion[]>("/api/address/cities", { params: { q } });
+    return data;
+  },
+  async streets(city: string, q: string): Promise<string[]> {
+    const { data } = await api.get<string[]>("/api/address/streets", { params: { city, q } });
+    return data;
+  },
+};
+
+/** Empty, "Israel" or "ישראל" all mean Israel. */
+export function isIsrael(country?: string | null) {
+  const c = (country ?? "").trim().toLowerCase();
+  return c === "" || c === "israel" || c === "ישראל";
 }

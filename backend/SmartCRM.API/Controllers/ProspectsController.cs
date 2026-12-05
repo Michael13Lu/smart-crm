@@ -20,7 +20,7 @@ public record ProspectDto(
     int? Score, WebsiteState WebsiteState, DateTime? WebsiteSearchedAt, string? WebsiteSearchNote,
     int? ScoreNeed, int? ScoreValue, int? ScoreReach, decimal? Rating, int? ReviewCount,
     bool DoNotContact, string? DoNotContactReason, DateTime? DoNotContactAt,
-    DateTime? NextMeetingAt, ContactOutcome? LastOutcome, string? PlaceId);
+    DateTime? NextMeetingAt, ContactOutcome? LastOutcome, string? PlaceId, string? Country);
 
 /// <param name="NoWebsite">With an empty Website: true = looked for a site and found none, false = not looked yet,
 /// null = keep what is known (a new business: not looked yet).</param>
@@ -33,7 +33,7 @@ public record SaveProspectRequest(
     ProspectStatus? Status, DateTime? NextContactAt, int? Score = null,
     bool? NoWebsite = null, string? NoWebsiteSource = null, bool AllowDuplicate = false,
     int? ScoreNeed = null, int? ScoreValue = null, int? ScoreReach = null, decimal? Rating = null, int? ReviewCount = null,
-    string? PlaceId = null);
+    string? PlaceId = null, string? Country = null);
 
 /// <summary>"I contacted them": by default a message with no answer yet.</summary>
 public record ContactedRequest(ContactKind? Kind = null, ContactOutcome? Outcome = null, string? Text = null);
@@ -512,6 +512,7 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
     {
         p.Name = Clean(r.Name, 200)!;
         p.GroupId = r.GroupId;
+        p.Country = Clean(r.Country, 100);
         p.City = Clean(r.City, 100);
         p.Address = Clean(r.Address, 300);
         p.Phone = Clean(r.Phone, 50);
@@ -595,5 +596,5 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         p.WebsiteState, p.WebsiteSearchedAt, p.WebsiteSearchNote,
         p.ScoreNeed, p.ScoreValue, p.ScoreReach, p.Rating, p.ReviewCount,
         p.DoNotContact, p.DoNotContactReason, p.DoNotContactAt,
-        x?.NextMeetingAt, x?.LastOutcome, p.PlaceId);
+        x?.NextMeetingAt, x?.LastOutcome, p.PlaceId, p.Country);
 }

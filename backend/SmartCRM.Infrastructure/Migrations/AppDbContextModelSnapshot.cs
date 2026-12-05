@@ -886,6 +886,10 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.Property<int?>("CopyrightYear")
                         .HasColumnType("integer");
 
+                    b.Property<string>("Country")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 

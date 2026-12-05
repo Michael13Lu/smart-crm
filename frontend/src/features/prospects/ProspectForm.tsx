@@ -3,10 +3,19 @@
 import { useState } from "react";
 import { ExternalLink, Loader2, Sparkles } from "lucide-react";
 import {
-  duplicateConflict, prospectsService, type Prospect, type ScoreSuggestion, type ProspectGroup, type ProspectLanguage, type ProspectStatus, type SaveProspect,
+  addressService, duplicateConflict, isIsrael, prospectsService, type Prospect, type ScoreSuggestion, type ProspectGroup, type ProspectLanguage, type ProspectStatus, type SaveProspect,
 } from "@/services/prospects.service";
 import { apiError } from "@/services/projects.service";
 import { STATUS_LABEL, STATUSES } from "./constants";
+import { useSuggestions } from "./useSuggestions";
+
+const COUNTRIES = [
+  "Israel", "Russia", "Ukraine", "Belarus", "Kazakhstan", "Georgia", "Moldova", "Cyprus",
+  "United States", "Canada", "United Kingdom", "Germany", "France", "Italy", "Spain", "Netherlands", "Poland",
+];
+
+/** The street part of "סוקולוב 12" — suggestions stop once a house number is typed. */
+const streetPart = (address: string) => (/\d/.test(address) ? "" : address.trim());
 
 interface Props {
   prospect?: Prospect;
@@ -31,6 +40,7 @@ export function ProspectForm({ prospect, groups, defaultGroupId, placeId, defaul
   const [f, setF] = useState<SaveProspect>({
     name: prospect?.name ?? "",
     groupId: prospect ? prospect.groupId ?? null : defaultGroupId ?? groups.find((g) => g.isActive)?.id ?? null,
+    country: prospect?.country ?? "Israel",
     city: prospect?.city ?? defaultCity ?? "",
     address: prospect?.address ?? "",
     phone: prospect?.phone ?? "",
@@ -59,6 +69,14 @@ export function ProspectForm({ prospect, groups, defaultGroupId, placeId, defaul
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const set = <K extends keyof SaveProspect>(k: K, v: SaveProspect[K]) => setF((x) => ({ ...x, [k]: v }));
+  // City and street suggestions from Israel's official register (other countries: plain text).
+  const inIsrael = isIsrael(f.country);
+  const cityText = (f.city ?? "").trim();
+  const street = streetPart(f.address ?? "");
+  const cities = useSuggestions(`${inIsrael}|${cityText}`,
+    () => (inIsrael && cityText.length >= 2 ? addressService.cities(cityText) : null));
+  const streets = useSuggestions(`${inIsrael}|${cityText}|${street}`,
+    () => (inIsrael && cityText.length >= 2 && street.length >= 2 ? addressService.streets(cityText, street) : null));
   const hasSite = !!f.website?.trim();
   const parts = [f.scoreNeed, f.scoreValue, f.scoreReach];
   const allParts = parts.every((x) => x != null);
@@ -92,6 +110,7 @@ export function ProspectForm({ prospect, groups, defaultGroupId, placeId, defaul
     setError("");
     const body: SaveProspect = {
       ...f,
+      country: isIsrael(f.country) ? null : f.country!.trim(),
       noWebsite: hasSite ? null : noWebsite,
       noWebsiteSource: !hasSite && noWebsite ? searchedIn.trim() || null : null,
     };
@@ -175,11 +194,32 @@ Save it as a separate business anyway?`)) {
           )}
         </div>
         {field("phone", "Phone", "050-1234567")}
-        {field("city", "City", "ראשון לציון")}
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className={label}>Country</label>
+            <input className={input} list="prospect-countries" value={f.country ?? ""} onChange={(e) => set("country", e.target.value)} />
+            <datalist id="prospect-countries">{COUNTRIES.map((c) => <option key={c} value={c} />)}</datalist>
+          </div>
+          <div>
+            <label className={label}>City</label>
+            <input className={input} list="prospect-cities" placeholder={inIsrael ? "ראשון לציון" : ""} dir="auto" autoComplete="off"
+              value={f.city ?? ""} onChange={(e) => set("city", e.target.value)} />
+            <datalist id="prospect-cities">
+              {cities.map((c) => <option key={c.name} value={c.name}>{c.nameEn}</option>)}
+            </datalist>
+          </div>
+        </div>
         {field("contactPerson", "Contact person", "Owner or manager")}
         {field("email", "Email", "", "email")}
         {field("socialUrl", "Instagram / Facebook", "https://instagram.com/…")}
-        {field("address", "Address", hint?.address ?? "")}
+        <div>
+          <label className={label}>Address</label>
+          <input className={input} list="prospect-streets" dir="auto" autoComplete="off"
+            placeholder={hint?.address ?? (inIsrael ? "Street and number" : "")}
+            value={f.address ?? ""} onChange={(e) => set("address", e.target.value)} />
+          <datalist id="prospect-streets">{streets.map((s) => <option key={s} value={s} />)}</datalist>
+          {inIsrael && !cityText && <p className="mt-1 text-[11px] text-gray-400">Choose the city first to get street suggestions.</p>}
+        </div>
         {field("source", "Found on", "Google Maps, B144, Facebook…")}
         <div>
           <label className={label}>Message language</label>

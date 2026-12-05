@@ -93,6 +93,15 @@ else
     builder.Services.AddHttpClient<SmartCRM.API.Services.IPlacesClient, SmartCRM.API.Services.GooglePlacesClient>(c =>
         c.Timeout = TimeSpan.FromSeconds(20));
 
+// ── Business form: city and street suggestions from Israel's open data (data.gov.il, free, no key) ──
+builder.Services.AddHttpClient(SmartCRM.API.Services.GovIlAddressSource.ClientName, c =>
+{
+    c.Timeout = TimeSpan.FromSeconds(20);
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("SmartCRM/1.0");
+});
+builder.Services.AddSingleton<SmartCRM.API.Services.IAddressSource, SmartCRM.API.Services.GovIlAddressSource>();
+builder.Services.AddSingleton<SmartCRM.API.Services.AddressBook>();
+
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {
