@@ -48,6 +48,8 @@ public class Prospect
     public string? Source { get; set; }
     public ProspectStatus Status { get; set; } = ProspectStatus.Found;
     public string? Notes { get; set; }
+    /// <summary>How promising the business looks, 0–100, from the user's own research (null = not rated).</summary>
+    public int? Score { get; set; }
 
     // Website check (null = not checked)
     public DateTime? AuditedAt { get; set; }

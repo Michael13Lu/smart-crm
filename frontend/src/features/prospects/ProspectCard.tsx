@@ -4,14 +4,14 @@ import { useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle, CheckCircle2, Copy, ExternalLink, Globe, Loader2, Mail, MessageCircle, Pencil, Phone,
-  RefreshCw, Send, Trash2, UserPlus, XCircle,
+  RefreshCw, Send, Star, Trash2, UserPlus, XCircle,
 } from "lucide-react";
 import {
   prospectsService, whatsappNumber, type Prospect, type ProspectGroup, type ProspectLanguage,
 } from "@/services/prospects.service";
 import { apiError } from "@/services/projects.service";
 import { ProspectForm } from "./ProspectForm";
-import { FINDING_LABEL, STATUS_LABEL, STATUS_STYLE } from "./constants";
+import { FINDING_LABEL, STATUS_LABEL, STATUS_STYLE, scoreStyle } from "./constants";
 
 interface Props {
   prospect: Prospect;
@@ -85,6 +85,12 @@ export function ProspectCard({ prospect: p, groups, now, canEdit, onChanged, onR
   return (
     <div className={`bg-white border rounded-xl p-4 transition-colors ${due ? "border-red-200" : "border-gray-100 hover:border-indigo-200"}`}>
       <div className="flex flex-wrap items-center gap-2">
+        {p.score != null && (
+          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-sm font-semibold ${scoreStyle(p.score)}`}
+            title="How promising the business is (0–100), from your research">
+            <Star className="w-3.5 h-3.5" />{p.score}
+          </span>
+        )}
         <h3 className="text-sm font-semibold text-gray-900">{p.name}</h3>
         <span className={`text-xs px-2 py-0.5 rounded-full ${STATUS_STYLE[p.status]}`}>{STATUS_LABEL[p.status]}</span>
         <span className="text-xs text-gray-500">{[p.groupName ?? "No group", p.city].filter(Boolean).join(" · ")}</span>

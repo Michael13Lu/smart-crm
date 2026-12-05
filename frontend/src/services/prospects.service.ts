@@ -20,6 +20,8 @@ export interface Prospect {
   source?: string | null;
   status: ProspectStatus;
   notes?: string | null;
+  /** How promising, 0–100, from the user's own research. */
+  score?: number | null;
   auditedAt?: string | null;
   siteReachable?: boolean | null;
   https?: boolean | null;
@@ -53,6 +55,13 @@ export interface SaveProspect {
   notes?: string;
   status?: ProspectStatus;
   nextContactAt?: string | null;
+  score?: number | null;
+}
+
+export interface ImportProspectsResult {
+  created: number;
+  audited: number;
+  skipped: { name: string; reason: string }[];
 }
 
 export interface ProspectStats {
@@ -74,6 +83,11 @@ export const prospectsService = {
   },
   async create(body: SaveProspect): Promise<Prospect> {
     const { data } = await api.post<Prospect>("/api/prospects", body);
+    return data;
+  },
+  /** Many businesses at once (a research list); duplicates are skipped by the server. */
+  async importMany(items: SaveProspect[]): Promise<ImportProspectsResult> {
+    const { data } = await api.post<ImportProspectsResult>("/api/prospects/import", { items }, { timeout: 300_000 });
     return data;
   },
   async update(id: string, body: SaveProspect): Promise<Prospect> {

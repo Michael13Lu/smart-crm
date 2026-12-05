@@ -232,4 +232,46 @@ public class ProspectsTests(CrmApp app) : IClassFixture<CrmApp>
     [InlineData("12", null)]
     public void Phones_compare_without_country_code(string phone, string? key) =>
         Assert.Equal(key, ProspectsController.PhoneKey(phone));
+
+    private record ImportResult(int Created, int Audited, List<ImportSkip> Skipped);
+    private record ImportSkip(string Name, string Reason);
+
+    [Fact]
+    public async Task A_research_list_is_imported_with_scores_and_duplicates_skipped()
+    {
+        var manager = await app.ClientFor(CrmApp.Manager);
+        var existingPhone = Phone();
+        await Add(manager, new { name = "Already here", phone = existingPhone });
+        var host = Host();
+        app.Sites.Sites[host] = "<html><body>old site © 2012</body></html>";
+        var phone = Phone();
+
+        var res = await manager.PostJson("/api/prospects/import", new
+        {
+            items = new object[]
+            {
+                new { name = "Garage Top", groupId = ProspectGroupDefaults.Auto, phone, score = 94, notes = "1332 reviews", source = "Google Maps" },
+                new { name = "Old Site Clinic", groupId = ProspectGroupDefaults.Clinic, website = host, score = 70 },
+                new { name = "Same phone again", phone = "+972 " + phone[1..] },
+                new { name = "Duplicate of existing", phone = existingPhone },
+                new { name = "Bad score", score = 150 },
+                new { name = "Archived group?", groupId = Guid.NewGuid() },
+            },
+        });
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        var result = await res.Read<ImportResult>();
+        Assert.Equal(2, result.Created);
+        Assert.Equal(1, result.Audited);
+        Assert.Equal(["Same phone again", "Duplicate of existing", "Bad score", "Archived group?"], result.Skipped.Select(s => s.Name));
+
+        var list = await (await manager.GetAsync("/api/prospects?q=Old Site Clinic")).Read<List<ProspectDto>>();
+        var clinic = Assert.Single(list);
+        Assert.Equal(70, clinic.Score);
+        Assert.Equal(ProspectStatus.Researched, clinic.Status);
+        Assert.Contains(ProspectFinding.Outdated, clinic.Findings);
+
+        var viewer = await app.ClientFor(CrmApp.Viewer);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PostJson("/api/prospects/import", new { items = new[] { new { name = "x" } } })).StatusCode);
+    }
+
 }

@@ -903,6 +903,9 @@ namespace SmartCRM.Infrastructure.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
 
+                    b.Property<int?>("Score")
+                        .HasColumnType("integer");
+
                     b.Property<bool?>("SiteReachable")
                         .HasColumnType("boolean");
 

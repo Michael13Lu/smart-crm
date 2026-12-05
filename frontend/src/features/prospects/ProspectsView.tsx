@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Layers, Loader2, Plus, Search } from "lucide-react";
+import { FileUp, Layers, Loader2, Plus, Search } from "lucide-react";
 import {
   prospectGroupsService, prospectsService, type Prospect, type ProspectGroup, type ProspectStats, type ProspectStatus,
 } from "@/services/prospects.service";
@@ -10,6 +10,7 @@ import { useAuth } from "@/lib/auth-context";
 import { ProspectCard } from "./ProspectCard";
 import { ProspectForm } from "./ProspectForm";
 import { GroupsManager } from "./GroupsManager";
+import { ImportDialog } from "./ImportDialog";
 import { STATUS_LABEL, STATUSES } from "./constants";
 
 type Filter = { kind: "all" } | { kind: "due" } | { kind: "status"; status: ProspectStatus };
@@ -28,6 +29,7 @@ export function ProspectsView() {
   const [stats, setStats] = useState<ProspectStats | null>(null);
   const [now, setNow] = useState(0);
   const [adding, setAdding] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
 
@@ -96,6 +98,12 @@ export function ProspectsView() {
           <Layers className="w-4 h-4" /> Groups
         </button>
         {isManager && (
+          <button onClick={() => setImporting((v) => !v)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50">
+            <FileUp className="w-4 h-4" /> Import
+          </button>
+        )}
+        {isManager && (
           <button onClick={() => setAdding(true)}
             className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg bg-indigo-600 text-white hover:bg-indigo-700">
             <Plus className="w-4 h-4" /> Add business
@@ -106,6 +114,11 @@ export function ProspectsView() {
       {managing && (
         <GroupsManager groups={groups} canEdit={isManager} onClose={() => setManaging(false)}
           onChanged={() => prospectGroupsService.list().then(setGroups).then(refresh).catch(() => {})} />
+      )}
+
+      {importing && (
+        <ImportDialog groups={groups} onClose={() => setImporting(false)}
+          onImported={() => { setFilter({ kind: "all" }); refresh(); }} />
       )}
 
       {adding && (
@@ -139,7 +152,7 @@ export function ProspectsView() {
         <div className="text-center py-12 px-4 text-sm text-gray-500 bg-white rounded-xl border border-gray-100 space-y-1">
           <p>No businesses here yet.</p>
           {isManager && filter.kind === "all" && (
-            <p>Find a business on Google Maps or B144, then press “Add business” — the site is checked and a message drafted for you.</p>
+            <p>Find a business on Google Maps or B144, then press “Add business” (or “Import” for a whole CSV list) — the site is checked and a message drafted for you.</p>
           )}
         </div>
       ) : (

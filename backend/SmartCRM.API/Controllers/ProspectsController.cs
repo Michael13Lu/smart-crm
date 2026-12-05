@@ -15,12 +15,18 @@ public record ProspectDto(
     string? SocialUrl, string? ContactPerson, string Language, string? Source, ProspectStatus Status, string? Notes,
     DateTime? AuditedAt, bool? SiteReachable, bool? Https, bool? MobileFriendly, bool? HasBooking, bool? HasContactForm,
     bool? HasWhatsApp, int? CopyrightYear, string? AuditError, IReadOnlyList<ProspectFinding> Findings,
-    int ContactCount, DateTime? LastContactAt, DateTime? NextContactAt, Guid? LeadId, DateTime CreatedAt, DateTime UpdatedAt);
+    int ContactCount, DateTime? LastContactAt, DateTime? NextContactAt, Guid? LeadId, DateTime CreatedAt, DateTime UpdatedAt,
+    int? Score);
 
 public record SaveProspectRequest(
     string Name, Guid? GroupId, string? City, string? Address, string? Phone, string? Website, string? Email,
     string? SocialUrl, string? ContactPerson, string? Language, string? Source, string? Notes,
-    ProspectStatus? Status, DateTime? NextContactAt);
+    ProspectStatus? Status, DateTime? NextContactAt, int? Score = null);
+
+/// <summary>Businesses from a research list (CSV in the browser). Duplicates and invalid rows are skipped, not fatal.</summary>
+public record ImportProspectsRequest(List<SaveProspectRequest> Items);
+public record ImportSkipDto(string Name, string Reason);
+public record ImportProspectsResult(int Created, int Audited, List<ImportSkipDto> Skipped);
 
 public record ProspectMessageRequest(string? Language, string? Kind);
 public record ProspectMessageDto(string Language, string Kind, string Text);
@@ -65,6 +71,7 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         var list = await query
             .OrderBy(p => p.NextContactAt == null || p.NextContactAt > now ? 1 : 0)
             .ThenBy(p => p.NextContactAt)
+            .ThenByDescending(p => p.Score ?? -1)
             .ThenByDescending(p => p.UpdatedAt)
             .Take(500).ToListAsync();
         return Ok(list.Select(p => ToDto(p, now)));
@@ -107,6 +114,70 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         await db.Entry(p).Reference(x => x.Group).LoadAsync(ct);
         return CreatedAtAction(nameof(Get), new { id = p.Id }, ToDto(p, DateTime.UtcNow));
     }
+
+    public const int MaxImport = 100;
+
+    /// <summary>
+    /// Adds many businesses at once (a research list). Rows with the same phone or site as a business already
+    /// in the list, or as an earlier row, are skipped with the reason. Sites are checked a few at a time.
+    /// </summary>
+    [HttpPost("import")]
+    [Authorize(Roles = "Admin,Manager")]
+    public async Task<ActionResult<ImportProspectsResult>> Import([FromBody] ImportProspectsRequest r, CancellationToken ct)
+    {
+        var items = r.Items ?? [];
+        if (items.Count == 0) return BadRequest(new { message = "Nothing to import." });
+        if (items.Count > MaxImport) return BadRequest(new { message = $"At most {MaxImport} businesses at a time." });
+
+        var groups = await db.ProspectGroups.AsNoTracking().ToDictionaryAsync(g => g.Id, ct);
+        var existing = await db.Prospects.AsNoTracking().Where(p => p.Phone != null || p.Website != null)
+            .Select(p => new { p.Name, p.Phone, p.Website }).ToListAsync(ct);
+        var phones = new Dictionary<string, string>();
+        var hosts = new Dictionary<string, string>();
+        foreach (var e in existing)
+        {
+            if (PhoneKey(e.Phone) is { } k) phones.TryAdd(k, e.Name);
+            if (HostKey(e.Website) is { } h) hosts.TryAdd(h, e.Name);
+        }
+
+        var skipped = new List<ImportSkipDto>();
+        var added = new List<Prospect>();
+        foreach (var item in items)
+        {
+            var name = string.IsNullOrWhiteSpace(item.Name) ? "(no name)" : item.Name.Trim();
+            if (Validate(item) is { } error) { skipped.Add(new(name, error)); continue; }
+            if (item.GroupId is { } gid && (!groups.TryGetValue(gid, out var g) || !g.IsActive))
+            { skipped.Add(new(name, "Group not found or archived.")); continue; }
+            var phone = PhoneKey(item.Phone);
+            var host = HostKey(item.Website);
+            if (phone is not null && phones.TryGetValue(phone, out var samePhone)) { skipped.Add(new(name, $"Already in the list: {samePhone}")); continue; }
+            if (host is not null && hosts.TryGetValue(host, out var sameSite)) { skipped.Add(new(name, $"Already in the list: {sameSite}")); continue; }
+
+            var p = new Prospect();
+            Apply(p, item);
+            added.Add(p);
+            if (phone is not null) phones[phone] = p.Name;
+            if (host is not null) hosts[host] = p.Name;
+        }
+
+        // Site checks run in parallel (a few at a time); the database is only touched afterwards.
+        var withSite = added.Where(p => !string.IsNullOrWhiteSpace(p.Website)).ToList();
+        using var gate = new SemaphoreSlim(5);
+        var results = await Task.WhenAll(withSite.Select(async p =>
+        {
+            await gate.WaitAsync(ct);
+            try { return (p, await RunAuditAsync(p.Website!, ct)); }
+            finally { gate.Release(); }
+        }));
+        foreach (var (p, a) in results) ApplyAudit(p, a);
+
+        db.Prospects.AddRange(added);
+        await db.SaveChangesAsync(ct);
+        return Ok(new ImportProspectsResult(added.Count, withSite.Count, skipped));
+    }
+
+    private static string? HostKey(string? website) =>
+        SiteAuditor.TryNormalize(website, out var u) ? u.Host.Replace("www.", "").ToLowerInvariant() : null;
 
     [HttpPut("{id:guid}")]
     [Authorize(Roles = "Admin,Manager")]
@@ -212,14 +283,17 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         return deleted == 0 ? NotFound() : NoContent();
     }
 
-    private async Task AuditAsync(Prospect p, CancellationToken ct)
+    private async Task AuditAsync(Prospect p, CancellationToken ct) => ApplyAudit(p, await RunAuditAsync(p.Website!, ct));
+
+    private async Task<SiteAuditResult> RunAuditAsync(string website, CancellationToken ct)
     {
-        SiteAuditResult a;
-        using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct))
-        {
-            timeout.CancelAfter(TimeSpan.FromSeconds(25));
-            a = await auditor.AuditAsync(p.Website!, timeout.Token);
-        }
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(25));
+        return await auditor.AuditAsync(website, timeout.Token);
+    }
+
+    private static void ApplyAudit(Prospect p, SiteAuditResult a)
+    {
         p.AuditedAt = DateTime.UtcNow;
         p.SiteReachable = a.Reachable;
         p.Https = a.Https;
@@ -269,6 +343,7 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         if (!string.IsNullOrWhiteSpace(r.Website) && !SiteAuditor.TryNormalize(r.Website, out _)) return "The website should look like example.co.il.";
         if (!string.IsNullOrWhiteSpace(r.Email) && !r.Email.Contains('@')) return "The email address does not look right.";
         if (r.Language is { Length: > 0 } l && !ProspectMessages.Languages.Contains(l)) return "Language must be he, ru or en.";
+        if (r.Score is < 0 or > 100) return "Score must be between 0 and 100.";
         return null;
     }
 
@@ -286,6 +361,7 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         p.Language = r.Language is { Length: > 0 } l ? l : p.Language;
         p.Source = Clean(r.Source, 100);
         p.Notes = Clean(r.Notes, 4000);
+        p.Score = r.Score;
         if (r.Status is { } s) p.Status = s;
         p.NextContactAt = r.NextContactAt is { } next ? DateTime.SpecifyKind(next, DateTimeKind.Utc) : null;
         p.UpdatedAt = DateTime.UtcNow;
@@ -301,5 +377,5 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         p.Id, p.Name, p.GroupId, p.Group?.Name, p.City, p.Address, p.Phone, p.Website, p.Email, p.SocialUrl, p.ContactPerson, p.Language,
         p.Source, p.Status, p.Notes, p.AuditedAt, p.SiteReachable, p.Https, p.MobileFriendly, p.HasBooking, p.HasContactForm,
         p.HasWhatsApp, p.CopyrightYear, p.AuditError, ProspectMessages.Findings(p, now),
-        p.ContactCount, p.LastContactAt, p.NextContactAt, p.LeadId, p.CreatedAt, p.UpdatedAt);
+        p.ContactCount, p.LastContactAt, p.NextContactAt, p.LeadId, p.CreatedAt, p.UpdatedAt, p.Score);
 }

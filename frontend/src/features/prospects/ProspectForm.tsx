@@ -35,6 +35,7 @@ export function ProspectForm({ prospect, groups, defaultGroupId, onSaved, onCanc
     notes: prospect?.notes ?? "",
     status: prospect?.status,
     nextContactAt: prospect?.nextContactAt ?? null,
+    score: prospect?.score ?? null,
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -94,6 +95,11 @@ export function ProspectForm({ prospect, groups, defaultGroupId, onSaved, onCanc
             <option value="ru">Russian</option>
             <option value="en">English</option>
           </select>
+        </div>
+        <div>
+          <label className={label}>Score (0–100)</label>
+          <input type="number" min={0} max={100} className={input} placeholder="How promising"
+            value={f.score ?? ""} onChange={(e) => set("score", e.target.value === "" ? null : Math.max(0, Math.min(100, Number(e.target.value))))} />
         </div>
         {prospect && (
           <div>

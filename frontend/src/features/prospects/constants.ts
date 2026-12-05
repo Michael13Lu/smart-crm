@@ -34,3 +34,11 @@ export const FINDING_LABEL: Record<ProspectFinding, string> = {
   NoWhatsApp: "No WhatsApp button",
   Outdated: "Not updated for years",
 };
+
+/** Same colours as the Find work score. */
+export function scoreStyle(score: number) {
+  if (score >= 75) return "bg-emerald-100 text-emerald-800";
+  if (score >= 60) return "bg-lime-100 text-lime-800";
+  if (score >= 40) return "bg-amber-100 text-amber-800";
+  return "bg-gray-100 text-gray-600";
+}
