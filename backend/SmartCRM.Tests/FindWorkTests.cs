@@ -192,6 +192,78 @@ public class FindWorkTests(CrmApp app) : IClassFixture<CrmApp>
         Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PostAsync($"/api/find-work/{Guid.NewGuid()}/order", null)).StatusCode);
     }
 
+    [Fact]
+    public async Task Known_listings_are_scored_again_with_fresh_numbers()
+    {
+        var id = Id();
+        FeedProject With(int bids) => Listing(id, $"CRM dashboard {id}", ["C# Programming"], bids: bids);
+        var admin = await app.ClientFor(CrmApp.Admin);
+        async Task<Lead> Current() => (await Leads(admin)).Single(l => l.Title.Contains(id));
+
+        app.Feed.Projects.Clear();
+        app.Feed.Projects.Add(With(3));
+        await Run();
+        var first = await Current();
+        Assert.Contains("very few bids (3)", first.ScoreReasons);
+
+        app.Feed.Projects[0] = With(30);
+        Assert.Equal(1, (await Run()).Updated);
+        var crowded = await Current();
+        Assert.Contains("many bids (30)", crowded.ScoreReasons);
+        Assert.DoesNotContain("very few bids", crowded.ScoreReasons);
+        Assert.Equal(first.Score - 21, crowded.Score); // 25 points for ≤5 bids, 4 for >25
+
+        // Three days later it is past the age limit but stays: it only loses the freshness points
+        using (var scope = app.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<LeadSearchService>().RunAsync(DateTime.UtcNow.AddDays(3), force: true);
+        var older = await Current();
+        Assert.Equal(crowded.Score - 10, older.Score);
+        Assert.DoesNotContain("fresh", older.ScoreReasons);
+
+        // Over the bid limit: score 0 and the reason, the listing itself is kept
+        app.Feed.Projects[0] = With(90);
+        await Run();
+        var over = await Current();
+        Assert.Equal(0, over.Score);
+        Assert.Equal("no longer fits: 90 bids (max 40)", over.ScoreReasons);
+        Assert.Equal(90, over.BidCount);
+    }
+
+    private static LeadVerdict Score(string title, string description, string[]? skills = null) =>
+        LeadScorer.Evaluate(Listing(Id(), title, skills ?? ["CRM"], description: description),
+            LeadCriteria.From(new LeadSearchSettings()), DateTime.UtcNow);
+
+    [Theory]
+    [InlineData("Kazakhstan B2B Sales Representative Needed",
+        "The Role: build relationships and close deals. Responsibilities: own the sales cycle. Qualifications: CRM experience is required.")]
+    [InlineData("Executive Assistant for Client Relations",
+        "The Role: point of contact for clients. Responsibilities: manage calendars. Qualifications: CRM experience is a plus.")]
+    [InlineData("US Data Scientists for Hiring",
+        "Employment Type: Full-Time / Contract. Key Responsibilities: build dashboards. Who Should Apply? Candidates in the US.")]
+    public void Job_vacancies_are_marked_down(string title, string description)
+    {
+        var v = Score(title, description);
+        Assert.True(v.Keep);
+        Assert.Contains(v.Reasons, r => r.StartsWith("looks like a job vacancy"));
+        var asProject = Score("Build a CRM dashboard", "Build a CRM dashboard for our sales team.");
+        Assert.True(v.Score <= asProject.Score - LeadScorer.VacancyPenalty + 10, $"{v.Score} vs {asProject.Score}");
+    }
+
+    [Theory]
+    [InlineData("Build CRM for Sales Representatives", "Track leads. Responsibilities of each user role are set by the admin.")]
+    [InlineData("Job board in Next.js", "Candidates upload a resume or CV, employers post the job description and salary.")]
+    public void Projects_about_jobs_are_not_vacancies(string title, string description) =>
+        Assert.DoesNotContain(Score(title, description).Reasons, r => r.StartsWith("looks like a job vacancy"));
+
+    [Fact]
+    public void Listings_for_companies_only_are_marked_down()
+    {
+        var v = Score("React Native Audit App - Software Houses Only",
+            "We are looking for an established software house (not individual freelancers).", ["React.js"]);
+        Assert.Contains($"companies only (−{LeadScorer.CompaniesOnlyPenalty})", v.Reasons);
+        Assert.DoesNotContain(Score("React audit app", "Web portal for audits.", ["React.js"]).Reasons, r => r.StartsWith("companies only"));
+    }
+
     [Theory]
     [InlineData("Need a rapid prototype", "api", false)]
     [InlineData("Build a REST API.", "api", true)]

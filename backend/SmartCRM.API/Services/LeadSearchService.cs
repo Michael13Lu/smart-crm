@@ -64,11 +64,19 @@ public sealed class LeadSearchService(
                 {
                     if (known.TryGetValue(p.ExternalId, out var lead))
                     {
-                        // Already listed: only the numbers that change are refreshed.
-                        if (lead.BidCount != p.BidCount || lead.AverageBid != p.AverageBid)
+                        // Already listed: the numbers that change are refreshed and the listing is scored again,
+                        // so "very few bids (3)" does not stay on a listing that now has 67.
+                        var again = LeadScorer.Evaluate(p, criteria, nowUtc, rescoring: true);
+                        var (score, reasons) = again.Keep
+                            ? (again.Score, Cut(string.Join("; ", again.Reasons), 1000))
+                            : (0, Cut("no longer fits: " + again.DropReason, 1000));
+                        if (lead.BidCount != p.BidCount || lead.AverageBid != p.AverageBid
+                            || lead.Score != score || lead.ScoreReasons != reasons)
                         {
                             lead.BidCount = p.BidCount;
                             lead.AverageBid = p.AverageBid;
+                            lead.Score = score;
+                            lead.ScoreReasons = reasons;
                             lead.UpdatedAt = nowUtc;
                             updated++;
                         }
