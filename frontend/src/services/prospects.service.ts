@@ -63,6 +63,8 @@ export interface Prospect {
   nextMeetingAt?: string | null;
   /** The latest answer written in the log. */
   lastOutcome?: ContactOutcome | null;
+  /** Google Maps place ID: the only Google data the CRM stores. */
+  placeId?: string | null;
 }
 
 export interface SaveProspect {
@@ -87,6 +89,8 @@ export interface SaveProspect {
   noWebsiteSource?: string | null;
   /** Save even though it looks like a business already in the list. */
   allowDuplicate?: boolean;
+  /** Google place ID, when added from a Google search (on create only). */
+  placeId?: string | null;
   /** All three set → the score is computed from them. */
   scoreNeed?: number | null;
   scoreValue?: number | null;
@@ -399,3 +403,57 @@ export const serviceOffersService = {
     await api.delete(`/api/service-offers/${id}`);
   },
 };
+
+// ── Google search for businesses (only place IDs are stored) ──
+
+export interface PlacesStatus {
+  configured: boolean;
+  today: number;
+  dailyLimit: number;
+  month: number;
+  monthlyLimit: number;
+}
+
+export type PlaceState = "New" | "InList" | "MaybeInList" | "DoNotContact";
+
+/** One Google result: shown, never saved (Google's terms). */
+export interface PlaceResult {
+  placeId: string;
+  name: string;
+  address: string | null;
+  primaryType: string | null;
+  mapsUrl: string | null;
+  businessStatus: string | null;
+  state: PlaceState;
+  prospectId: string | null;
+  prospectName: string | null;
+  reason: string | null;
+}
+
+export interface PlaceSearch {
+  results: PlaceResult[];
+  nextPageToken: string | null;
+  usage: PlacesStatus;
+}
+
+export const placesService = {
+  async status(): Promise<PlacesStatus> {
+    const { data } = await api.get<PlacesStatus>("/api/places/status");
+    return data;
+  },
+  async search(body: { type: string; city: string; language: string; pageToken?: string | null }): Promise<PlaceSearch> {
+    const { data } = await api.post<PlaceSearch>("/api/places/search", body);
+    return data;
+  },
+  async link(prospectId: string, placeId: string): Promise<void> {
+    await api.post("/api/places/link", { prospectId, placeId });
+  },
+  async unlink(prospectId: string): Promise<void> {
+    await api.delete(`/api/places/link/${prospectId}`);
+  },
+};
+
+/** Google Maps link for a stored place ID (Maps URLs: query is required, query_place_id picks the place). */
+export function placeUrl(placeId: string, name: string) {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(name)}&query_place_id=${encodeURIComponent(placeId)}`;
+}

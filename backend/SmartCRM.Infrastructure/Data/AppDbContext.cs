@@ -24,6 +24,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<ProspectContact> ProspectContacts => Set<ProspectContact>();
     public DbSet<ProspectMeeting> ProspectMeetings => Set<ProspectMeeting>();
     public DbSet<ServiceOffer> ServiceOffers => Set<ServiceOffer>();
+    public DbSet<PlacesUsage> PlacesUsage => Set<PlacesUsage>();
     public DbSet<LeadSearchSettings> LeadSearchSettings => Set<LeadSearchSettings>();
 
     protected override void OnModelCreating(ModelBuilder builder)
@@ -224,6 +225,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.AuditError).HasMaxLength(300);
             e.Property(x => x.Rating).HasPrecision(2, 1);
             e.Property(x => x.DoNotContactReason).HasMaxLength(300);
+            e.Property(x => x.PlaceId).HasMaxLength(300);
+            e.HasIndex(x => x.PlaceId).IsUnique().HasFilter("\"PlaceId\" IS NOT NULL");
             e.HasIndex(x => new { x.Status, x.NextContactAt });
             e.HasOne(x => x.Lead).WithMany().HasForeignKey(x => x.LeadId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne(x => x.Group).WithMany(g => g.Prospects).HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.SetNull);
@@ -264,6 +267,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.HasIndex(x => new { x.State, x.StartsAt });
             e.HasOne(x => x.Prospect).WithMany(p => p.Meetings).HasForeignKey(x => x.ProspectId).OnDelete(DeleteBehavior.Cascade);
         });
+
+        builder.Entity<PlacesUsage>(e => e.HasKey(x => x.Day));
 
         builder.Entity<ServiceOffer>(e =>
         {

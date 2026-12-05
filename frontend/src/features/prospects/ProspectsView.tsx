@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { BarChart3, CalendarClock, FileUp, Layers, Loader2, Package, Plus, Search } from "lucide-react";
+import { BarChart3, CalendarClock, FileUp, Layers, Loader2, MapPinned, Package, Plus, Search } from "lucide-react";
 import {
   prospectGroupsService, prospectsService, type Meeting, type Prospect, type ProspectGroup, type ProspectStats, type ProspectStatus,
 } from "@/services/prospects.service";
@@ -118,6 +118,13 @@ export function ProspectsView() {
           className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50">
           <BarChart3 className="w-4 h-4" /> Funnel
         </button>
+        {isManager && (
+          <Link href="/prospects/search"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50"
+            title="City + kind of business: see on Google what is not in your list yet">
+            <MapPinned className="w-4 h-4" /> Find on Google
+          </Link>
+        )}
         {isManager && (
           <button onClick={() => setImporting((v) => !v)}
             className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50">

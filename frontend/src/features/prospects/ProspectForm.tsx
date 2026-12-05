@@ -14,16 +14,20 @@ interface Props {
   groups: ProspectGroup[];
   /** Preselected group for a new business (the filter the user is looking at). */
   defaultGroupId?: string;
+  /** A new business found in a Google search: only its place ID is kept from Google. */
+  placeId?: string;
+  /** The city the user searched in (the user's own words, not Google's). */
+  defaultCity?: string;
   onSaved: (p: Prospect) => void;
   onCancel: () => void;
 }
 
 /** Add or edit a business. The site is checked by the server when it is new or changed. */
-export function ProspectForm({ prospect, groups, defaultGroupId, onSaved, onCancel }: Props) {
+export function ProspectForm({ prospect, groups, defaultGroupId, placeId, defaultCity, onSaved, onCancel }: Props) {
   const [f, setF] = useState<SaveProspect>({
     name: prospect?.name ?? "",
     groupId: prospect ? prospect.groupId ?? null : defaultGroupId ?? groups.find((g) => g.isActive)?.id ?? null,
-    city: prospect?.city ?? "",
+    city: prospect?.city ?? defaultCity ?? "",
     address: prospect?.address ?? "",
     phone: prospect?.phone ?? "",
     website: prospect?.website ?? "",
@@ -41,6 +45,7 @@ export function ProspectForm({ prospect, groups, defaultGroupId, onSaved, onCanc
     scoreReach: prospect?.scoreReach ?? null,
     rating: prospect?.rating ?? null,
     reviewCount: prospect?.reviewCount ?? null,
+    placeId: prospect ? undefined : placeId ?? null,
   });
   const [suggestion, setSuggestion] = useState<ScoreSuggestion | null>(null);
   const [suggesting, setSuggesting] = useState(false);
@@ -120,6 +125,12 @@ Save it as a separate business anyway?`)) {
 
   return (
     <form onSubmit={save} className="bg-white border border-gray-100 rounded-xl p-4 space-y-4">
+      {placeId && !prospect && (
+        <p className="text-xs text-gray-600 bg-sky-50 border border-sky-100 rounded-lg px-3 py-2">
+          Linked to the Google place, so a later search shows it as “in the list”. Google’s terms do not allow copying its
+          data, so nothing is filled in from Google: write what you learn from the business itself — its sign, site, a call or a visit.
+        </p>
+      )}
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
           <label className={label}>Business name *</label>

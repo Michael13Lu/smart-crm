@@ -567,6 +567,19 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.ToTable("LeadSearchSettings");
                 });
 
+            modelBuilder.Entity("SmartCRM.Core.Entities.PlacesUsage", b =>
+                {
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date");
+
+                    b.Property<int>("Requests")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Day");
+
+                    b.ToTable("PlacesUsage");
+                });
+
             modelBuilder.Entity("SmartCRM.Core.Entities.Project", b =>
                 {
                     b.Property<Guid>("Id")
@@ -913,6 +926,13 @@ namespace SmartCRM.Infrastructure.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
 
+                    b.Property<string>("PlaceId")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<DateTime?>("PlaceLinkedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<decimal?>("Rating")
                         .HasPrecision(2, 1)
                         .HasColumnType("numeric(2,1)");
@@ -972,6 +992,10 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.HasIndex("GroupId");
 
                     b.HasIndex("LeadId");
+
+                    b.HasIndex("PlaceId")
+                        .IsUnique()
+                        .HasFilter("\"PlaceId\" IS NOT NULL");
 
                     b.HasIndex("Status", "NextContactAt");
 

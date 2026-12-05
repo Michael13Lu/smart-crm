@@ -80,6 +80,14 @@ public class Prospect
     public string? DoNotContactReason { get; set; }
     public DateTime? DoNotContactAt { get; set; }
 
+    /// <summary>
+    /// Google Maps place ID: the only Google content the CRM keeps (Google allows storing it indefinitely).
+    /// Lets a Google search mark this business as "already in the list" or "asked not to be contacted".
+    /// </summary>
+    public string? PlaceId { get; set; }
+    /// <summary>When the place ID was linked: Google suggests refreshing IDs older than 12 months.</summary>
+    public DateTime? PlaceLinkedAt { get; set; }
+
     // Website check (null = not checked)
     public DateTime? AuditedAt { get; set; }
     public bool? SiteReachable { get; set; }

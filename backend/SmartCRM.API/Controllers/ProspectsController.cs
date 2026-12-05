@@ -20,18 +20,20 @@ public record ProspectDto(
     int? Score, WebsiteState WebsiteState, DateTime? WebsiteSearchedAt, string? WebsiteSearchNote,
     int? ScoreNeed, int? ScoreValue, int? ScoreReach, decimal? Rating, int? ReviewCount,
     bool DoNotContact, string? DoNotContactReason, DateTime? DoNotContactAt,
-    DateTime? NextMeetingAt, ContactOutcome? LastOutcome);
+    DateTime? NextMeetingAt, ContactOutcome? LastOutcome, string? PlaceId);
 
 /// <param name="NoWebsite">With an empty Website: true = looked for a site and found none, false = not looked yet,
 /// null = keep what is known (a new business: not looked yet).</param>
 /// <param name="NoWebsiteSource">Where the site was looked for (defaults to Source).</param>
 /// <param name="AllowDuplicate">Save even though it looks like a business already in the list (possible duplicates only).</param>
+/// <param name="PlaceId">Google place ID, when added from a Google search. Only on create; linking later is POST api/places/link.</param>
 public record SaveProspectRequest(
     string Name, Guid? GroupId, string? City, string? Address, string? Phone, string? Website, string? Email,
     string? SocialUrl, string? ContactPerson, string? Language, string? Source, string? Notes,
     ProspectStatus? Status, DateTime? NextContactAt, int? Score = null,
     bool? NoWebsite = null, string? NoWebsiteSource = null, bool AllowDuplicate = false,
-    int? ScoreNeed = null, int? ScoreValue = null, int? ScoreReach = null, decimal? Rating = null, int? ReviewCount = null);
+    int? ScoreNeed = null, int? ScoreValue = null, int? ScoreReach = null, decimal? Rating = null, int? ReviewCount = null,
+    string? PlaceId = null);
 
 /// <summary>"I contacted them": by default a message with no answer yet.</summary>
 public record ContactedRequest(ContactKind? Kind = null, ContactOutcome? Outcome = null, string? Text = null);
@@ -144,15 +146,24 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
     {
         if (Validate(r) is { } error) return BadRequest(new { message = error });
         if (await GroupErrorAsync(r.GroupId) is { } groupError) return BadRequest(new { message = groupError });
+        var placeId = string.IsNullOrWhiteSpace(r.PlaceId) ? null : r.PlaceId.Trim();
+        if (placeId is not null && !PlacesController.IsPlaceId(placeId)) return BadRequest(new { message = "That is not a Google place ID." });
+        if (await PlaceConflictAsync(placeId, ct) is { } placeTaken) return placeTaken;
         if (DuplicateConflict(r, await ExistingKeysAsync(ct), null) is { } conflict) return conflict;
 
         var p = new Prospect();
         Apply(p, r);
+        if (placeId is not null)
+        {
+            p.PlaceId = placeId;
+            p.PlaceLinkedAt = DateTime.UtcNow;
+        }
         if (!string.IsNullOrWhiteSpace(p.Website)) await AuditAsync(p, ct); // slow: done before taking the lock
 
         await using (var tx = await LockProspectsAsync(ct))
         {
             // Someone may have added the same business while the site was being checked.
+            if (await PlaceConflictAsync(placeId, ct) is { } placeLate) return placeLate;
             if (DuplicateConflict(r, await ExistingKeysAsync(ct), null) is { } late) return late;
             db.Prospects.Add(p);
             await db.SaveChangesAsync(ct);
@@ -392,6 +403,21 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         (await db.Prospects.AsNoTracking().Select(p => new { p.Id, p.Name, p.Phone, p.Website, p.Address, p.City }).ToListAsync(ct))
         .Select(p => ProspectMatcher.Key(p.Id, p.Name, p.Phone, p.Website, p.Address, p.City)).ToList();
 
+    /// <summary>409 when this Google place is already a business in the list (whatever its name there).</summary>
+    private async Task<ObjectResult?> PlaceConflictAsync(string? placeId, CancellationToken ct)
+    {
+        if (placeId is null) return null;
+        var other = await db.Prospects.AsNoTracking().Where(p => p.PlaceId == placeId)
+            .Select(p => new { p.Id, p.Name, p.DoNotContact }).FirstOrDefaultAsync(ct);
+        if (other is null) return null;
+        return Conflict(new
+        {
+            message = other.DoNotContact ? $"Already in the list as “{other.Name}”, who asked not to be contacted." : $"Already in the list as “{other.Name}”.",
+            id = other.Id,
+            possible = false,
+        });
+    }
+
     private async Task<HashSet<Guid>> DoNotContactIdsAsync(CancellationToken ct) =>
         (await db.Prospects.AsNoTracking().Where(p => p.DoNotContact).Select(p => p.Id).ToListAsync(ct)).ToHashSet();
 
@@ -569,5 +595,5 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         p.WebsiteState, p.WebsiteSearchedAt, p.WebsiteSearchNote,
         p.ScoreNeed, p.ScoreValue, p.ScoreReach, p.Rating, p.ReviewCount,
         p.DoNotContact, p.DoNotContactReason, p.DoNotContactAt,
-        x?.NextMeetingAt, x?.LastOutcome);
+        x?.NextMeetingAt, x?.LastOutcome, p.PlaceId);
 }

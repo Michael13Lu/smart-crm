@@ -57,9 +57,14 @@ public sealed class CrmApp : WebApplicationFactory<Program>, IAsyncLifetime
     /// <summary>Websites the outreach check "opens" instead of the internet.</summary>
     public FakeSiteFetcher Sites { get; } = new();
 
+    /// <summary>Businesses a Google Places search "finds" instead of calling Google.</summary>
+    public FakePlaces Places { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder) =>
         builder.ConfigureTestServices(services =>
         {
+            services.RemoveAll<IPlacesClient>();
+            services.AddSingleton<IPlacesClient>(Places);
             services.AddSingleton<ITelegramClient>(Telegram);
             services.RemoveAll<IJobFeed>();
             services.AddSingleton<IJobFeed>(Feed);

@@ -4,10 +4,10 @@ import { useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle, Ban, CalendarClock, CheckCircle2, CircleHelp, Copy, ExternalLink, Globe, Loader2, Mail, MessageCircle, Pencil, Phone,
-  RefreshCw, Send, Star, Trash2, UserPlus, XCircle,
+  MapPinned, RefreshCw, Send, Star, Trash2, UserPlus, XCircle,
 } from "lucide-react";
 import {
-  prospectsService, whatsappNumber, type Prospect, type ProspectGroup, type ProspectLanguage,
+  placeUrl, prospectsService, whatsappNumber, type Prospect, type ProspectGroup, type ProspectLanguage,
 } from "@/services/prospects.service";
 import { apiError } from "@/services/projects.service";
 import { ProspectForm } from "./ProspectForm";
@@ -134,6 +134,12 @@ export function ProspectCard({ prospect: p, groups, now, canEdit, onChanged, onR
         {p.socialUrl && (
           <a href={p.socialUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 hover:text-indigo-600">
             <ExternalLink className="w-3.5 h-3.5" />Social page
+          </a>
+        )}
+        {p.placeId && (
+          <a href={placeUrl(p.placeId, p.name)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 hover:text-indigo-600"
+            title="Linked to this Google place: a Google search shows it as “in the list”">
+            <MapPinned className="w-3.5 h-3.5" />Google Maps
           </a>
         )}
         {p.contactPerson && <span>Contact: {p.contactPerson}</span>}
