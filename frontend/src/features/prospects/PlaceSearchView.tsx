@@ -4,11 +4,12 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Ban, CheckCircle2, ExternalLink, Link2, Loader2, Plus, Search } from "lucide-react";
 import {
-  placesService, prospectGroupsService, type PlaceResult, type PlacesStatus, type ProspectGroup,
+  addressService, placesService, prospectGroupsService, type PlaceResult, type PlacesStatus, type ProspectGroup,
 } from "@/services/prospects.service";
 import { apiError } from "@/services/projects.service";
 import { useAuth } from "@/lib/auth-context";
 import { ProspectForm } from "./ProspectForm";
+import { useSuggestions } from "./useSuggestions";
 
 const input = "w-full px-3 py-2 text-sm border border-gray-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500";
 const label = "block text-xs font-medium text-gray-600 mb-1";
@@ -97,6 +98,10 @@ export function PlaceSearchView() {
     setResults((list) => (list ?? []).map((x) => (x.placeId === placeId ? { ...x, ...patch } : x)));
   }
 
+  // City suggestions from Israel's official register (the search is limited to Israel).
+  const cityText = city.trim();
+  const cities = useSuggestions(cityText, () => (cityText.length >= 2 ? addressService.cities(cityText) : null));
+
   const leftToday = status ? Math.max(0, status.dailyLimit - status.today) : 0;
   const counts = results && {
     new: results.filter((r) => r.state === "New").length,
@@ -129,7 +134,11 @@ export function PlaceSearchView() {
           </div>
           <div className="sm:col-span-2">
             <label className={label}>City</label>
-            <input className={input} value={city} onChange={(e) => setCity(e.target.value)} placeholder="חולון" dir="auto" required />
+            <input className={input} value={city} onChange={(e) => setCity(e.target.value)} placeholder="חולון" dir="auto" required
+              list="search-cities" autoComplete="off" />
+            <datalist id="search-cities">
+              {cities.map((c) => <option key={c.name} value={c.name}>{c.nameEn}</option>)}
+            </datalist>
           </div>
           <div>
             <label className={label}>Results in</label>
