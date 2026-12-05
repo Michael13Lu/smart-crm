@@ -16,6 +16,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- City suggestions outside Israel: GeoNames cities5000 (CC BY 4.0), filtered to the countries the CRM offers -->
+    <EmbeddedResource Include="Data\world-cities.tsv" LogicalName="world-cities.tsv" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\SmartCRM.Core\SmartCRM.Core.csproj" />
     <ProjectReference Include="..\SmartCRM.Infrastructure\SmartCRM.Infrastructure.csproj" />
   </ItemGroup>

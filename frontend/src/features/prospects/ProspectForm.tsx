@@ -8,6 +8,7 @@ import {
 import { apiError } from "@/services/projects.service";
 import { COUNTRIES, STATUS_LABEL, STATUSES } from "./constants";
 import { useSuggestions } from "./useSuggestions";
+import { SuggestInput } from "./SuggestInput";
 
 /** The street part of "סוקולוב 12" — suggestions stop once a house number is typed. */
 const streetPart = (address: string) => (/\d/.test(address) ? "" : address.trim());
@@ -66,12 +67,12 @@ export function ProspectForm({ prospect, groups, defaultGroupId, placeId, defaul
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const set = <K extends keyof SaveProspect>(k: K, v: SaveProspect[K]) => setF((x) => ({ ...x, [k]: v }));
-  // City and street suggestions from Israel's official register (other countries: plain text).
+  // City suggestions for Israel and the other listed countries; street suggestions for Israel only.
   const inIsrael = isIsrael(f.country);
   const cityText = (f.city ?? "").trim();
   const street = streetPart(f.address ?? "");
-  const cities = useSuggestions(`${inIsrael}|${cityText}`,
-    () => (inIsrael && cityText.length >= 2 ? addressService.cities(cityText) : null));
+  const cities = useSuggestions(`${f.country ?? ""}|${cityText}`,
+    () => (cityText.length >= 2 ? addressService.cities(cityText, f.country ?? undefined) : null));
   const streets = useSuggestions(`${inIsrael}|${cityText}|${street}`,
     () => (inIsrael && cityText.length >= 2 && street.length >= 2 ? addressService.streets(cityText, street) : null));
   const hasSite = !!f.website?.trim();
@@ -199,11 +200,9 @@ Save it as a separate business anyway?`)) {
           </div>
           <div>
             <label className={label}>City</label>
-            <input className={input} list="prospect-cities" placeholder={inIsrael ? "ראשון לציון" : ""} dir="auto" autoComplete="off"
-              value={f.city ?? ""} onChange={(e) => set("city", e.target.value)} />
-            <datalist id="prospect-cities">
-              {cities.map((c) => <option key={c.name} value={c.name}>{c.nameEn}</option>)}
-            </datalist>
+            <SuggestInput className={input} placeholder={inIsrael ? "ראשון לציון" : ""} dir="auto"
+              value={f.city ?? ""} onChange={(v) => set("city", v)}
+              suggestions={cities.map((c) => ({ value: c.name, hint: c.nameEn }))} />
           </div>
         </div>
         {field("contactPerson", "Contact person", "Owner or manager")}
@@ -211,10 +210,10 @@ Save it as a separate business anyway?`)) {
         {field("socialUrl", "Instagram / Facebook", "https://instagram.com/…")}
         <div>
           <label className={label}>Address</label>
-          <input className={input} list="prospect-streets" dir="auto" autoComplete="off"
+          <SuggestInput className={input} dir="auto"
             placeholder={hint?.address ?? (inIsrael ? "Street and number" : "")}
-            value={f.address ?? ""} onChange={(e) => set("address", e.target.value)} />
-          <datalist id="prospect-streets">{streets.map((s) => <option key={s} value={s} />)}</datalist>
+            value={f.address ?? ""} onChange={(v) => set("address", v)}
+            suggestions={streets.map((s) => ({ value: s }))} />
           {inIsrael && !cityText && <p className="mt-1 text-[11px] text-gray-400">Choose the city first to get street suggestions.</p>}
         </div>
         {field("source", "Found on", "Google Maps, B144, Facebook…")}

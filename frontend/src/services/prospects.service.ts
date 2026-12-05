@@ -478,10 +478,13 @@ export function placeUrl(placeId: string, name: string) {
 
 export interface CitySuggestion { name: string; nameEn: string }
 
-/** City and street suggestions for addresses in Israel (the official register on data.gov.il). */
+/**
+ * City and street suggestions. Israel: the official register on data.gov.il (Hebrew name, English beside it).
+ * Other listed countries: cities with 5,000+ people (GeoNames), the matched spelling beside the name. Streets: Israel only.
+ */
 export const addressService = {
-  async cities(q: string): Promise<CitySuggestion[]> {
-    const { data } = await api.get<CitySuggestion[]>("/api/address/cities", { params: { q } });
+  async cities(q: string, country?: string): Promise<CitySuggestion[]> {
+    const { data } = await api.get<CitySuggestion[]>("/api/address/cities", { params: { q, country: country?.trim() || undefined } });
     return data;
   },
   async streets(city: string, q: string): Promise<string[]> {

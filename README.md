@@ -346,6 +346,13 @@ This isn't a tutorial project. It's built to mirror real software that businesse
 
 ---
 
+## 📚 Data Sources
+
+- Israeli cities and streets: the Central Bureau of Statistics lists on [data.gov.il](https://data.gov.il) (read by the server, cached for a day).
+- Cities in other countries: [GeoNames](https://www.geonames.org) `cities5000`, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); filtered to the countries the forms offer and bundled as `backend/SmartCRM.API/Data/world-cities.tsv`.
+
+---
+
 ## 👤 Author
 
 Built by a full-stack developer focused on business tools, internal systems, and AI-powered automations.

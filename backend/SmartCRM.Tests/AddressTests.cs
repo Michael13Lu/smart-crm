@@ -26,6 +26,46 @@ public class AddressTests(CrmApp app) : IClassFixture<CrmApp>
     }
 
     [Fact]
+    public async Task Abroad_cities_come_from_the_bundled_list_bigger_first()
+    {
+        var viewer = await app.ClientFor(CrmApp.Viewer);
+        async Task<List<CitySuggestionDto>> Cities(string q, string country) =>
+            await (await viewer.GetAsync(Url("/api/address/cities", ("q", q), ("country", country)))).Read<List<CitySuggestionDto>>();
+
+        var canada = await Cities("to", "Canada");
+        Assert.Equal("Toronto", canada[0].Name);
+        Assert.Equal("", canada[0].NameEn); // matched the name itself
+        Assert.InRange(canada.Count, 2, AddressBook.MaxSuggestions);
+
+        var russian = await Cities("Торо", "Canada"); // a Russian spelling finds it too, and is shown beside it
+        Assert.Equal(("Toronto", "Торонто"), (russian[0].Name, russian[0].NameEn));
+        Assert.Equal("Moscow", (await Cities("москва", "Россия"))[0].Name);
+        Assert.Equal("Montréal", (await Cities("montreal", "Canada"))[0].Name); // without the accent
+
+        Assert.Empty(await Cities("to", "Narnia")); // a country not in the list
+        Assert.Equal("חולון", (await Cities("חול", "ישראל"))[0].Name); // Israel still uses its register
+    }
+
+    [Fact]
+    public void World_cities_start_matches_first_then_contains_each_by_size()
+    {
+        var world = new WorldCities(() =>
+        [
+            "# comment",
+            "DE\t100\tAltdorf\t",
+            "DE\t5000\tNeustadt\tНойштадт",
+            "DE\t9000\tNeuburg\t",
+            "DE\t700\tNeustadt\t", // a smaller namesake is not repeated
+            "FR\t1\tNeuville\t",
+        ]);
+        Assert.Equal(["Neuburg", "Neustadt"], world.Find("de", "neu").Select(c => c.Name));
+        Assert.Equal(["Neustadt", "Altdorf"], world.Find("DE", "t").Select(c => c.Name)); // contains, bigger first
+        Assert.Equal(new CityMatch("Neustadt", "Нойштадт"), Assert.Single(world.Find("DE", "ной")));
+        Assert.Empty(world.Find("IT", "neu"));
+        Assert.Empty(world.Find("DE", " "));
+    }
+
+    [Fact]
     public async Task Streets_come_from_the_chosen_city_and_are_read_once()
     {
         var manager = await app.ClientFor(CrmApp.Manager);

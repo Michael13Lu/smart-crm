@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 /**
  * Asks the server for suggestions a moment after the user stops typing.
  * `load` returns null when there is nothing to ask (too short, not in Israel); errors simply mean no suggestions.
+ * While the next answer is on its way the previous suggestions stay, so the dropdown does not blink at every key press.
  */
 export function useSuggestions<T>(key: string, load: () => Promise<T[]> | null, delayMs = 250): T[] {
   const [found, setFound] = useState<{ key: string; items: T[] }>({ key: "", items: [] });
@@ -26,5 +27,5 @@ export function useSuggestions<T>(key: string, load: () => Promise<T[]> | null, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, delayMs]);
 
-  return found.key === key ? found.items : [];
+  return found.items;
 }

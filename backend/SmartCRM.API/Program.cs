@@ -101,6 +101,8 @@ builder.Services.AddHttpClient(SmartCRM.API.Services.GovIlAddressSource.ClientNa
 });
 builder.Services.AddSingleton<SmartCRM.API.Services.IAddressSource, SmartCRM.API.Services.GovIlAddressSource>();
 builder.Services.AddSingleton<SmartCRM.API.Services.AddressBook>();
+// Other countries: cities with 5,000+ people from GeoNames (CC BY 4.0), bundled with the server
+builder.Services.AddSingleton<SmartCRM.API.Services.WorldCities>();
 
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
