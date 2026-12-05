@@ -229,6 +229,78 @@ public class FindWorkTests(CrmApp app) : IClassFixture<CrmApp>
         Assert.Equal(90, over.BidCount);
     }
 
+    [Fact]
+    public async Task Found_listings_can_be_searched()
+    {
+        var tag = Id(); var a = Id(); var b = Id(); var c = Id();
+        app.Feed.Projects.Clear();
+        app.Feed.Projects.AddRange([
+            Listing(a, $"CRM dashboard {tag} {a}", ["C# Programming"], description: "Laravel admin with 50% done"),
+            Listing(b, $"Next.js shop {tag} {b}", ["Next.js"], description: "Stripe checkout"),
+            Listing(c, $"C# report {tag} {c}", ["C# Programming"], description: "my_app export"),
+        ]);
+        await Run();
+        var admin = await app.ClientFor(CrmApp.Admin);
+        async Task<List<string>> Find(string search, string? status = null) =>
+            (await (await admin.GetAsync($"/api/find-work?search={Uri.EscapeDataString(search)}"
+                                         + (status is null ? "" : $"&status={status}"))).Read<List<Lead>>())
+            .Select(l => l.Title).ToList();
+
+        Assert.Equal(3, (await Find(tag)).Count);
+        Assert.Single(await Find($"{tag} laravel"), t => t.Contains(a));          // description, any case
+        Assert.Single(await Find($"{tag} next.js"), t => t.Contains(b));          // skills
+        Assert.Empty(await Find($"{tag} laravel stripe"));                        // every word must match
+        Assert.Single(await Find($"{tag} 50%"), t => t.Contains(a));
+        Assert.Empty(await Find($"{tag} 5%e"));                                   // % is not a wildcard ("50% done")
+        Assert.Single(await Find($"{tag} my_app"), t => t.Contains(c));
+        Assert.Empty(await Find($"{tag} e_p"));                                   // _ is not a wildcard ("export")
+        Assert.Empty(await Find(tag, "Applied"));                                 // within the chosen tab
+    }
+
+    [Fact]
+    public async Task Found_listings_can_be_sorted()
+    {
+        var tag = Id(); var a = Id(); var b = Id(); var c = Id(); var d = Id();
+        app.Feed.Projects.Clear();
+        app.Feed.Projects.AddRange([
+            Listing(a, $"CRM dashboard {tag} {a}", bids: 30, max: 300, hoursAgo: 5),
+            Listing(b, $"CRM dashboard api {tag} {b}", bids: 2, max: 2000, hoursAgo: 1),
+            Listing(c, $"CRM {tag} {c}", bids: 10, max: 900, hoursAgo: 10),
+            Listing(d, $"CRM hourly {tag} {d}", bids: 1, max: 40, hoursAgo: 20, type: "hourly"),
+        ]);
+        await Run();
+        var admin = await app.ClientFor(CrmApp.Admin);
+        async Task<string> Order(string sort)
+        {
+            var list = await (await admin.GetAsync($"/api/find-work?search={tag}&sort={sort}")).Read<List<Lead>>();
+            return string.Concat(list.Select(l => l.Title.EndsWith(a) ? "a" : l.Title.EndsWith(b) ? "b" : l.Title.EndsWith(c) ? "c" : "d"));
+        }
+
+        Assert.Equal("bacd", await Order("posted"));
+        Assert.Equal("dbca", await Order("bids"));
+        Assert.Equal("bcad", await Order("budget")); // fixed by size, the hourly one last
+        var byScore = await (await admin.GetAsync($"/api/find-work?search={tag}&sort=score")).Read<List<Lead>>();
+        Assert.Equal(byScore.Select(l => l.Score).OrderByDescending(x => x), byScore.Select(l => l.Score));
+        Assert.Equal(4, (await Order("nonsense")).Length); // unknown sort: the default order
+    }
+
+    [Theory]
+    [InlineData(3, 25, "very few bids (3)")]
+    [InlineData(30, 4, "many bids (30)")]
+    [InlineData(60, -10, "too many bids (60, −10)")]
+    [InlineData(113, -25, "too many bids (113, −25)")]
+    [InlineData(223, -40, "too many bids (223, −40)")]
+    public void More_bids_take_points_away(int bids, int points, string reason)
+    {
+        var criteria = LeadCriteria.From(new LeadSearchSettings { MaxBids = 1000 });
+        LeadVerdict With(int n) => LeadScorer.Evaluate(
+            Listing("x", "CRM dashboard", ["C# Programming"], bids: n, hoursAgo: 20), criteria, DateTime.UtcNow);
+        var v = With(bids);
+        Assert.Contains(reason, v.Reasons);
+        // Against the same listing with 30 bids (4 points); far from 0 and 100, so no clamping
+        Assert.Equal(With(30).Score + points - 4, v.Score);
+    }
+
     private static LeadVerdict Score(string title, string description, string[]? skills = null) =>
         LeadScorer.Evaluate(Listing(Id(), title, skills ?? ["CRM"], description: description),
             LeadCriteria.From(new LeadSearchSettings()), DateTime.UtcNow);

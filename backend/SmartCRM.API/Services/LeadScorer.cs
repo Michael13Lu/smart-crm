@@ -104,15 +104,19 @@ public static class LeadScorer
             reasons.Add(hourly ? $"up to ${budget:0}/h" : $"budget up to ${budget:0}");
         }
 
+        // Being among the first bidders matters most: points for few bids, a growing penalty for crowds
         var (bidPoints, bidText) = p.BidCount switch
         {
             <= 5 => (25, "very few bids"),
             <= 15 => (18, "few bids"),
             <= 25 => (10, "some bids"),
-            _ => (4, "many bids"),
+            <= 40 => (4, "many bids"),
+            <= 80 => (-10, "too many bids"),
+            <= 150 => (-25, "too many bids"),
+            _ => (-40, "too many bids"),
         };
         score += bidPoints;
-        reasons.Add($"{bidText} ({p.BidCount})");
+        reasons.Add(bidPoints < 0 ? $"{bidText} ({p.BidCount}, −{-bidPoints})" : $"{bidText} ({p.BidCount})");
 
         if (ageHours <= 3) { score += 10; reasons.Add("fresh"); }
         else if (ageHours <= 12) score += 5;

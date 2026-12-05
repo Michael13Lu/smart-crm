@@ -5,7 +5,9 @@ import Link from "next/link";
 import {
   Briefcase, Check, ExternalLink, Loader2, RefreshCw, Search, Send, Settings2, Star, ThumbsDown, X,
 } from "lucide-react";
-import { findWorkService, type FindWorkSettings, type JobLead, type JobLeadStatus } from "@/services/findWork.service";
+import {
+  findWorkService, type FindWorkSettings, type JobLead, type JobLeadSort, type JobLeadStatus,
+} from "@/services/findWork.service";
 import { apiError } from "@/services/projects.service";
 import { useAuth } from "@/lib/auth-context";
 
@@ -17,6 +19,14 @@ const TABS: { label: string; value: Tab }[] = [
   { label: "Interesting", value: "Interesting" },
   { label: "Applied", value: "Applied" },
   { label: "Skipped", value: "Skipped" },
+];
+
+const SORTS: { label: string; value: JobLeadSort }[] = [
+  { label: "Newest found", value: "found" },
+  { label: "Newest posted", value: "posted" },
+  { label: "Best score", value: "score" },
+  { label: "Fewest bids", value: "bids" },
+  { label: "Largest budget", value: "budget" },
 ];
 
 const STATUS_STYLE: Record<JobLeadStatus, string> = {
@@ -31,6 +41,17 @@ function scoreStyle(score: number) {
   if (score >= 60) return "bg-lime-100 text-lime-800";
   if (score >= 40) return "bg-amber-100 text-amber-800";
   return "bg-gray-100 text-gray-600";
+}
+
+/** Green when few have bid yet, red when the listing is crowded. Same steps as the score (LeadScorer.cs). */
+function bidsStyle(bids: number) {
+  if (bids <= 5) return "bg-emerald-100 text-emerald-800";
+  if (bids <= 15) return "bg-lime-100 text-lime-800";
+  if (bids <= 25) return "bg-yellow-100 text-yellow-800";
+  if (bids <= 40) return "bg-amber-100 text-amber-800";
+  if (bids <= 80) return "bg-orange-100 text-orange-800";
+  if (bids <= 150) return "bg-red-100 text-red-700";
+  return "bg-red-600 text-white";
 }
 
 function ago(iso: string, now: number) {
@@ -52,11 +73,19 @@ export function FindWorkView() {
   const [showSettings, setShowSettings] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [query, setQuery] = useState("");   // what is typed
+  const [search, setSearch] = useState(""); // what is searched, 300 ms after typing stops
+  const [sort, setSort] = useState<JobLeadSort>("found");
 
-  const load = useCallback(async (which: Tab) => {
+  useEffect(() => {
+    const t = setTimeout(() => setSearch(query.trim()), 300);
+    return () => clearTimeout(t);
+  }, [query]);
+
+  const load = useCallback(async (which: Tab, text: string, order: JobLeadSort) => {
     try {
       const [list, s] = await Promise.all([
-        findWorkService.list(which === "active" ? undefined : which),
+        findWorkService.list(which === "active" ? undefined : which, text, order),
         findWorkService.settings(),
       ]);
       setLeads(list);
@@ -70,7 +99,7 @@ export function FindWorkView() {
   useEffect(() => {
     let cancelled = false;
     Promise.all([
-      findWorkService.list(tab === "active" ? undefined : tab),
+      findWorkService.list(tab === "active" ? undefined : tab, search, sort),
       findWorkService.settings(),
     ]).then(([list, s]) => {
       if (cancelled) return;
@@ -79,7 +108,7 @@ export function FindWorkView() {
       setNow(Date.now());
     }).catch((e) => { if (!cancelled) setError(apiError(e, "Failed to load listings.")); });
     return () => { cancelled = true; };
-  }, [tab]);
+  }, [tab, search, sort]);
 
   async function runNow() {
     setRunning(true);
@@ -90,7 +119,7 @@ export function FindWorkView() {
       setMessage(r.added === 0
         ? `Checked ${r.fetched} listings — nothing new that fits.`
         : `Checked ${r.fetched} listings — ${r.added} new${r.notified ? `, ${r.notified} sent to Telegram` : ""}.`);
-      await load(tab);
+      await load(tab, search, sort);
     } catch (e) {
       setError(apiError(e, "Search failed."));
     } finally {
@@ -153,20 +182,47 @@ export function FindWorkView() {
           onCancel={() => setShowSettings(false)} />
       )}
 
-      <div className="flex gap-1 overflow-x-auto">
-        {TABS.map((t) => (
-          <button key={t.value} onClick={() => { setTab(t.value); setLeads(null); }}
-            className={`px-3 py-1.5 text-sm rounded-lg whitespace-nowrap ${tab === t.value ? "bg-indigo-600 text-white" : "text-gray-600 hover:bg-gray-100"}`}>
-            {t.label}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex gap-1 overflow-x-auto">
+          {TABS.map((t) => (
+            <button key={t.value} onClick={() => { setTab(t.value); setLeads(null); }}
+              className={`px-3 py-1.5 text-sm rounded-lg whitespace-nowrap ${tab === t.value ? "bg-indigo-600 text-white" : "text-gray-600 hover:bg-gray-100"}`}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <select value={sort} onChange={(e) => setSort(e.target.value as JobLeadSort)} aria-label="Sort listings"
+          className="ml-auto px-2 py-1.5 text-sm bg-white border border-gray-200 rounded-lg text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+          {SORTS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+        </select>
+        <div className="relative w-full sm:w-72">
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+          <input type="text" role="searchbox" value={query} onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search found listings…" aria-label="Search found listings"
+            className="w-full pl-8 pr-8 py-1.5 text-sm bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          {query && (
+            <button onClick={() => setQuery("")} aria-label="Clear search"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600">
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
       </div>
+
+      {search && leads !== null && (
+        <p className="text-xs text-gray-500">
+          {leads.length === 0 ? "Nothing" : `${leads.length} ${leads.length === 1 ? "listing" : "listings"}`} found for “{search}”
+          {tab !== "active" && ` in ${tab}`}.
+        </p>
+      )}
 
       {leads === null ? (
         <div className="flex justify-center py-12"><Loader2 className="w-6 h-6 animate-spin text-gray-400" /></div>
       ) : leads.length === 0 ? (
         <div className="text-center py-12 text-sm text-gray-500 bg-white rounded-xl border border-gray-100">
-          No listings here yet. {isManager && tab === "active" && "Press “Check now” or wait for the next automatic check."}
+          {search
+            ? "No found listings match the search. Words are looked up in the title, description and skills."
+            : <>No listings here yet. {isManager && tab === "active" && "Press “Check now” or wait for the next automatic check."}</>}
         </div>
       ) : (
         <div className="space-y-3">
@@ -210,7 +266,12 @@ function LeadCard({ lead, now, canEdit, busy, onStatus, onOrder }: LeadCardProps
             {lead.notifiedAt && <span title="Sent to Telegram"><Send className="w-3.5 h-3.5 text-sky-500" /></span>}
           </div>
           <p className="text-xs text-gray-500 mt-1">
-            {lead.source} · {lead.budgetText} · {lead.bidCount} {lead.bidCount === 1 ? "bid" : "bids"} · posted {ago(lead.postedAt, now)}
+            {lead.source} · {lead.budgetText} ·{" "}
+            <span className={`inline-block px-1.5 py-0.5 rounded font-semibold ${bidsStyle(lead.bidCount)}`}
+              title="Bids so far: the fewer, the better the chance">
+              {lead.bidCount} {lead.bidCount === 1 ? "bid" : "bids"}
+            </span>{" "}
+            · posted {ago(lead.postedAt, now)}
           </p>
           {lead.scoreReasons && <p className="text-xs text-gray-600 mt-1">{lead.scoreReasons}</p>}
           {description && (

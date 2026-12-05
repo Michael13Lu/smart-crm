@@ -1,6 +1,8 @@
 import api from "@/lib/axios";
 
 export type JobLeadStatus = "New" | "Interesting" | "Applied" | "Skipped";
+/** Order of the list: found = newest found first (default), posted, score, bids = fewest first, budget. */
+export type JobLeadSort = "found" | "posted" | "score" | "bids" | "budget";
 
 export interface JobLead {
   id: string;
@@ -45,8 +47,13 @@ export interface FindWorkSettings {
 export interface RunResult { fetched: number; matched: number; added: number; updated: number; notified: number }
 
 export const findWorkService = {
-  async list(status?: JobLeadStatus): Promise<JobLead[]> {
-    const { data } = await api.get<JobLead[]>("/api/find-work", { params: status ? { status } : undefined });
+  /** search: every word must appear in the title, description or skills. */
+  async list(status?: JobLeadStatus, search?: string, sort?: JobLeadSort): Promise<JobLead[]> {
+    const params: Record<string, string> = {};
+    if (status) params.status = status;
+    if (search?.trim()) params.search = search.trim();
+    if (sort && sort !== "found") params.sort = sort;
+    const { data } = await api.get<JobLead[]>("/api/find-work", { params });
     return data;
   },
   async setStatus(id: string, status: JobLeadStatus): Promise<JobLead> {

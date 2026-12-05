@@ -43,9 +43,15 @@ public class FindWorkController(AppDbContext db, LeadSearchService search, IActi
         ?? User.FindFirstValue(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)
         ?? throw new UnauthorizedAccessException();
 
-    /// <summary>Found listings, best first. Without a status: everything except skipped.</summary>
+    /// <summary>
+    /// Found listings. Without a status: everything except skipped.
+    /// <paramref name="search"/>: every word must appear in the title, description or skills (any case).
+    /// <paramref name="sort"/>: "found" (default, newest found first), "posted" (newest on the platform first),
+    /// "score" (best first), "bids" (fewest bids first), "budget" (fixed budgets, largest first, then hourly rates).
+    /// </summary>
     [HttpGet]
-    public async Task<ActionResult<IEnumerable<JobLeadDto>>> GetAll([FromQuery] string? status, [FromQuery] int limit = 200)
+    public async Task<ActionResult<IEnumerable<JobLeadDto>>> GetAll(
+        [FromQuery] string? status, [FromQuery] string? search, [FromQuery] string? sort, [FromQuery] int limit = 200)
     {
         var query = db.JobLeads.AsNoTracking();
         if (!string.IsNullOrEmpty(status) && Enum.TryParse<JobLeadStatus>(status, true, out var s))
@@ -53,8 +59,26 @@ public class FindWorkController(AppDbContext db, LeadSearchService search, IActi
         else
             query = query.Where(l => l.Status != JobLeadStatus.Skipped);
 
-        var list = await query.OrderByDescending(l => l.FoundAt).ThenByDescending(l => l.Score)
-            .Take(Math.Clamp(limit, 1, 500)).ToListAsync();
+        foreach (var word in (search ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(10))
+        {
+            // Escaped, so "50%" and "my_app" are searched as typed (without an escape character Npgsql sends ESCAPE '')
+            var q = "%" + word.Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_") + "%";
+            query = query.Where(l => EF.Functions.ILike(l.Title, q, @"\")
+                                     || (l.Description != null && EF.Functions.ILike(l.Description, q, @"\"))
+                                     || (l.Skills != null && EF.Functions.ILike(l.Skills, q, @"\")));
+        }
+
+        IOrderedQueryable<JobLead> ordered = sort?.ToLowerInvariant() switch
+        {
+            "posted" => query.OrderByDescending(l => l.PostedAt),
+            "score" => query.OrderByDescending(l => l.Score).ThenByDescending(l => l.PostedAt),
+            "bids" => query.OrderBy(l => l.BidCount).ThenByDescending(l => l.PostedAt),
+            // $25/h and $1,500 fixed are not comparable: fixed first, no budget last
+            "budget" => query.OrderBy(l => l.BudgetType == "hourly").ThenBy(l => l.BudgetUsd == null)
+                .ThenByDescending(l => l.BudgetUsd).ThenByDescending(l => l.PostedAt),
+            _ => query.OrderByDescending(l => l.FoundAt).ThenByDescending(l => l.Score),
+        };
+        var list = await ordered.Take(Math.Clamp(limit, 1, 500)).ToListAsync();
         return Ok(list.Select(ToDto));
     }
 
