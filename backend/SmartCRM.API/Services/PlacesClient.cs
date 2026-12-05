@@ -21,7 +21,8 @@ public interface IPlacesClient
 {
     /// <summary>False when GOOGLE_PLACES_API_KEY is not set: the search page then explains how to turn it on.</summary>
     bool IsConfigured { get; }
-    Task<PlaceSearchPage> SearchTextAsync(string query, string language, string? pageToken, CancellationToken ct = default);
+    /// <param name="regionCode">Two-letter country code ("IL") the results lean to; null = no preference.</param>
+    Task<PlaceSearchPage> SearchTextAsync(string query, string language, string? regionCode, string? pageToken, CancellationToken ct = default);
 }
 
 public sealed class GooglePlacesClient(HttpClient http, ILogger<GooglePlacesClient> log) : IPlacesClient
@@ -31,6 +32,15 @@ public sealed class GooglePlacesClient(HttpClient http, ILogger<GooglePlacesClie
     /// All of these are "Text Search Pro" (5,000 free a month) or free ID fields. Phone, website, rating, reviews
     /// and opening hours are "Enterprise" (1,000 free, then $35 per 1,000): never add them here — a test guards this.
     /// </summary>
+    /// <summary>The request body; empty parts are left out (Google refuses some of them as null).</summary>
+    public static Dictionary<string, object> Body(string query, string language, string? regionCode, string? pageToken)
+    {
+        var body = new Dictionary<string, object> { ["textQuery"] = query, ["languageCode"] = language, ["pageSize"] = 20 };
+        if (!string.IsNullOrEmpty(regionCode)) body["regionCode"] = regionCode;
+        if (!string.IsNullOrEmpty(pageToken)) body["pageToken"] = pageToken;
+        return body;
+    }
+
     public const string FieldMask =
         "places.id,places.displayName,places.formattedAddress,places.primaryType,places.googleMapsUri,places.businessStatus,nextPageToken";
 
@@ -40,21 +50,14 @@ public sealed class GooglePlacesClient(HttpClient http, ILogger<GooglePlacesClie
 
     public bool IsConfigured => !string.IsNullOrEmpty(_key);
 
-    public async Task<PlaceSearchPage> SearchTextAsync(string query, string language, string? pageToken, CancellationToken ct = default)
+    public async Task<PlaceSearchPage> SearchTextAsync(string query, string language, string? regionCode, string? pageToken, CancellationToken ct = default)
     {
         if (!IsConfigured) throw new PlacesException("Google search is not turned on: GOOGLE_PLACES_API_KEY is not set on the server.");
 
         // The key travels in a header, never in the URL, so it cannot end up in a log.
         using var req = new HttpRequestMessage(HttpMethod.Post, Url)
         {
-            Content = JsonContent.Create(new
-            {
-                textQuery = query,
-                languageCode = language,
-                regionCode = "IL",
-                pageSize = 20,
-                pageToken,
-            }),
+            Content = JsonContent.Create(Body(query, language, regionCode, pageToken)),
         };
         req.Headers.Add("X-Goog-Api-Key", _key);
         req.Headers.Add("X-Goog-FieldMask", FieldMask);

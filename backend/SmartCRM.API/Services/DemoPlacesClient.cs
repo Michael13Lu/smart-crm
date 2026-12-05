@@ -8,7 +8,7 @@ public sealed class DemoPlacesClient : IPlacesClient
 {
     public bool IsConfigured => true;
 
-    public Task<PlaceSearchPage> SearchTextAsync(string query, string language, string? pageToken, CancellationToken ct = default)
+    public Task<PlaceSearchPage> SearchTextAsync(string query, string language, string? regionCode, string? pageToken, CancellationToken ct = default)
     {
         var page = pageToken == "demo-page-2" ? 2 : 1;
         var places = Enumerable.Range(1, page == 1 ? 6 : 3).Select(i =>
@@ -17,7 +17,7 @@ public sealed class DemoPlacesClient : IPlacesClient
             return new PlaceHit(
                 $"demo_place_{n:D10}",
                 $"TEST — Demo business {n}",
-                $"Demo street {n}, {query.Split(' ').LastOrDefault()}, Israel",
+                $"Demo street {n}, {query}, {regionCode ?? "somewhere"}",
                 n % 3 == 0 ? "beauty_salon" : "dentist",
                 null,
                 n == 5 ? "CLOSED_PERMANENTLY" : "OPERATIONAL");

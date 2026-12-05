@@ -8,7 +8,8 @@ using SmartCRM.Infrastructure.Data;
 
 namespace SmartCRM.API.Controllers;
 
-public record PlaceSearchRequest(string? Type, string? City, string? Language, string? PageToken);
+/// <param name="Country">Empty = Israel. Other countries are added to the query and lean the results to that country.</param>
+public record PlaceSearchRequest(string? Type, string? City, string? Language, string? PageToken, string? Country = null);
 public record SavePlacesSettingsRequest(int DailyLimit, int MonthlyLimit, DateOnly? TrialEndsOn);
 
 /// <summary>New: not in the list. InList: this very place is linked to a business. MaybeInList: a business with a similar
@@ -66,6 +67,9 @@ public partial class PlacesController(AppDbContext db, IPlacesClient places, Pla
         if (city is not { Length: >= 2 and <= 100 }) return BadRequest(new { message = "Write the city (2–100 characters)." });
         var language = Languages.Contains(r.Language) ? r.Language! : "he";
         if (r.PageToken is { Length: > 2000 }) return BadRequest(new { message = "Start the search again." });
+        var country = r.Country?.Trim();
+        if (country is { Length: > 100 }) return BadRequest(new { message = "The country name is too long." });
+        var abroad = !Countries.IsIsrael(country);
 
         // Our own limit first: when it is reached, Google is not called at all.
         var usage = await UsageAsync(ct);
@@ -79,7 +83,8 @@ public partial class PlacesController(AppDbContext db, IPlacesClient places, Pla
         PlaceSearchPage page;
         try
         {
-            page = await places.SearchTextAsync($"{type} {city}", language, string.IsNullOrWhiteSpace(r.PageToken) ? null : r.PageToken, ct);
+            page = await places.SearchTextAsync(abroad ? $"{type} {city} {country}" : $"{type} {city}", language,
+                abroad ? Countries.Code(country) : "IL", string.IsNullOrWhiteSpace(r.PageToken) ? null : r.PageToken, ct);
         }
         catch (PlacesException ex)
         {

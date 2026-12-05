@@ -22,9 +22,10 @@ public class PlacesTests(CrmApp app) : IClassFixture<CrmApp>
     private static PlaceHit Hit(string placeId, string name, string city = "Holon") =>
         new(placeId, name, $"Herzl St 10, {city}, Israel", "dentist", $"https://maps.google.com/?cid={placeId}", "OPERATIONAL");
 
-    private static async Task<PlaceSearchDto> Search(HttpClient c, string type = "dentist", string city = "Holon", string? pageToken = null)
+    private static async Task<PlaceSearchDto> Search(HttpClient c, string type = "dentist", string city = "Holon", string? pageToken = null,
+        string? country = null)
     {
-        var res = await c.PostJson("/api/places/search", new { type, city, pageToken });
+        var res = await c.PostJson("/api/places/search", new { type, city, pageToken, country });
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
         return await res.Read<PlaceSearchDto>();
     }
@@ -72,7 +73,7 @@ public class PlacesTests(CrmApp app) : IClassFixture<CrmApp>
 
         var found = await Search(manager);
 
-        Assert.Equal(("dentist Holon", "he", (string?)null), app.Places.Calls[^1]);
+        Assert.Equal(("dentist Holon", "he", (string?)"IL", (string?)null), app.Places.Calls[^1]);
         Assert.Equal([PlaceState.InList, PlaceState.MaybeInList, PlaceState.DoNotContact, PlaceState.New], found.Results.Select(r => r.State));
         Assert.Equal(linked.Id, found.Results[0].ProspectId);
         Assert.Equal(byHand.Id, found.Results[1].ProspectId);
@@ -235,6 +236,34 @@ public class PlacesTests(CrmApp app) : IClassFixture<CrmApp>
         Assert.Contains("ended on", Assert.Single(PlacesBudget.Reminders(s, 0, today)));
         s.TrialEndsOn = today.AddDays(-8);
         Assert.Empty(PlacesBudget.Reminders(s, 0, today)); // stops nagging after a week
+    }
+
+    [Fact]
+    public async Task Abroad_the_country_goes_into_the_query_and_leans_the_results()
+    {
+        await ResetUsage();
+        var manager = await app.ClientFor(CrmApp.Manager);
+        app.Places.Fail = null;
+        app.Places.Results.Clear();
+
+        await Search(manager, "dentist", "Berlin", country: "Germany");
+        Assert.Equal(("dentist Berlin Germany", "he", (string?)"DE", (string?)null), app.Places.Calls[^1]);
+        // A country not in the list: still in the query, no region preference.
+        await Search(manager, "dentist", "Tbilisi", country: "Sakartvelo");
+        Assert.Equal(("dentist Tbilisi Sakartvelo", "he", (string?)null, (string?)null), app.Places.Calls[^1]);
+        // Israel in any spelling is the default search.
+        await Search(manager, "dentist", "Holon", country: "ישראל");
+        Assert.Equal(("dentist Holon", "he", (string?)"IL", (string?)null), app.Places.Calls[^1]);
+        await ResetUsage();
+    }
+
+    [Fact]
+    public void Empty_parts_are_left_out_of_the_google_request()
+    {
+        var body = GooglePlacesClient.Body("dentist Holon", "he", null, null);
+        Assert.False(body.ContainsKey("regionCode"));
+        Assert.False(body.ContainsKey("pageToken"));
+        Assert.Equal("IL", GooglePlacesClient.Body("dentist Holon", "he", "IL", "t2")["regionCode"]);
     }
 
     /// <summary>The price guard: phone, website, rating, reviews or hours would make every search an "Enterprise" request.</summary>

@@ -75,3 +75,9 @@ export const MEETING_STATE_LABEL: Record<MeetingState, string> = {
   Cancelled: "Cancelled",
   NoShow: "They did not come",
 };
+
+/** Countries offered in the forms (any other name can be typed). Empty or Israel = Israel. */
+export const COUNTRIES = [
+  "Israel", "Russia", "Ukraine", "Belarus", "Kazakhstan", "Georgia", "Moldova", "Cyprus",
+  "United States", "Canada", "United Kingdom", "Germany", "France", "Italy", "Spain", "Netherlands", "Poland",
+];

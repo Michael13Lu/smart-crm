@@ -4,11 +4,12 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Ban, CheckCircle2, ExternalLink, Link2, Loader2, Plus, Search } from "lucide-react";
 import {
-  addressService, placesService, prospectGroupsService, type PlaceResult, type PlacesStatus, type ProspectGroup,
+  addressService, isIsrael, placesService, prospectGroupsService, type PlaceResult, type PlacesStatus, type ProspectGroup,
 } from "@/services/prospects.service";
 import { apiError } from "@/services/projects.service";
 import { useAuth } from "@/lib/auth-context";
 import { ProspectForm } from "./ProspectForm";
+import { COUNTRIES } from "./constants";
 import { useSuggestions } from "./useSuggestions";
 
 const input = "w-full px-3 py-2 text-sm border border-gray-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500";
@@ -28,6 +29,9 @@ const TYPE_LABEL: Record<string, string> = {
   physiotherapist: "Physiotherapist", veterinary_care: "Veterinary", spa: "Spa", doctor: "Doctor",
 };
 
+/** What was searched: the user's own words, kept for "More" and for the add form. */
+type Query = { type: string; city: string; country: string; language: string };
+
 /**
  * City + kind of business → what Google knows, each marked new / in the list / maybe in the list / asked not to be contacted.
  * Google's terms: the results are only shown here and dropped; "Add" keeps just the place ID, and the details come
@@ -39,10 +43,11 @@ export function PlaceSearchView() {
   const [groups, setGroups] = useState<ProspectGroup[]>([]);
   const [type, setType] = useState("");
   const [city, setCity] = useState("");
+  const [country, setCountry] = useState("Israel");
   const [language, setLanguage] = useState("he");
   const [groupId, setGroupId] = useState("");
   /** The search the results belong to: "More" must repeat it exactly, whatever is typed since. */
-  const [asked, setAsked] = useState<{ type: string; city: string; language: string } | null>(null);
+  const [asked, setAsked] = useState<Query | null>(null);
   const [results, setResults] = useState<PlaceResult[] | null>(null);
   const [next, setNext] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -62,7 +67,7 @@ export function PlaceSearchView() {
     return () => { cancelled = true; };
   }, []);
 
-  async function run(q: { type: string; city: string; language: string }, pageToken: string | null) {
+  async function run(q: Query, pageToken: string | null) {
     setBusy(pageToken ? "more" : "search");
     setError("");
     try {
@@ -99,8 +104,10 @@ export function PlaceSearchView() {
   }
 
   // City suggestions from Israel's official register (the search is limited to Israel).
+  const inIsrael = isIsrael(country);
   const cityText = city.trim();
-  const cities = useSuggestions(cityText, () => (cityText.length >= 2 ? addressService.cities(cityText) : null));
+  const cities = useSuggestions(`${inIsrael}|${cityText}`,
+    () => (inIsrael && cityText.length >= 2 ? addressService.cities(cityText) : null));
 
   const leftToday = status ? Math.max(0, status.dailyLimit - status.today) : 0;
   const counts = results && {
@@ -124,17 +131,22 @@ export function PlaceSearchView() {
         </div>
       )}
 
-      <form onSubmit={(e) => { e.preventDefault(); const q = { type: type.trim(), city: city.trim(), language }; if (q.type && q.city) run(q, null); }}
+      <form onSubmit={(e) => { e.preventDefault(); const q = { type: type.trim(), city: city.trim(), country: country.trim(), language }; if (q.type && q.city) run(q, null); }}
         className="bg-white border border-gray-100 rounded-xl p-4 space-y-3">
-        <div className="grid gap-3 sm:grid-cols-6">
+        <div className="grid gap-3 sm:grid-cols-7">
           <div className="sm:col-span-2">
             <label className={label}>What kind of business</label>
             <input className={input} list="place-types" value={type} onChange={(e) => setType(e.target.value)} placeholder="רופא שיניים" dir="auto" required />
             <datalist id="place-types">{TYPE_HINTS.map((t) => <option key={t} value={t} />)}</datalist>
           </div>
+          <div>
+            <label className={label}>Country</label>
+            <input className={input} list="search-countries" value={country} onChange={(e) => setCountry(e.target.value)} />
+            <datalist id="search-countries">{COUNTRIES.map((c) => <option key={c} value={c} />)}</datalist>
+          </div>
           <div className="sm:col-span-2">
             <label className={label}>City</label>
-            <input className={input} value={city} onChange={(e) => setCity(e.target.value)} placeholder="חולון" dir="auto" required
+            <input className={input} value={city} onChange={(e) => setCity(e.target.value)} placeholder={inIsrael ? "חולון" : ""} dir="auto" required
               list="search-cities" autoComplete="off" />
             <datalist id="search-cities">
               {cities.map((c) => <option key={c.name} value={c.name}>{c.nameEn}</option>)}
@@ -237,7 +249,7 @@ export function PlaceSearchView() {
                     </div>
                   </div>
                   {adding === r.placeId && (
-                    <ProspectForm groups={groups} defaultGroupId={groupId || undefined} placeId={r.placeId} defaultCity={asked?.city}
+                    <ProspectForm groups={groups} defaultGroupId={groupId || undefined} placeId={r.placeId} defaultCity={asked?.city} defaultCountry={asked?.country}
                       searchedFor={asked?.type} googleHint={{ name: r.name, address: r.address, mapsUrl: r.mapsUrl }}
                       onCancel={() => setAdding(null)}
                       onSaved={(p) => { setAdding(null); update(r.placeId, { state: "InList", prospectId: p.id, prospectName: p.name, reason: null }); }} />

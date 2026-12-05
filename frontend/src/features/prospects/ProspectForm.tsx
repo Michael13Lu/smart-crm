@@ -6,13 +6,8 @@ import {
   addressService, duplicateConflict, isIsrael, prospectsService, type Prospect, type ScoreSuggestion, type ProspectGroup, type ProspectLanguage, type ProspectStatus, type SaveProspect,
 } from "@/services/prospects.service";
 import { apiError } from "@/services/projects.service";
-import { STATUS_LABEL, STATUSES } from "./constants";
+import { COUNTRIES, STATUS_LABEL, STATUSES } from "./constants";
 import { useSuggestions } from "./useSuggestions";
-
-const COUNTRIES = [
-  "Israel", "Russia", "Ukraine", "Belarus", "Kazakhstan", "Georgia", "Moldova", "Cyprus",
-  "United States", "Canada", "United Kingdom", "Germany", "France", "Italy", "Spain", "Netherlands", "Poland",
-];
 
 /** The street part of "סוקולוב 12" — suggestions stop once a house number is typed. */
 const streetPart = (address: string) => (/\d/.test(address) ? "" : address.trim());
@@ -27,6 +22,8 @@ interface Props {
   placeId?: string;
   /** The city the user searched in (the user's own words, not Google's). */
   defaultCity?: string;
+  /** The country the user searched in. */
+  defaultCountry?: string;
   /** What the user searched for, e.g. "רופא שיניים" (their own words): goes into the notes. */
   searchedFor?: string;
   /** What Google shows for the place: shown as grey hints only, never saved (Google's terms). */
@@ -36,11 +33,11 @@ interface Props {
 }
 
 /** Add or edit a business. The site is checked by the server when it is new or changed. */
-export function ProspectForm({ prospect, groups, defaultGroupId, placeId, defaultCity, searchedFor, googleHint, onSaved, onCancel }: Props) {
+export function ProspectForm({ prospect, groups, defaultGroupId, placeId, defaultCity, defaultCountry, searchedFor, googleHint, onSaved, onCancel }: Props) {
   const [f, setF] = useState<SaveProspect>({
     name: prospect?.name ?? "",
     groupId: prospect ? prospect.groupId ?? null : defaultGroupId ?? groups.find((g) => g.isActive)?.id ?? null,
-    country: prospect?.country ?? "Israel",
+    country: prospect?.country ?? (defaultCountry || "Israel"),
     city: prospect?.city ?? defaultCity ?? "",
     address: prospect?.address ?? "",
     phone: prospect?.phone ?? "",

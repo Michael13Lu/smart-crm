@@ -459,7 +459,7 @@ export const placesService = {
     const { data } = await api.put<PlacesStatus>("/api/places/settings", body);
     return data;
   },
-  async search(body: { type: string; city: string; language: string; pageToken?: string | null }): Promise<PlaceSearch> {
+  async search(body: { type: string; city: string; country?: string; language: string; pageToken?: string | null }): Promise<PlaceSearch> {
     const { data } = await api.post<PlaceSearch>("/api/places/search", body);
     return data;
   },
