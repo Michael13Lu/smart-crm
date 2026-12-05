@@ -312,6 +312,12 @@ public class FindWorkTests(CrmApp app) : IClassFixture<CrmApp>
         "The Role: point of contact for clients. Responsibilities: manage calendars. Qualifications: CRM experience is a plus.")]
     [InlineData("US Data Scientists for Hiring",
         "Employment Type: Full-Time / Contract. Key Responsibilities: build dashboards. Who Should Apply? Candidates in the US.")]
+    [InlineData("Hindi Customer Support Representative",
+        "I need a fluent Hindi speaker to take incoming phone calls and log them in our CRM.")]
+    [InlineData("Remote Appointment Setter (English)", "Book meetings for our agency and keep the CRM up to date.")]
+    [InlineData("Part-time Bookkeeper Needed", "Reconcile invoices every month and keep our CRM records clean.")]
+    [InlineData("Live Chat Agent - Night Shift", "Answer customers on chat and log tickets in our CRM.")]
+    [InlineData("Social Media Manager for a Dental Clinic", "Post three times a week and track leads in the CRM.")]
     public void Job_vacancies_are_marked_down(string title, string description)
     {
         var v = Score(title, description);
@@ -323,6 +329,10 @@ public class FindWorkTests(CrmApp app) : IClassFixture<CrmApp>
 
     [Theory]
     [InlineData("Build CRM for Sales Representatives", "Track leads. Responsibilities of each user role are set by the admin.")]
+    [InlineData("Customer Support Chatbot for our shop", "A bot that answers customer questions from our CRM.")]
+    [InlineData("Sales Representative Dashboard", "Show each sales representative their deals.")]
+    [InlineData("Appointment Setter Booking App", "Clients pick a free slot, the CRM gets the booking.")]
+    [InlineData("Bookkeeper Dashboard for invoices", "One page with open invoices from our CRM.")]
     [InlineData("Job board in Next.js", "Candidates upload a resume or CV, employers post the job description and salary.")]
     public void Projects_about_jobs_are_not_vacancies(string title, string description) =>
         Assert.DoesNotContain(Score(title, description).Reasons, r => r.StartsWith("looks like a job vacancy"));

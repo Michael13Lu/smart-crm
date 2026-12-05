@@ -35,9 +35,34 @@ public static class LeadScorer
     /// <summary>Role names in a title that point to a job opening rather than a project.</summary>
     private static readonly string[] VacancyTitles =
     [
+        // sales
         "sales representative", "sales rep", "sales executive", "sales manager", "account manager",
+        "sales agent", "sales associate", "sales closer", "high ticket closer", "appointment setter", "cold caller",
+        "sales development representative", "business development representative", "business development manager",
+        "brand ambassador", "real estate agent", "insurance agent",
+        // assistants and office
         "executive assistant", "personal assistant", "virtual assistant", "administrative assistant",
-        "customer support", "customer service", "recruiter", "data scientists",
+        "office assistant", "office manager", "operations assistant", "operations manager", "project coordinator",
+        "bookkeeper", "accountant", "dispatcher",
+        // support
+        "customer support", "customer service", "support representative", "support agent", "call center",
+        "telecaller", "receptionist", "chat agent", "chat support", "live chat agent", "help desk agent",
+        "customer success manager", "technical support agent",
+        // people and marketing roles
+        "recruiter", "talent acquisition", "hr manager", "hr assistant", "social media manager", "community manager",
+        "marketing manager", "content moderator", "data scientists",
+    ];
+
+    /// <summary>
+    /// Words of a software task. A role name in a title without any of them ("Hindi Customer Support
+    /// Representative") is a job opening by itself; with one ("Customer Support Chatbot") it is a project.
+    /// </summary>
+    private static readonly string[] DevTitleWords =
+    [
+        "build", "develop", "developer", "development", "app", "application", "website", "web", "site",
+        "software", "system", "platform", "crm", "erp", "dashboard", "api", "integration", "bot", "chatbot",
+        "ai", "automation", "automate", "script", "plugin", "database", "code", "programmer", "saas", "mvp",
+        "portal", "tool", "extension",
     ];
 
     /// <summary>
@@ -137,11 +162,15 @@ public static class LeadScorer
         static LeadVerdict Drop(string why) => new(false, 0, [], why);
     }
 
-    /// <summary>A job ad: enough vacancy phrases, a role name in the title counting as one of them.</summary>
+    /// <summary>
+    /// A job ad: a role name in a title that names no software task, or enough vacancy phrases
+    /// (a role name in the title counting as one of them).
+    /// </summary>
     public static bool LooksLikeVacancy(string title, string text)
     {
-        var hits = VacancyMarkers.Count(m => HasWord(text, m));
-        if (VacancyTitles.Any(r => HasWord(title, r))) hits++;
+        var role = VacancyTitles.Any(r => HasWord(title, r));
+        if (role && !DevTitleWords.Any(w => HasWord(title, w))) return true;
+        var hits = VacancyMarkers.Count(m => HasWord(text, m)) + (role ? 1 : 0);
         return hits >= VacancyMarkersNeeded;
     }
 
