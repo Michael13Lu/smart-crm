@@ -56,8 +56,16 @@ public class ProspectsTests(CrmApp app) : IClassFixture<CrmApp>
         Assert.NotNull(p.AuditError);
         Assert.Equal([ProspectFinding.Unreachable], p.Findings);
 
-        var noSite = await Add(manager, new { name = "Studio Lior", groupId = ProspectGroupDefaults.Beauty, phone = Phone() });
-        Assert.Equal(ProspectStatus.Found, noSite.Status);
+        // An empty Website field alone is not "no site": nobody has looked yet.
+        var notLooked = await Add(manager, new { name = "Studio Lior", groupId = ProspectGroupDefaults.Beauty, phone = Phone() });
+        Assert.Equal(ProspectStatus.Found, notLooked.Status);
+        Assert.Equal(WebsiteState.Unknown, notLooked.WebsiteState);
+        Assert.Empty(notLooked.Findings);
+
+        var noSite = await Add(manager, new { name = "Studio Noa", groupId = ProspectGroupDefaults.Beauty, phone = Phone(), source = "Google Maps", noWebsite = true });
+        Assert.Equal(WebsiteState.NotFound, noSite.WebsiteState);
+        Assert.Equal("Google Maps", noSite.WebsiteSearchNote);
+        Assert.NotNull(noSite.WebsiteSearchedAt);
         Assert.Equal([ProspectFinding.NoWebsite], noSite.Findings);
     }
 
@@ -231,7 +239,7 @@ public class ProspectsTests(CrmApp app) : IClassFixture<CrmApp>
     [InlineData("03-1234567", "31234567")]
     [InlineData("12", null)]
     public void Phones_compare_without_country_code(string phone, string? key) =>
-        Assert.Equal(key, ProspectsController.PhoneKey(phone));
+        Assert.Equal(key, ProspectMatcher.PhoneKey(phone));
 
     private record ImportResult(int Created, int Audited, List<ImportSkip> Skipped);
     private record ImportSkip(string Name, string Reason);

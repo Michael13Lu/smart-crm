@@ -15,11 +15,17 @@ public static class ProspectMessages
     public static readonly string[] Languages = ["he", "ru", "en"];
 
     /// <summary>Findings from the stored site check. Booking only matters where clients book appointments (the group says).
+    /// A business whose site nobody has looked for yet gets no site findings at all.
     /// Load <see cref="Prospect.Group"/> first.</summary>
     public static List<ProspectFinding> Findings(Prospect p, DateTime nowUtc)
     {
         var list = new List<ProspectFinding>();
-        if (string.IsNullOrWhiteSpace(p.Website)) { list.Add(ProspectFinding.NoWebsite); return list; }
+        // No address: say "no site" only when someone looked and found none, never just because the field is empty.
+        if (string.IsNullOrWhiteSpace(p.Website))
+        {
+            if (p.WebsiteState == WebsiteState.NotFound) list.Add(ProspectFinding.NoWebsite);
+            return list;
+        }
         if (p.AuditedAt is null) return list;
         if (p.SiteReachable == false) { list.Add(ProspectFinding.Unreachable); return list; }
         if (p.HasBooking == false && p.Group?.NeedsBooking == true) list.Add(ProspectFinding.NoBooking);

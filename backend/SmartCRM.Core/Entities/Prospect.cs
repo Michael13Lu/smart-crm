@@ -4,6 +4,12 @@ namespace SmartCRM.Core.Entities;
 public enum ProspectStatus { Found, Researched, Contacted, Replied, Meeting, Proposal, Won, Lost }
 
 /// <summary>
+/// What is known about the business's own website. An empty Website field alone proves nothing:
+/// Unknown = nobody looked yet, NotFound = looked (see where and when) and found none, Listed = the address is filled in.
+/// </summary>
+public enum WebsiteState { Unknown, NotFound, Listed }
+
+/// <summary>
 /// A group of businesses the user works with (clinics, garages…): its own offer text per language.
 /// Groups are added, renamed and archived freely; an archived group keeps its businesses but is hidden from new work.
 /// </summary>
@@ -38,6 +44,12 @@ public class Prospect
     public string? Address { get; set; }
     public string? Phone { get; set; }
     public string? Website { get; set; }
+    /// <summary>Listed whenever Website is filled in; otherwise Unknown until someone looks for a site and finds none.</summary>
+    public WebsiteState WebsiteState { get; set; } = WebsiteState.Unknown;
+    /// <summary>When the site was looked for and not found (NotFound only).</summary>
+    public DateTime? WebsiteSearchedAt { get; set; }
+    /// <summary>Where it was looked for: "Google Maps", "Google search"… (NotFound only).</summary>
+    public string? WebsiteSearchNote { get; set; }
     public string? Email { get; set; }
     /// <summary>Instagram / Facebook page, when there is no site.</summary>
     public string? SocialUrl { get; set; }

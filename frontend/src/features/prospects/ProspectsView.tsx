@@ -13,7 +13,7 @@ import { GroupsManager } from "./GroupsManager";
 import { ImportDialog } from "./ImportDialog";
 import { STATUS_LABEL, STATUSES } from "./constants";
 
-type Filter = { kind: "all" } | { kind: "due" } | { kind: "status"; status: ProspectStatus };
+type Filter = { kind: "all" } | { kind: "due" } | { kind: "unscored" } | { kind: "status"; status: ProspectStatus };
 
 /** Outreach to local businesses: add by hand, check the site, write a personal message, follow up. */
 export function ProspectsView() {
@@ -39,6 +39,7 @@ export function ProspectsView() {
       prospectsService.list({
         status: filter.kind === "status" ? filter.status : undefined,
         due: filter.kind === "due" || undefined,
+        unscored: filter.kind === "unscored" || undefined,
         groupId: group && group !== "none" ? group : undefined,
         noGroup: group === "none" || undefined,
         q: query || undefined,
@@ -135,6 +136,10 @@ export function ProspectsView() {
         <button onClick={() => { setItems(null); setFilter({ kind: "due" }); }}
           className={`${chip(filter.kind === "due")} ${filter.kind !== "due" && stats?.followUpsDue ? "text-red-600 font-medium" : ""}`}>
           Follow up now {stats ? `(${stats.followUpsDue})` : ""}
+        </button>
+        <button onClick={() => { setItems(null); setFilter({ kind: "unscored" }); }} className={chip(filter.kind === "unscored")}
+          title="Businesses without a score yet (not the same as a score of 0)">
+          Not scored {stats ? `(${stats.unscored ?? 0})` : ""}
         </button>
         {STATUSES.map((s) => (
           <button key={s} onClick={() => { setItems(null); setFilter({ kind: "status", status: s }); }}

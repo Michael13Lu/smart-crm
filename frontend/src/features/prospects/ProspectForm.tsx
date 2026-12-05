@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import {
-  prospectsService, type Prospect, type ProspectGroup, type ProspectLanguage, type ProspectStatus, type SaveProspect,
+  duplicateConflict, prospectsService, type Prospect, type ProspectGroup, type ProspectLanguage, type ProspectStatus, type SaveProspect,
 } from "@/services/prospects.service";
 import { apiError } from "@/services/projects.service";
 import { STATUS_LABEL, STATUSES } from "./constants";
@@ -37,18 +37,40 @@ export function ProspectForm({ prospect, groups, defaultGroupId, onSaved, onCanc
     nextContactAt: prospect?.nextContactAt ?? null,
     score: prospect?.score ?? null,
   });
+  // Without a site address: did the user look for a site and find none, and where?
+  const [noWebsite, setNoWebsite] = useState(prospect?.websiteState === "NotFound");
+  const [searchedIn, setSearchedIn] = useState(prospect?.websiteSearchNote ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const set = <K extends keyof SaveProspect>(k: K, v: SaveProspect[K]) => setF((x) => ({ ...x, [k]: v }));
+  const hasSite = !!f.website?.trim();
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
     setError("");
+    const body: SaveProspect = {
+      ...f,
+      noWebsite: hasSite ? null : noWebsite,
+      noWebsiteSource: !hasSite && noWebsite ? searchedIn.trim() || null : null,
+    };
+    const send = (b: SaveProspect) => (prospect ? prospectsService.update(prospect.id, b) : prospectsService.create(b));
     try {
-      onSaved(prospect ? await prospectsService.update(prospect.id, f) : await prospectsService.create(f));
+      onSaved(await send(body));
     } catch (err) {
-      setError(apiError(err, "Could not save the business."));
+      // A business that only looks like one in the list (a branch, a shared call-centre phone): the user decides.
+      const dup = duplicateConflict(err);
+      if (dup?.possible && window.confirm(`${dup.message}.
+
+Save it as a separate business anyway?`)) {
+        try {
+          onSaved(await send({ ...body, allowDuplicate: true }));
+        } catch (err2) {
+          setError(apiError(err2, "Could not save the business."));
+        }
+      } else {
+        setError(apiError(err, "Could not save the business."));
+      }
     } finally {
       setSaving(false);
     }
@@ -80,7 +102,21 @@ export function ProspectForm({ prospect, groups, defaultGroupId, onSaved, onCanc
             <option value="">No group</option>
           </select>
         </div>
-        {field("website", "Website", "example.co.il")}
+        <div>
+          {field("website", "Website", "example.co.il")}
+          {!hasSite && (
+            <div className="mt-1.5 space-y-1.5">
+              <label className="inline-flex items-center gap-1.5 text-xs text-gray-600">
+                <input type="checkbox" checked={noWebsite} onChange={(e) => setNoWebsite(e.target.checked)} />
+                No website — I looked and found none
+              </label>
+              {noWebsite && (
+                <input className={input} placeholder="Where you looked: Google Maps, Google search…" value={searchedIn}
+                  onChange={(e) => setSearchedIn(e.target.value)} />
+              )}
+            </div>
+          )}
+        </div>
         {field("phone", "Phone", "050-1234567")}
         {field("city", "City", "ראשון לציון")}
         {field("contactPerson", "Contact person", "Owner or manager")}

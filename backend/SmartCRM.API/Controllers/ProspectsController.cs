@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using SmartCRM.API.Services;
 using SmartCRM.Core.Entities;
 using SmartCRM.Core.Interfaces;
@@ -16,22 +17,32 @@ public record ProspectDto(
     DateTime? AuditedAt, bool? SiteReachable, bool? Https, bool? MobileFriendly, bool? HasBooking, bool? HasContactForm,
     bool? HasWhatsApp, int? CopyrightYear, string? AuditError, IReadOnlyList<ProspectFinding> Findings,
     int ContactCount, DateTime? LastContactAt, DateTime? NextContactAt, Guid? LeadId, DateTime CreatedAt, DateTime UpdatedAt,
-    int? Score);
+    int? Score, WebsiteState WebsiteState, DateTime? WebsiteSearchedAt, string? WebsiteSearchNote);
 
+/// <param name="NoWebsite">With an empty Website: true = looked for a site and found none, false = not looked yet,
+/// null = keep what is known (a new business: not looked yet).</param>
+/// <param name="NoWebsiteSource">Where the site was looked for (defaults to Source).</param>
+/// <param name="AllowDuplicate">Save even though it looks like a business already in the list (possible duplicates only).</param>
 public record SaveProspectRequest(
     string Name, Guid? GroupId, string? City, string? Address, string? Phone, string? Website, string? Email,
     string? SocialUrl, string? ContactPerson, string? Language, string? Source, string? Notes,
-    ProspectStatus? Status, DateTime? NextContactAt, int? Score = null);
+    ProspectStatus? Status, DateTime? NextContactAt, int? Score = null,
+    bool? NoWebsite = null, string? NoWebsiteSource = null, bool AllowDuplicate = false);
 
 /// <summary>Businesses from a research list (CSV in the browser). Duplicates and invalid rows are skipped, not fatal.</summary>
 public record ImportProspectsRequest(List<SaveProspectRequest> Items);
-public record ImportSkipDto(string Name, string Reason);
+/// <param name="Index">Position of the row in the request's Items.</param>
+public record ImportSkipDto(string Name, string Reason, int Index);
 public record ImportProspectsResult(int Created, int Audited, List<ImportSkipDto> Skipped);
+
+public enum ImportVerdict { New, Duplicate, PossibleDuplicate, Invalid }
+/// <summary>What importing this row would do, before anything is saved.</summary>
+public record ImportCheckDto(int Index, ImportVerdict Verdict, string? Reason, Guid? ExistingId);
 
 public record ProspectMessageRequest(string? Language, string? Kind);
 public record ProspectMessageDto(string Language, string Kind, string Text);
-/// <summary>ByGroup: business count per group id ("none" = without a group).</summary>
-public record ProspectStatsDto(Dictionary<ProspectStatus, int> ByStatus, Dictionary<string, int> ByGroup, int FollowUpsDue, int Total);
+/// <summary>ByGroup: business count per group id ("none" = without a group). Unscored: businesses without a score yet.</summary>
+public record ProspectStatsDto(Dictionary<ProspectStatus, int> ByStatus, Dictionary<string, int> ByGroup, int FollowUpsDue, int Total, int Unscored);
 
 /// <summary>
 /// Outreach to local businesses: add a business by hand, check its website, draft a personal message,
@@ -51,14 +62,17 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         ?? User.FindFirstValue(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)
         ?? throw new UnauthorizedAccessException();
 
-    /// <summary>Businesses, follow-ups that are due first. due=true: only those due now.</summary>
+    /// <summary>Businesses, follow-ups that are due first, then by score (not scored last).
+    /// due=true: only those due now; unscored=true: only those without a score.</summary>
     [HttpGet]
     public async Task<ActionResult<IEnumerable<ProspectDto>>> GetAll(
-        [FromQuery] ProspectStatus? status, [FromQuery] Guid? groupId, [FromQuery] bool noGroup = false, [FromQuery] bool due = false, [FromQuery] string? q = null)
+        [FromQuery] ProspectStatus? status, [FromQuery] Guid? groupId, [FromQuery] bool noGroup = false, [FromQuery] bool due = false,
+        [FromQuery] string? q = null, [FromQuery] bool unscored = false)
     {
         var now = DateTime.UtcNow;
         var query = db.Prospects.AsNoTracking().Include(p => p.Group).AsQueryable();
         if (status is not null) query = query.Where(p => p.Status == status);
+        if (unscored) query = query.Where(p => p.Score == null);
         if (groupId is not null) query = query.Where(p => p.GroupId == groupId);
         else if (noGroup) query = query.Where(p => p.GroupId == null);
         if (due) query = query.Where(p => p.NextContactAt != null && p.NextContactAt <= now && p.Status != ProspectStatus.Won && p.Status != ProspectStatus.Lost);
@@ -81,12 +95,13 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
     public async Task<ActionResult<ProspectStatsDto>> Stats()
     {
         var now = DateTime.UtcNow;
-        var rows = await db.Prospects.AsNoTracking().Select(p => new { p.Status, p.GroupId, p.NextContactAt }).ToListAsync();
+        var rows = await db.Prospects.AsNoTracking().Select(p => new { p.Status, p.GroupId, p.NextContactAt, p.Score }).ToListAsync();
         return Ok(new ProspectStatsDto(
             Enum.GetValues<ProspectStatus>().ToDictionary(s => s, s => rows.Count(r => r.Status == s)),
             rows.GroupBy(r => r.GroupId?.ToString() ?? "none").ToDictionary(g => g.Key, g => g.Count()),
             rows.Count(r => r.NextContactAt <= now && r.Status is not (ProspectStatus.Won or ProspectStatus.Lost)),
-            rows.Count));
+            rows.Count,
+            rows.Count(r => r.Score == null)));
     }
 
     [HttpGet("{id:guid}")]
@@ -96,30 +111,58 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         return p is null ? NotFound() : Ok(ToDto(p, DateTime.UtcNow));
     }
 
-    /// <summary>Adds a business. Its website, if any, is checked right away. The same phone or site twice is refused.</summary>
+    /// <summary>
+    /// Adds a business. Its website, if any, is checked right away. The same business twice is refused (409);
+    /// one that only looks like a business in the list is refused with possible=true, unless AllowDuplicate says to save it anyway.
+    /// </summary>
     [HttpPost]
     [Authorize(Roles = "Admin,Manager")]
     public async Task<ActionResult<ProspectDto>> Create([FromBody] SaveProspectRequest r, CancellationToken ct)
     {
         if (Validate(r) is { } error) return BadRequest(new { message = error });
         if (await GroupErrorAsync(r.GroupId) is { } groupError) return BadRequest(new { message = groupError });
-        if (await FindDuplicateAsync(r.Phone, r.Website, null) is { } existing)
-            return Conflict(new { message = $"This business is already in the list: {existing.Name}", id = existing.Id });
+        if (DuplicateConflict(r, await ExistingKeysAsync(ct), null) is { } conflict) return conflict;
 
         var p = new Prospect();
         Apply(p, r);
-        db.Prospects.Add(p);
-        if (!string.IsNullOrWhiteSpace(p.Website)) await AuditAsync(p, ct);
-        await db.SaveChangesAsync(ct);
+        if (!string.IsNullOrWhiteSpace(p.Website)) await AuditAsync(p, ct); // slow: done before taking the lock
+
+        await using (var tx = await LockProspectsAsync(ct))
+        {
+            // Someone may have added the same business while the site was being checked.
+            if (DuplicateConflict(r, await ExistingKeysAsync(ct), null) is { } late) return late;
+            db.Prospects.Add(p);
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
         await db.Entry(p).Reference(x => x.Group).LoadAsync(ct);
         return CreatedAtAction(nameof(Get), new { id = p.Id }, ToDto(p, DateTime.UtcNow));
     }
 
+    /// <summary>Rows per import request; the browser sends a longer file in parts.</summary>
     public const int MaxImport = 100;
+    /// <summary>Rows per check request: nothing is saved or fetched, so a whole file fits.</summary>
+    public const int MaxCheck = 1000;
 
     /// <summary>
-    /// Adds many businesses at once (a research list). Rows with the same phone or site as a business already
-    /// in the list, or as an earlier row, are skipped with the reason. Sites are checked a few at a time.
+    /// What importing these rows would do, saving nothing: new, a duplicate of a business already in the list
+    /// (or of an earlier row), a possible duplicate the user should look at, or invalid. Used for the preview.
+    /// </summary>
+    [HttpPost("import/check")]
+    [Authorize(Roles = "Admin,Manager")]
+    public async Task<ActionResult<List<ImportCheckDto>>> CheckImport([FromBody] ImportProspectsRequest r, CancellationToken ct)
+    {
+        var items = r.Items ?? [];
+        if (items.Count > MaxCheck) return BadRequest(new { message = $"At most {MaxCheck} businesses at a time." });
+        var groups = await db.ProspectGroups.AsNoTracking().ToDictionaryAsync(g => g.Id, ct);
+        var verdicts = Classify(items, await ExistingKeysAsync(ct), groups);
+        return Ok(verdicts.Select((v, i) => new ImportCheckDto(i, v.Verdict, v.Reason, v.ExistingId)).ToList());
+    }
+
+    /// <summary>
+    /// Adds many businesses at once (a research list). Duplicates, possible duplicates (unless AllowDuplicate) and
+    /// invalid rows are skipped with the reason and the row index. Sites are checked a few at a time.
+    /// Two imports at once cannot both add the same business: the final check and the insert run under a lock.
     /// </summary>
     [HttpPost("import")]
     [Authorize(Roles = "Admin,Manager")]
@@ -128,56 +171,43 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         var items = r.Items ?? [];
         if (items.Count == 0) return BadRequest(new { message = "Nothing to import." });
         if (items.Count > MaxImport) return BadRequest(new { message = $"At most {MaxImport} businesses at a time." });
-
         var groups = await db.ProspectGroups.AsNoTracking().ToDictionaryAsync(g => g.Id, ct);
-        var existing = await db.Prospects.AsNoTracking().Where(p => p.Phone != null || p.Website != null)
-            .Select(p => new { p.Name, p.Phone, p.Website }).ToListAsync(ct);
-        var phones = new Dictionary<string, string>();
-        var hosts = new Dictionary<string, string>();
-        foreach (var e in existing)
-        {
-            if (PhoneKey(e.Phone) is { } k) phones.TryAdd(k, e.Name);
-            if (HostKey(e.Website) is { } h) hosts.TryAdd(h, e.Name);
-        }
 
-        var skipped = new List<ImportSkipDto>();
-        var added = new List<Prospect>();
-        foreach (var item in items)
-        {
-            var name = string.IsNullOrWhiteSpace(item.Name) ? "(no name)" : item.Name.Trim();
-            if (Validate(item) is { } error) { skipped.Add(new(name, error)); continue; }
-            if (item.GroupId is { } gid && (!groups.TryGetValue(gid, out var g) || !g.IsActive))
-            { skipped.Add(new(name, "Group not found or archived.")); continue; }
-            var phone = PhoneKey(item.Phone);
-            var host = HostKey(item.Website);
-            if (phone is not null && phones.TryGetValue(phone, out var samePhone)) { skipped.Add(new(name, $"Already in the list: {samePhone}")); continue; }
-            if (host is not null && hosts.TryGetValue(host, out var sameSite)) { skipped.Add(new(name, $"Already in the list: {sameSite}")); continue; }
-
-            var p = new Prospect();
-            Apply(p, item);
-            added.Add(p);
-            if (phone is not null) phones[phone] = p.Name;
-            if (host is not null) hosts[host] = p.Name;
-        }
-
-        // Site checks run in parallel (a few at a time); the database is only touched afterwards.
-        var withSite = added.Where(p => !string.IsNullOrWhiteSpace(p.Website)).ToList();
+        // Site checks are slow, so they run first, without the lock, for the rows that will most likely be added.
+        var first = Classify(items, await ExistingKeysAsync(ct), groups);
+        var toCheck = Enumerable.Range(0, items.Count)
+            .Where(i => first[i].Verdict == ImportVerdict.New && Clean(items[i].Website, 500) is not null).ToList();
         using var gate = new SemaphoreSlim(5);
-        var results = await Task.WhenAll(withSite.Select(async p =>
+        var audits = (await Task.WhenAll(toCheck.Select(async i =>
         {
             await gate.WaitAsync(ct);
-            try { return (p, await RunAuditAsync(p.Website!, ct)); }
+            try { return (i, result: await RunAuditAsync(Clean(items[i].Website, 500)!, ct)); }
             finally { gate.Release(); }
-        }));
-        foreach (var (p, a) in results) ApplyAudit(p, a);
+        }))).ToDictionary(x => x.i, x => x.result);
 
+        await using var tx = await LockProspectsAsync(ct);
+        // Again under the lock: another import may have added some of these businesses meanwhile.
+        var final = Classify(items, await ExistingKeysAsync(ct), groups);
+        var skipped = new List<ImportSkipDto>();
+        var added = new List<Prospect>();
+        var audited = 0;
+        for (var i = 0; i < items.Count; i++)
+        {
+            if (final[i].Verdict != ImportVerdict.New) { skipped.Add(new(NameOf(items[i]), final[i].Reason ?? "Skipped.", i)); continue; }
+            var p = new Prospect();
+            Apply(p, items[i]);
+            if (p.Website is not null)
+            {
+                ApplyAudit(p, audits.TryGetValue(i, out var a) ? a : await RunAuditAsync(p.Website, ct));
+                audited++;
+            }
+            added.Add(p);
+        }
         db.Prospects.AddRange(added);
         await db.SaveChangesAsync(ct);
-        return Ok(new ImportProspectsResult(added.Count, withSite.Count, skipped));
+        await tx.CommitAsync(ct);
+        return Ok(new ImportProspectsResult(added.Count, audited, skipped));
     }
-
-    private static string? HostKey(string? website) =>
-        SiteAuditor.TryNormalize(website, out var u) ? u.Host.Replace("www.", "").ToLowerInvariant() : null;
 
     [HttpPut("{id:guid}")]
     [Authorize(Roles = "Admin,Manager")]
@@ -187,12 +217,18 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         if (p is null) return NotFound();
         if (Validate(r) is { } error) return BadRequest(new { message = error });
         if (r.GroupId != p.GroupId && await GroupErrorAsync(r.GroupId) is { } groupError) return BadRequest(new { message = groupError });
-        if (await FindDuplicateAsync(r.Phone, r.Website, id) is { } existing)
-            return Conflict(new { message = $"Another business has this phone or site: {existing.Name}", id = existing.Id });
+        // Only an edit of the name, phone, site or address can make a new duplicate. Otherwise a branch the user
+        // already confirmed as a separate business would be questioned again on every edit of its notes.
+        var identityChanged = !ProspectMatcher.SameIdentity(KeyOf(r, id), ProspectMatcher.Key(p.Id, p.Name, p.Phone, p.Website, p.Address, p.City));
+        if (identityChanged && DuplicateConflict(r, await ExistingKeysAsync(ct), id) is { } conflict) return conflict;
 
         var siteChanged = !string.Equals(Clean(r.Website, 500), p.Website, StringComparison.OrdinalIgnoreCase);
         Apply(p, r);
-        if (siteChanged) await AuditAsync(p, ct);
+        if (siteChanged)
+        {
+            if (p.Website is null) ClearAudit(p); // the old check was about a site that is no longer listed
+            else await AuditAsync(p, ct);
+        }
         await db.SaveChangesAsync(ct);
         await db.Entry(p).Reference(x => x.Group).LoadAsync(ct);
         return Ok(ToDto(p, DateTime.UtcNow));
@@ -314,27 +350,76 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         return g is null ? "That group does not exist." : g.IsActive ? null : $"The group \"{g.Name}\" is archived.";
     }
 
-    private async Task<Prospect?> FindDuplicateAsync(string? phone, string? website, Guid? except)
+    /// <summary>Every business reduced to what duplicates are compared by.</summary>
+    private async Task<List<ProspectKey>> ExistingKeysAsync(CancellationToken ct) =>
+        (await db.Prospects.AsNoTracking().Select(p => new { p.Id, p.Name, p.Phone, p.Website, p.Address, p.City }).ToListAsync(ct))
+        .Select(p => ProspectMatcher.Key(p.Id, p.Name, p.Phone, p.Website, p.Address, p.City)).ToList();
+
+    private static ProspectKey KeyOf(SaveProspectRequest r, Guid id) =>
+        ProspectMatcher.Key(id, r.Name ?? "", r.Phone, r.Website, r.Address, r.City);
+
+    /// <summary>409 for the same business, or for a possible duplicate the user has not confirmed (possible = true).</summary>
+    private ObjectResult? DuplicateConflict(SaveProspectRequest r, List<ProspectKey> existing, Guid? self)
     {
-        var digits = PhoneKey(phone);
-        var host = SiteAuditor.TryNormalize(website, out var u) ? u.Host.Replace("www.", "").ToLowerInvariant() : null;
-        if (digits is null && host is null) return null;
-        var candidates = await db.Prospects.AsNoTracking()
-            .Where(p => p.Id != except && (p.Phone != null || p.Website != null))
-            .Select(p => new Prospect { Id = p.Id, Name = p.Name, Phone = p.Phone, Website = p.Website })
-            .ToListAsync();
-        return candidates.FirstOrDefault(p =>
-            (digits is not null && PhoneKey(p.Phone) == digits)
-            || (host is not null && SiteAuditor.TryNormalize(p.Website, out var w) && w.Host.Replace("www.", "").ToLowerInvariant() == host));
+        var match = ProspectMatcher.Find(KeyOf(r, self ?? Guid.NewGuid()), existing);
+        if (match is null || (match.Kind == DuplicateKind.Possible && r.AllowDuplicate)) return null;
+        return Conflict(new { message = match.Reason, id = match.Id, possible = match.Kind == DuplicateKind.Possible });
     }
 
-    /// <summary>Israeli numbers compared without the country code: "+972 50-123-4567" = "050 1234567".</summary>
-    public static string? PhoneKey(string? phone)
+    private sealed record RowVerdict(ImportVerdict Verdict, string? Reason, Guid? ExistingId);
+
+    /// <summary>What importing each row would do, compared with the list and with the rows before it in the same file.</summary>
+    private static List<RowVerdict> Classify(List<SaveProspectRequest> items, List<ProspectKey> existing, Dictionary<Guid, ProspectGroup> groups)
     {
-        var d = Regex.Replace(phone ?? "", @"\D", "");
-        if (d.StartsWith("972")) d = d[3..];
-        d = d.TrimStart('0');
-        return d.Length >= 7 ? d : null;
+        // Rows of the file itself get an empty id: a match with one of them points at no saved business.
+        var known = new List<ProspectKey>(existing);
+        var verdicts = new List<RowVerdict>(items.Count);
+        foreach (var item in items)
+        {
+            if (item is null) { verdicts.Add(new(ImportVerdict.Invalid, "Empty row.", null)); continue; }
+            if (Validate(item) is { } error) { verdicts.Add(new(ImportVerdict.Invalid, error, null)); continue; }
+            if (item.GroupId is { } gid && (!groups.TryGetValue(gid, out var g) || !g.IsActive))
+            { verdicts.Add(new(ImportVerdict.Invalid, "Group not found or archived.", null)); continue; }
+
+            var key = KeyOf(item, Guid.NewGuid());
+            var match = ProspectMatcher.Find(key, known);
+            var inFile = match?.Id == Guid.Empty;
+            Guid? existingId = match is null || inFile ? null : match.Id;
+            if (match?.Kind == DuplicateKind.Exact)
+            {
+                verdicts.Add(new(ImportVerdict.Duplicate, inFile ? $"Twice in the file: {match.Name}" : match.Reason, existingId));
+                continue;
+            }
+            if (match is not null && !item.AllowDuplicate)
+            {
+                verdicts.Add(new(ImportVerdict.PossibleDuplicate, match.Reason + (inFile ? " (earlier in the file)" : ""), existingId));
+                continue;
+            }
+            verdicts.Add(new(ImportVerdict.New, match?.Reason, existingId));
+            known.Add(key with { Id = Guid.Empty });
+        }
+        return verdicts;
+    }
+
+    private static string NameOf(SaveProspectRequest? r) => string.IsNullOrWhiteSpace(r?.Name) ? "(no name)" : r.Name.Trim();
+
+    /// <summary>
+    /// One writer at a time when businesses are added, so two imports of the same file at once cannot both add it.
+    /// A Postgres advisory lock that lives as long as the transaction (released on commit or rollback).
+    /// </summary>
+    private async Task<IDbContextTransaction> LockProspectsAsync(CancellationToken ct)
+    {
+        var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(7340021)", ct);
+        return tx;
+    }
+
+    private static void ClearAudit(Prospect p)
+    {
+        p.AuditedAt = null;
+        p.SiteReachable = p.Https = p.MobileFriendly = p.HasBooking = p.HasContactForm = p.HasWhatsApp = null;
+        p.CopyrightYear = null;
+        p.AuditError = null;
     }
 
     private static string? Validate(SaveProspectRequest r)
@@ -365,6 +450,30 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         if (r.Status is { } s) p.Status = s;
         p.NextContactAt = r.NextContactAt is { } next ? DateTime.SpecifyKind(next, DateTimeKind.Utc) : null;
         p.UpdatedAt = DateTime.UtcNow;
+        ApplyWebsiteState(p, r);
+    }
+
+    /// <summary>A filled-in address means Listed. Without one: NotFound only when the user says the site was looked for.</summary>
+    private static void ApplyWebsiteState(Prospect p, SaveProspectRequest r)
+    {
+        if (p.Website is not null)
+        {
+            p.WebsiteState = WebsiteState.Listed;
+            p.WebsiteSearchedAt = null;
+            p.WebsiteSearchNote = null;
+        }
+        else if (r.NoWebsite == true)
+        {
+            if (p.WebsiteState != WebsiteState.NotFound) p.WebsiteSearchedAt = DateTime.UtcNow;
+            p.WebsiteState = WebsiteState.NotFound;
+            p.WebsiteSearchNote = Clean(r.NoWebsiteSource, 100) ?? p.WebsiteSearchNote ?? p.Source;
+        }
+        else if (r.NoWebsite == false || p.WebsiteState == WebsiteState.Listed)
+        {
+            p.WebsiteState = WebsiteState.Unknown;
+            p.WebsiteSearchedAt = null;
+            p.WebsiteSearchNote = null;
+        }
     }
 
     private static string? Clean(string? s, int max)
@@ -377,5 +486,6 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         p.Id, p.Name, p.GroupId, p.Group?.Name, p.City, p.Address, p.Phone, p.Website, p.Email, p.SocialUrl, p.ContactPerson, p.Language,
         p.Source, p.Status, p.Notes, p.AuditedAt, p.SiteReachable, p.Https, p.MobileFriendly, p.HasBooking, p.HasContactForm,
         p.HasWhatsApp, p.CopyrightYear, p.AuditError, ProspectMessages.Findings(p, now),
-        p.ContactCount, p.LastContactAt, p.NextContactAt, p.LeadId, p.CreatedAt, p.UpdatedAt, p.Score);
+        p.ContactCount, p.LastContactAt, p.NextContactAt, p.LeadId, p.CreatedAt, p.UpdatedAt, p.Score,
+        p.WebsiteState, p.WebsiteSearchedAt, p.WebsiteSearchNote);
 }

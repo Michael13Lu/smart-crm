@@ -3,6 +3,8 @@ import api from "@/lib/axios";
 export type ProspectStatus = "Found" | "Researched" | "Contacted" | "Replied" | "Meeting" | "Proposal" | "Won" | "Lost";
 export type ProspectLanguage = "he" | "ru" | "en";
 export type ProspectFinding = "NoWebsite" | "Unreachable" | "NoBooking" | "NotMobile" | "NoContactForm" | "NoHttps" | "NoWhatsApp" | "Outdated";
+/** Unknown = nobody looked for a site yet; NotFound = looked and found none; Listed = the address is filled in. */
+export type WebsiteState = "Unknown" | "NotFound" | "Listed";
 
 export interface Prospect {
   id: string;
@@ -13,6 +15,10 @@ export interface Prospect {
   address?: string | null;
   phone?: string | null;
   website?: string | null;
+  websiteState: WebsiteState;
+  /** When and where the site was looked for (NotFound only). */
+  websiteSearchedAt?: string | null;
+  websiteSearchNote?: string | null;
   email?: string | null;
   socialUrl?: string | null;
   contactPerson?: string | null;
@@ -56,13 +62,33 @@ export interface SaveProspect {
   status?: ProspectStatus;
   nextContactAt?: string | null;
   score?: number | null;
+  /** With an empty website: true = looked for a site and found none, false = not looked yet. */
+  noWebsite?: boolean | null;
+  /** Where the site was looked for (defaults to "Found on"). */
+  noWebsiteSource?: string | null;
+  /** Save even though it looks like a business already in the list. */
+  allowDuplicate?: boolean;
 }
 
 export interface ImportProspectsResult {
   created: number;
   audited: number;
-  skipped: { name: string; reason: string }[];
+  /** index = position of the row in the request. */
+  skipped: { name: string; reason: string; index: number }[];
 }
+
+export type ImportVerdict = "New" | "Duplicate" | "PossibleDuplicate" | "Invalid";
+
+/** What importing a row would do, before anything is saved. */
+export interface ImportCheck {
+  index: number;
+  verdict: ImportVerdict;
+  reason?: string | null;
+  existingId?: string | null;
+}
+
+/** Rows per import request (the server's limit); a longer file is sent in parts. */
+export const IMPORT_CHUNK = 100;
 
 export interface ProspectStats {
   byStatus: Record<ProspectStatus, number>;
@@ -70,10 +96,19 @@ export interface ProspectStats {
   byGroup: Record<string, number>;
   followUpsDue: number;
   total: number;
+  /** Businesses without a score yet. */
+  unscored: number;
+}
+
+/** A 409 from create/update: the same business (possible = false) or one that only looks like it (possible = true). */
+export function duplicateConflict(e: unknown): { message: string; possible: boolean } | null {
+  const res = (e as { response?: { status?: number; data?: { message?: string; possible?: boolean } } })?.response;
+  if (res?.status !== 409 || !res.data?.message) return null;
+  return { message: res.data.message, possible: !!res.data.possible };
 }
 
 export const prospectsService = {
-  async list(params: { status?: ProspectStatus; groupId?: string; noGroup?: boolean; due?: boolean; q?: string }): Promise<Prospect[]> {
+  async list(params: { status?: ProspectStatus; groupId?: string; noGroup?: boolean; due?: boolean; unscored?: boolean; q?: string }): Promise<Prospect[]> {
     const { data } = await api.get<Prospect[]>("/api/prospects", { params });
     return data;
   },
@@ -85,7 +120,12 @@ export const prospectsService = {
     const { data } = await api.post<Prospect>("/api/prospects", body);
     return data;
   },
-  /** Many businesses at once (a research list); duplicates are skipped by the server. */
+  /** What importing these rows would do (new / duplicate / possible duplicate / invalid). Saves nothing. */
+  async checkImport(items: SaveProspect[]): Promise<ImportCheck[]> {
+    const { data } = await api.post<ImportCheck[]>("/api/prospects/import/check", { items }, { timeout: 120_000 });
+    return data;
+  },
+  /** Up to IMPORT_CHUNK businesses at once (a research list); duplicates are skipped by the server. */
   async importMany(items: SaveProspect[]): Promise<ImportProspectsResult> {
     const { data } = await api.post<ImportProspectsResult>("/api/prospects/import", { items }, { timeout: 300_000 });
     return data;

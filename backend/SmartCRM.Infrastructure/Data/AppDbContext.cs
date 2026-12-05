@@ -210,6 +210,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.Address).HasMaxLength(300);
             e.Property(x => x.Phone).HasMaxLength(50);
             e.Property(x => x.Website).HasMaxLength(500);
+            e.Property(x => x.WebsiteState).HasConversion<string>().HasMaxLength(10);
+            e.Property(x => x.WebsiteSearchNote).HasMaxLength(100);
             e.Property(x => x.Email).HasMaxLength(200);
             e.Property(x => x.SocialUrl).HasMaxLength(500);
             e.Property(x => x.ContactPerson).HasMaxLength(150);

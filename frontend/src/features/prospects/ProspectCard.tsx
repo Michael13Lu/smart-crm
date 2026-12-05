@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import {
-  AlertTriangle, CheckCircle2, Copy, ExternalLink, Globe, Loader2, Mail, MessageCircle, Pencil, Phone,
+  AlertTriangle, CheckCircle2, CircleHelp, Copy, ExternalLink, Globe, Loader2, Mail, MessageCircle, Pencil, Phone,
   RefreshCw, Send, Star, Trash2, UserPlus, XCircle,
 } from "lucide-react";
 import {
@@ -85,10 +85,15 @@ export function ProspectCard({ prospect: p, groups, now, canEdit, onChanged, onR
   return (
     <div className={`bg-white border rounded-xl p-4 transition-colors ${due ? "border-red-200" : "border-gray-100 hover:border-indigo-200"}`}>
       <div className="flex flex-wrap items-center gap-2">
-        {p.score != null && (
+        {p.score != null ? (
           <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-sm font-semibold ${scoreStyle(p.score)}`}
             title="How promising the business is (0–100), from your research">
             <Star className="w-3.5 h-3.5" />{p.score}
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-xs text-gray-500 border border-dashed border-gray-300"
+            title="Not scored yet — this is not the same as a score of 0">
+            <Star className="w-3 h-3" />Not scored
           </span>
         )}
         <h3 className="text-sm font-semibold text-gray-900">{p.name}</h3>
@@ -126,10 +131,19 @@ export function ProspectCard({ prospect: p, groups, now, canEdit, onChanged, onR
           </span>
         ))}
         {p.findings.filter((f) => !audited || f === "Outdated").map((f) => (
-          <span key={f} className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-amber-50 text-amber-800">
-            <AlertTriangle className="w-3 h-3" />{FINDING_LABEL[f]}{f === "Outdated" && p.copyrightYear ? ` (© ${p.copyrightYear})` : ""}
+          <span key={f} className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-amber-50 text-amber-800"
+            title={f === "NoWebsite" && p.websiteSearchedAt ? `Looked on ${new Date(p.websiteSearchedAt).toLocaleDateString()}` : undefined}>
+            <AlertTriangle className="w-3 h-3" />{FINDING_LABEL[f]}
+            {f === "Outdated" && p.copyrightYear ? ` (© ${p.copyrightYear})` : ""}
+            {f === "NoWebsite" && p.websiteSearchNote ? ` (${p.websiteSearchNote})` : ""}
           </span>
         ))}
+        {p.websiteState === "Unknown" && (
+          <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-600"
+            title="Nobody has looked for this business's website yet, so the message does not mention one. Edit → tick “No website” once you have looked.">
+            <CircleHelp className="w-3 h-3" />Site not checked
+          </span>
+        )}
         {p.auditError && <span className="text-xs text-gray-500">{p.auditError}</span>}
       </div>
 
