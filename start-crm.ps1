@@ -2,7 +2,18 @@
 # Usage:  powershell -ExecutionPolicy Bypass -File .\start-crm.ps1
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
-$pgBin = "C:\Program Files\PostgreSQL\17\bin"
+# PostgreSQL: $env:PG_BIN if set, otherwise the newest version installed in Program Files.
+$pgBin = $env:PG_BIN
+if (-not $pgBin) {
+    $pgBin = Get-ChildItem "$env:ProgramFiles\PostgreSQL" -Directory -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match '^\d+$' -and (Test-Path "$($_.FullName)\bin\pg_ctl.exe") } |
+        Sort-Object { [int]$_.Name } -Descending |
+        Select-Object -First 1 |
+        ForEach-Object { "$($_.FullName)\bin" }
+}
+if (-not $pgBin -or -not (Test-Path "$pgBin\pg_ctl.exe")) {
+    throw "PostgreSQL not found. Install it or set PG_BIN to its bin folder."
+}
 $pgData = Join-Path $root ".pgdata"
 
 # 1. Database: separate instance on port 5433 (does not touch the installed PostgreSQL service).
