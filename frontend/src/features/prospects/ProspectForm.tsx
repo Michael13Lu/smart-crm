@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2, Sparkles } from "lucide-react";
+import { ExternalLink, Loader2, Sparkles } from "lucide-react";
 import {
   duplicateConflict, prospectsService, type Prospect, type ScoreSuggestion, type ProspectGroup, type ProspectLanguage, type ProspectStatus, type SaveProspect,
 } from "@/services/prospects.service";
@@ -18,12 +18,16 @@ interface Props {
   placeId?: string;
   /** The city the user searched in (the user's own words, not Google's). */
   defaultCity?: string;
+  /** What the user searched for, e.g. "רופא שיניים" (their own words): goes into the notes. */
+  searchedFor?: string;
+  /** What Google shows for the place: shown as grey hints only, never saved (Google's terms). */
+  googleHint?: { name: string; address?: string | null; mapsUrl?: string | null };
   onSaved: (p: Prospect) => void;
   onCancel: () => void;
 }
 
 /** Add or edit a business. The site is checked by the server when it is new or changed. */
-export function ProspectForm({ prospect, groups, defaultGroupId, placeId, defaultCity, onSaved, onCancel }: Props) {
+export function ProspectForm({ prospect, groups, defaultGroupId, placeId, defaultCity, searchedFor, googleHint, onSaved, onCancel }: Props) {
   const [f, setF] = useState<SaveProspect>({
     name: prospect?.name ?? "",
     groupId: prospect ? prospect.groupId ?? null : defaultGroupId ?? groups.find((g) => g.isActive)?.id ?? null,
@@ -36,7 +40,7 @@ export function ProspectForm({ prospect, groups, defaultGroupId, placeId, defaul
     contactPerson: prospect?.contactPerson ?? "",
     language: prospect?.language ?? "he",
     source: prospect?.source ?? "Google Maps",
-    notes: prospect?.notes ?? "",
+    notes: prospect?.notes ?? (searchedFor ? `Found in a Google search: ${searchedFor}${defaultCity ? `, ${defaultCity}` : ""}.` : ""),
     status: prospect?.status,
     nextContactAt: prospect?.nextContactAt ?? null,
     score: prospect?.score ?? null,
@@ -119,22 +123,32 @@ Save it as a separate business anyway?`)) {
     <div>
       <label className={label}>{title}</label>
       <input type={type} className={input} placeholder={placeholder} value={(f[key] as string | undefined) ?? ""}
-        onChange={(e) => set(key, e.target.value as never)} />
+        onChange={(e) => set(key, e.target.value as never)} dir="auto" />
     </div>
   );
+  const hint = !prospect ? googleHint : undefined;
 
   return (
     <form onSubmit={save} className="bg-white border border-gray-100 rounded-xl p-4 space-y-4">
       {placeId && !prospect && (
-        <p className="text-xs text-gray-600 bg-sky-50 border border-sky-100 rounded-lg px-3 py-2">
-          Linked to the Google place, so a later search shows it as “in the list”. Google’s terms do not allow copying its
-          data, so nothing is filled in from Google: write what you learn from the business itself — its sign, site, a call or a visit.
-        </p>
+        <div className="text-xs text-gray-600 bg-sky-50 border border-sky-100 rounded-lg px-3 py-2 space-y-1">
+          <p>
+            Linked to the Google place, so a later search shows it as “in the list”. Your own search (city, what you looked for,
+            group) is filled in. Google’s terms do not allow saving its data, so its name and address are only grey hints in the
+            fields: type the name as the business writes it, and add the phone and site from its sign, site, a call or a visit.
+          </p>
+          {hint?.mapsUrl && (
+            <a href={hint.mapsUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-indigo-700 hover:underline">
+              <ExternalLink className="w-3.5 h-3.5" /> Open it on Google Maps to see the phone and site
+            </a>
+          )}
+        </div>
       )}
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
           <label className={label}>Business name *</label>
-          <input required className={input} value={f.name} onChange={(e) => set("name", e.target.value)} autoFocus />
+          <input required className={input} value={f.name} onChange={(e) => set("name", e.target.value)} autoFocus dir="auto"
+            placeholder={hint?.name ?? ""} />
         </div>
         <div>
           <label className={label}>Group</label>
@@ -165,7 +179,7 @@ Save it as a separate business anyway?`)) {
         {field("contactPerson", "Contact person", "Owner or manager")}
         {field("email", "Email", "", "email")}
         {field("socialUrl", "Instagram / Facebook", "https://instagram.com/…")}
-        {field("address", "Address")}
+        {field("address", "Address", hint?.address ?? "")}
         {field("source", "Found on", "Google Maps, B144, Facebook…")}
         <div>
           <label className={label}>Message language</label>

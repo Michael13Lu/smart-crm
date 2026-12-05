@@ -229,6 +229,7 @@ export function PlaceSearchView() {
                   </div>
                   {adding === r.placeId && (
                     <ProspectForm groups={groups} defaultGroupId={groupId || undefined} placeId={r.placeId} defaultCity={asked?.city}
+                      searchedFor={asked?.type} googleHint={{ name: r.name, address: r.address, mapsUrl: r.mapsUrl }}
                       onCancel={() => setAdding(null)}
                       onSaved={(p) => { setAdding(null); update(r.placeId, { state: "InList", prospectId: p.id, prospectName: p.name, reason: null }); }} />
                   )}
