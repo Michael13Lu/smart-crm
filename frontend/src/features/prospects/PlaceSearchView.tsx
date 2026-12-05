@@ -149,9 +149,13 @@ export function PlaceSearchView() {
         {status && (
           <p className="text-xs text-gray-500">
             Google requests: today {status.today} of {status.dailyLimit} · this month {status.month} of {status.monthlyLimit}.
-            Each search or “More” is one request (up to 20 businesses); the limits keep it inside Google’s free allowance.
+            Each search or “More” is one request (up to 20 businesses); the limits keep it inside Google’s free allowance.{" "}
+            <Link href="/settings" className="text-indigo-600 hover:underline">Limits and spend in Settings</Link>
           </p>
         )}
+        {status?.warnings.map((w) => (
+          <p key={w} className="text-xs text-amber-900 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">{w}</p>
+        ))}
       </form>
 
       {error && <p className="text-sm text-red-700 bg-red-50 rounded-lg px-3 py-2">{error}</p>}

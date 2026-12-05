@@ -85,6 +85,7 @@ builder.Services.AddHttpClient<SmartCRM.API.Services.ISiteFetcher, SmartCRM.API.
 builder.Services.AddScoped<SmartCRM.API.Services.SiteAuditor>();
 
 // ── Outreach: Google Places search (off unless GOOGLE_PLACES_API_KEY is set; only place IDs are stored) ──
+builder.Services.AddScoped<SmartCRM.API.Services.PlacesBudget>();
 if (builder.Environment.IsDevelopment()
     && string.Equals(Environment.GetEnvironmentVariable("PLACES_DEMO"), "true", StringComparison.OrdinalIgnoreCase))
     builder.Services.AddSingleton<SmartCRM.API.Services.IPlacesClient, SmartCRM.API.Services.DemoPlacesClient>();

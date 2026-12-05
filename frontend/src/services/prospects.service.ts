@@ -412,6 +412,16 @@ export interface PlacesStatus {
   dailyLimit: number;
   month: number;
   monthlyLimit: number;
+  /** Google's free requests per month for this kind of search. */
+  freePerMonth: number;
+  pricePer1000Usd: number;
+  /** What this month would cost above the free allowance (0 while the limits hold). */
+  estimatedCostUsd: number;
+  /** "2027-03-06": when the Google Free Trial ends, for reminders. */
+  trialEndsOn: string | null;
+  /** This month first, then the five before it. */
+  history: { month: string; requests: number }[];
+  warnings: string[];
 }
 
 export type PlaceState = "New" | "InList" | "MaybeInList" | "DoNotContact";
@@ -439,6 +449,10 @@ export interface PlaceSearch {
 export const placesService = {
   async status(): Promise<PlacesStatus> {
     const { data } = await api.get<PlacesStatus>("/api/places/status");
+    return data;
+  },
+  async saveSettings(body: { dailyLimit: number; monthlyLimit: number; trialEndsOn: string | null }): Promise<PlacesStatus> {
+    const { data } = await api.put<PlacesStatus>("/api/places/settings", body);
     return data;
   },
   async search(body: { type: string; city: string; language: string; pageToken?: string | null }): Promise<PlaceSearch> {

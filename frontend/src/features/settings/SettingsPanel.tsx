@@ -2,6 +2,7 @@
 
 import { useAuth } from "@/lib/auth-context";
 import { TelegramCard } from "./TelegramCard";
+import { GoogleUsageCard } from "./GoogleUsageCard";
 
 const ROLE_DESCRIPTIONS: Record<string, string> = {
   Admin: "Full access to all features including user management.",
@@ -70,6 +71,8 @@ export function SettingsPanel() {
           Contact your administrator to change your role.
         </p>
       </div>
+
+      {isManager && <GoogleUsageCard />}
 
       {isManager && <TelegramCard />}
 

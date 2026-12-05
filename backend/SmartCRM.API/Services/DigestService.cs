@@ -76,7 +76,9 @@ public sealed class DigestService(AppDbContext db, ITelegramClient telegram, ILo
         var meetings = await db.ProspectMeetings.AsNoTracking()
             .Where(m => m.State == SmartCRM.Core.Entities.MeetingState.Scheduled && m.StartsAt < endOfDayUtc)
             .OrderBy(m => m.StartsAt).Select(m => new { m.StartsAt, Name = m.Prospect!.Name, m.Location }).ToListAsync(ct);
-        if (overdue.Count + today.Count + unpaid.Count + followUps.Count + meetings.Count == 0) return null;
+        // Google search: the month filling up, the Free Trial ending — easy to forget, costly to miss
+        var places = await PlacesRemindersAsync(nowUtc, DateOnly.FromDateTime(local), ct);
+        if (overdue.Count + today.Count + unpaid.Count + followUps.Count + meetings.Count + places.Count == 0) return null;
 
         var sb = new StringBuilder();
         sb.Append("<b>Smart CRM · ").Append(E(local.ToString("dddd d MMM", CultureInfo.InvariantCulture))).Append("</b>\n");
@@ -116,8 +118,23 @@ public sealed class DigestService(AppDbContext db, ITelegramClient telegram, ILo
             if (followUps.Count > 8) sb.Append("…and ").Append(followUps.Count - 8).Append(" more\n");
             if (AppUrl is not null) sb.Append("<a href=\"").Append(E(AppUrl)).Append("/prospects\">Open Prospects</a>\n");
         }
+        if (places.Count > 0)
+        {
+            sb.Append("\n<b>🔎 Google search</b>\n");
+            foreach (var line in places) sb.Append("• ").Append(E(line)).Append('\n');
+            if (AppUrl is not null) sb.Append("<a href=\"").Append(E(AppUrl)).Append("/settings\">Open Settings</a>\n");
+        }
         if (AppUrl is not null) sb.Append("\n<a href=\"").Append(E(AppUrl)).Append("/today\">Open Today</a>");
         return sb.ToString();
+    }
+
+    private async Task<List<string>> PlacesRemindersAsync(DateTime nowUtc, DateOnly localToday, CancellationToken ct)
+    {
+        var settings = await db.PlacesSettings.AsNoTracking().FirstOrDefaultAsync(ct) ?? new SmartCRM.Core.Entities.PlacesSettings();
+        var utcToday = DateOnly.FromDateTime(nowUtc);
+        var monthStart = new DateOnly(utcToday.Year, utcToday.Month, 1);
+        var month = await db.PlacesUsage.AsNoTracking().Where(u => u.Day >= monthStart).SumAsync(u => u.Requests, ct);
+        return PlacesBudget.Reminders(settings, month, localToday);
     }
 
     private static void Section(StringBuilder sb, string title, List<AgendaItemDto> items, DateTime local)

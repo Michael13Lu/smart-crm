@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using SmartCRM.API.Controllers;
 using SmartCRM.API.Services;
 using SmartCRM.Core.Entities;
@@ -28,7 +29,11 @@ public class PlacesTests(CrmApp app) : IClassFixture<CrmApp>
         return await res.Read<PlaceSearchDto>();
     }
 
-    private async Task ResetUsage() => await app.WithDb(async db => await db.PlacesUsage.ExecuteDeleteAsync());
+    private async Task ResetUsage() => await app.WithDb(async db =>
+    {
+        await db.PlacesUsage.ExecuteDeleteAsync();
+        await db.PlacesSettings.ExecuteDeleteAsync();
+    });
 
     private async Task<int> CountProspects()
     {
@@ -105,7 +110,7 @@ public class PlacesTests(CrmApp app) : IClassFixture<CrmApp>
         var calls = app.Places.Calls.Count;
         await app.WithDb(db =>
         {
-            db.PlacesUsage.Add(new PlacesUsage { Day = DateOnly.FromDateTime(DateTime.UtcNow), Requests = PlacesController.DailyLimit });
+            db.PlacesUsage.Add(new PlacesUsage { Day = DateOnly.FromDateTime(DateTime.UtcNow), Requests = PlacesSettings.DefaultDailyLimit });
             return Task.CompletedTask;
         });
         var res = await manager.PostJson("/api/places/search", new { type = "garage", city = "Bat Yam" });
@@ -120,7 +125,7 @@ public class PlacesTests(CrmApp app) : IClassFixture<CrmApp>
         {
             await app.WithDb(db =>
             {
-                db.PlacesUsage.Add(new PlacesUsage { Day = today.AddDays(-1), Requests = PlacesController.MonthlyLimit });
+                db.PlacesUsage.Add(new PlacesUsage { Day = today.AddDays(-1), Requests = PlacesSettings.DefaultMonthlyLimit });
                 return Task.CompletedTask;
             });
             var month = await manager.PostJson("/api/places/search", new { type = "garage", city = "Bat Yam" });
@@ -158,6 +163,78 @@ public class PlacesTests(CrmApp app) : IClassFixture<CrmApp>
             app.Places.IsConfigured = true;
             app.Places.Fail = null;
         }
+    }
+
+    [Fact]
+    public async Task Settings_show_the_spend_take_new_limits_and_never_go_above_the_free_allowance()
+    {
+        await ResetUsage();
+        var manager = await app.ClientFor(CrmApp.Manager);
+        app.Places.Fail = null;
+        app.Places.Results.Clear();
+
+        var start = await (await manager.GetAsync("/api/places/status")).Read<PlacesStatusDto>();
+        Assert.Equal(PlacesSettings.DefaultDailyLimit, start.DailyLimit);
+        Assert.Equal(PlacesSettings.DefaultMonthlyLimit, start.MonthlyLimit);
+        Assert.Equal(PlacesSettings.GoogleFreePerMonth, start.FreePerMonth);
+        Assert.Equal(0, start.Month);
+        Assert.Equal(0m, start.EstimatedCostUsd);
+        Assert.Equal(6, start.History.Count);
+        Assert.Empty(start.Warnings);
+
+        // Above Google's free allowance, or a day above the month: refused.
+        Assert.Equal(HttpStatusCode.BadRequest, (await manager.PutJson("/api/places/settings", new { dailyLimit = 100, monthlyLimit = 6000 })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await manager.PutJson("/api/places/settings", new { dailyLimit = 500, monthlyLimit = 400 })).StatusCode);
+        var viewer = await app.ClientFor(CrmApp.Viewer);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PutJson("/api/places/settings", new { dailyLimit = 1, monthlyLimit = 2 })).StatusCode);
+
+        // A tight limit and a Free Trial that ends soon: both show up as reminders.
+        var trialEnd = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(5);
+        var saved = await manager.PutJson("/api/places/settings", new { dailyLimit = 2, monthlyLimit = 2, trialEndsOn = trialEnd });
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        var s = await saved.Read<PlacesStatusDto>();
+        Assert.Equal((2, 2, trialEnd), (s.DailyLimit, s.MonthlyLimit, s.TrialEndsOn));
+        Assert.Contains(s.Warnings, w => w.Contains("Free Trial ends in 5 days"));
+
+        await Search(manager);
+        await Search(manager);
+        var full = await manager.PostJson("/api/places/search", new { type = "dentist", city = "Holon" });
+        Assert.Equal((HttpStatusCode)429, full.StatusCode); // the new limit holds
+        var after = await (await manager.GetAsync("/api/places/status")).Read<PlacesStatusDto>();
+        Assert.Equal(2, after.Month);
+        Assert.Equal(2, after.History[0].Requests);
+        Assert.Contains(after.Warnings, w => w.Contains("limit of 2 requests is used up"));
+
+        // The morning digest says the same.
+        using var scope = app.Services.CreateScope();
+        var digest = await scope.ServiceProvider.GetRequiredService<DigestService>().BuildAsync(DateTime.UtcNow);
+        Assert.Contains("Google search", digest);
+        Assert.Contains("Free Trial ends in", digest);
+
+        await ResetUsage();
+    }
+
+    [Fact]
+    public void Cost_and_reminders_follow_the_free_allowance_and_the_trial_date()
+    {
+        Assert.Equal(0m, PlacesBudget.Cost(PlacesSettings.GoogleFreePerMonth));
+        Assert.Equal(32m, PlacesBudget.Cost(PlacesSettings.GoogleFreePerMonth + 1000));
+
+        var today = new DateOnly(2026, 12, 5);
+        var s = new PlacesSettings { MonthlyLimit = 1000 };
+        Assert.Empty(PlacesBudget.Reminders(s, 799, today));
+        Assert.Contains("800 of 1000", Assert.Single(PlacesBudget.Reminders(s, 800, today)));
+
+        s.TrialEndsOn = today.AddDays(15);
+        Assert.Empty(PlacesBudget.Reminders(s, 0, today)); // too early to remind
+        s.TrialEndsOn = today.AddDays(1);
+        Assert.Contains("ends in 1 day ", Assert.Single(PlacesBudget.Reminders(s, 0, today)));
+        s.TrialEndsOn = today;
+        Assert.Contains("ends today", Assert.Single(PlacesBudget.Reminders(s, 0, today)));
+        s.TrialEndsOn = today.AddDays(-3);
+        Assert.Contains("ended on", Assert.Single(PlacesBudget.Reminders(s, 0, today)));
+        s.TrialEndsOn = today.AddDays(-8);
+        Assert.Empty(PlacesBudget.Reminders(s, 0, today)); // stops nagging after a week
     }
 
     /// <summary>The price guard: phone, website, rating, reviews or hours would make every search an "Enterprise" request.</summary>

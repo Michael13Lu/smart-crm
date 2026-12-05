@@ -8,8 +8,8 @@ using SmartCRM.Infrastructure.Data;
 
 namespace SmartCRM.API.Controllers;
 
-public record PlacesStatusDto(bool Configured, int Today, int DailyLimit, int Month, int MonthlyLimit);
 public record PlaceSearchRequest(string? Type, string? City, string? Language, string? PageToken);
+public record SavePlacesSettingsRequest(int DailyLimit, int MonthlyLimit, DateOnly? TrialEndsOn);
 
 /// <summary>New: not in the list. InList: this very place is linked to a business. MaybeInList: a business with a similar
 /// name/address is in the list (link it if it is the same). DoNotContact: it, or its look-alike, asked not to be contacted.</summary>
@@ -30,15 +30,8 @@ public record LinkPlaceRequest(Guid ProspectId, string? PlaceId);
 [ApiController]
 [Route("api/places")]
 [Authorize(Roles = "Admin,Manager")]
-public partial class PlacesController(AppDbContext db, IPlacesClient places) : ControllerBase
+public partial class PlacesController(AppDbContext db, IPlacesClient places, PlacesBudget budget) : ControllerBase
 {
-    /// <summary>5,000 free "Text Search Pro" requests a month / 31 days, rounded down, with a margin.</summary>
-    public static int DailyLimit => Limit("PLACES_DAILY_LIMIT", 150);
-    public static int MonthlyLimit => Limit("PLACES_MONTHLY_LIMIT", 4500);
-
-    private static int Limit(string name, int fallback) =>
-        int.TryParse(Environment.GetEnvironmentVariable(name), out var n) && n >= 0 ? n : fallback;
-
     [GeneratedRegex(@"^[A-Za-z0-9_\-]{10,300}$")]
     private static partial Regex PlaceIdPattern();
 
@@ -46,8 +39,21 @@ public partial class PlacesController(AppDbContext db, IPlacesClient places) : C
 
     private static readonly string[] Languages = ["he", "en", "ru"];
 
+    /// <summary>What was used today and this month, against the limits and Google's free allowance; history; reminders.</summary>
     [HttpGet("status")]
     public async Task<ActionResult<PlacesStatusDto>> Status() => Ok(await UsageAsync());
+
+    /// <summary>The limits (never above Google's free allowance) and the Free Trial end date for reminders.</summary>
+    [HttpPut("settings")]
+    public async Task<ActionResult<PlacesStatusDto>> SaveSettings([FromBody] SavePlacesSettingsRequest r)
+    {
+        if (r.MonthlyLimit is < 0 or > PlacesSettings.GoogleFreePerMonth)
+            return BadRequest(new { message = $"The monthly limit must be between 0 and {PlacesSettings.GoogleFreePerMonth} (Google's free allowance)." });
+        if (r.DailyLimit < 0 || r.DailyLimit > r.MonthlyLimit)
+            return BadRequest(new { message = "The daily limit must be between 0 and the monthly limit." });
+        await budget.SaveAsync(r.DailyLimit, r.MonthlyLimit, r.TrialEndsOn);
+        return Ok(await UsageAsync());
+    }
 
     [HttpPost("search")]
     public async Task<ActionResult<PlaceSearchDto>> Search([FromBody] PlaceSearchRequest r, CancellationToken ct)
@@ -68,11 +74,7 @@ public partial class PlacesController(AppDbContext db, IPlacesClient places) : C
         if (usage.Month >= usage.MonthlyLimit)
             return StatusCode(429, new { message = $"This month's limit of {usage.MonthlyLimit} Google requests is used up, to stay within Google's free allowance.", usage });
 
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO "PlacesUsage" ("Day", "Requests") VALUES ({today}, 1)
-            ON CONFLICT ("Day") DO UPDATE SET "Requests" = "PlacesUsage"."Requests" + 1
-            """, ct);
+        await budget.CountAsync(ct);
 
         PlaceSearchPage page;
         try
@@ -158,12 +160,5 @@ public partial class PlacesController(AppDbContext db, IPlacesClient places) : C
     private static PlaceResultDto Dto(PlaceHit h, PlaceState state, Guid? id, string? name, string? reason) =>
         new(h.PlaceId, h.Name, h.Address, h.PrimaryType, h.MapsUrl, h.BusinessStatus, state, id, name, reason);
 
-    private async Task<PlacesStatusDto> UsageAsync(CancellationToken ct = default)
-    {
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        var monthStart = new DateOnly(today.Year, today.Month, 1);
-        var rows = await db.PlacesUsage.AsNoTracking().Where(u => u.Day >= monthStart).ToListAsync(ct);
-        return new PlacesStatusDto(places.IsConfigured,
-            rows.FirstOrDefault(u => u.Day == today)?.Requests ?? 0, DailyLimit, rows.Sum(u => u.Requests), MonthlyLimit);
-    }
+    private Task<PlacesStatusDto> UsageAsync(CancellationToken ct = default) => budget.StatusAsync(places.IsConfigured, ct);
 }

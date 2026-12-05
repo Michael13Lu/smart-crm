@@ -567,6 +567,28 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.ToTable("LeadSearchSettings");
                 });
 
+            modelBuilder.Entity("SmartCRM.Core.Entities.PlacesSettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("DailyLimit")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("MonthlyLimit")
+                        .HasColumnType("integer");
+
+                    b.Property<DateOnly?>("TrialEndsOn")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("PlacesSettings");
+                });
+
             modelBuilder.Entity("SmartCRM.Core.Entities.PlacesUsage", b =>
                 {
                     b.Property<DateOnly>("Day")

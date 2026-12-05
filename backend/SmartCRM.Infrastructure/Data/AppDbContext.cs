@@ -25,6 +25,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<ProspectMeeting> ProspectMeetings => Set<ProspectMeeting>();
     public DbSet<ServiceOffer> ServiceOffers => Set<ServiceOffer>();
     public DbSet<PlacesUsage> PlacesUsage => Set<PlacesUsage>();
+    public DbSet<PlacesSettings> PlacesSettings => Set<PlacesSettings>();
     public DbSet<LeadSearchSettings> LeadSearchSettings => Set<LeadSearchSettings>();
 
     protected override void OnModelCreating(ModelBuilder builder)
@@ -269,6 +270,11 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         });
 
         builder.Entity<PlacesUsage>(e => e.HasKey(x => x.Day));
+        builder.Entity<PlacesSettings>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+        });
 
         builder.Entity<ServiceOffer>(e =>
         {
