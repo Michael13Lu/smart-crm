@@ -854,6 +854,16 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool>("DoNotContact")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("DoNotContactAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DoNotContactReason")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
                     b.Property<string>("Email")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
@@ -903,7 +913,23 @@ namespace SmartCRM.Infrastructure.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
 
+                    b.Property<decimal?>("Rating")
+                        .HasPrecision(2, 1)
+                        .HasColumnType("numeric(2,1)");
+
+                    b.Property<int?>("ReviewCount")
+                        .HasColumnType("integer");
+
                     b.Property<int?>("Score")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ScoreNeed")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ScoreReach")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ScoreValue")
                         .HasColumnType("integer");
 
                     b.Property<bool?>("SiteReachable")
@@ -952,6 +978,64 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.ToTable("Prospects");
                 });
 
+            modelBuilder.Entity("SmartCRM.Core.Entities.ProspectContact", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("Automatic")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedById")
+                        .HasColumnType("text");
+
+                    b.Property<string>("CreatedByName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<DateTime?>("EditedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("EditedByName")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<Guid?>("MeetingId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("OccurredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
+                    b.Property<Guid>("ProspectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProspectId", "OccurredAt");
+
+                    b.ToTable("ProspectContacts");
+                });
+
             modelBuilder.Entity("SmartCRM.Core.Entities.ProspectGroup", b =>
                 {
                     b.Property<Guid>("Id")
@@ -987,6 +1071,9 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.Property<int>("SortOrder")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("TypicalValue")
+                        .HasColumnType("integer");
+
                     b.HasKey("Id");
 
                     b.HasIndex("Name")
@@ -1005,7 +1092,8 @@ namespace SmartCRM.Infrastructure.Migrations
                             OfferEn = "I build simple appointment booking with automatic WhatsApp and SMS reminders, which cuts no-shows and phone calls.",
                             OfferHe = "אני בונה מערכות פשוטות לקביעת תורים עם תזכורות אוטומטיות בוואטסאפ וב-SMS, שמפחיתות ביטולים ושיחות טלפון.",
                             OfferRu = "Я делаю простые системы онлайн-записи с автоматическими напоминаниями в WhatsApp и SMS — меньше отмен и звонков.",
-                            SortOrder = 1
+                            SortOrder = 1,
+                            TypicalValue = 80
                         },
                         new
                         {
@@ -1017,7 +1105,8 @@ namespace SmartCRM.Infrastructure.Migrations
                             OfferEn = "I build simple online booking with WhatsApp reminders, plus client and membership tracking.",
                             OfferHe = "אני בונה מערכות פשוטות להזמנת תורים אונליין, עם תזכורות בוואטסאפ וניהול לקוחות ומנויים.",
                             OfferRu = "Я делаю простую онлайн-запись с напоминаниями в WhatsApp, учётом клиентов и абонементов.",
-                            SortOrder = 2
+                            SortOrder = 2,
+                            TypicalValue = 50
                         },
                         new
                         {
@@ -1029,7 +1118,8 @@ namespace SmartCRM.Infrastructure.Migrations
                             OfferEn = "I help offices save time: client and document tracking, Excel and report automation, and an online intake form for new clients.",
                             OfferHe = "אני עוזר למשרדים לחסוך זמן: ניהול לקוחות ומסמכים, אוטומציה של אקסל ודוחות, וטופס קליטה אונליין ללקוחות חדשים.",
                             OfferRu = "Я помогаю офисам экономить время: учёт клиентов и документов, автоматизация Excel и отчётов, онлайн-анкета для новых клиентов.",
-                            SortOrder = 3
+                            SortOrder = 3,
+                            TypicalValue = 70
                         },
                         new
                         {
@@ -1041,8 +1131,119 @@ namespace SmartCRM.Infrastructure.Migrations
                             OfferEn = "I build simple work-order and repair-status tracking, with an automatic message to the client when the car is ready.",
                             OfferHe = "אני בונה מערכות פשוטות לניהול הזמנות עבודה ומעקב אחרי תיקונים, עם הודעה אוטומטית ללקוח כשהרכב מוכן.",
                             OfferRu = "Я делаю простые системы учёта заказ-нарядов и статусов ремонта с автоматическим сообщением клиенту, когда машина готова.",
-                            SortOrder = 4
+                            SortOrder = 4,
+                            TypicalValue = 60
                         });
+                });
+
+            modelBuilder.Entity("SmartCRM.Core.Entities.ProspectMeeting", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Agreements")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<string>("Assumptions")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedById")
+                        .HasColumnType("text");
+
+                    b.Property<int>("DurationMinutes")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Facts")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<DateTime>("FirstStartsAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Goal")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("HeldAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Impressions")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<string>("Intro")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<string>("Language")
+                        .IsRequired()
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)");
+
+                    b.Property<string>("Location")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("NextStep")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("NextStepAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("NextStepTaskId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Offers")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<string>("OpenQuestions")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<string>("Participants")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<Guid>("ProspectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Questions")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<int>("RescheduleCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("StartsAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<string>("Summary")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProspectId");
+
+                    b.HasIndex("State", "StartsAt");
+
+                    b.ToTable("ProspectMeetings");
                 });
 
             modelBuilder.Entity("SmartCRM.Core.Entities.Reminder", b =>
@@ -1084,6 +1285,106 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.HasIndex("Status", "RemindAt");
 
                     b.ToTable("Reminders");
+                });
+
+            modelBuilder.Entity("SmartCRM.Core.Entities.ServiceOffer", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)");
+
+                    b.Property<int?>("Days")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<decimal?>("PriceFrom")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<decimal?>("PriceTo")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<string>("Solves")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("ServiceOffers");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("7a2b3c40-0000-4000-8000-000000000001"),
+                            CreatedAt = new DateTime(2026, 12, 5, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Currency = "ILS",
+                            Days = 7,
+                            Description = "A fast mobile page: services, prices, photos, map, WhatsApp and call buttons, linked from the Google profile.",
+                            IsActive = true,
+                            Name = "One-page website",
+                            Solves = "NoWebsite,Unreachable",
+                            SortOrder = 1
+                        },
+                        new
+                        {
+                            Id = new Guid("7a2b3c40-0000-4000-8000-000000000002"),
+                            CreatedAt = new DateTime(2026, 12, 5, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Currency = "ILS",
+                            Days = 10,
+                            Description = "Clients book a free slot themselves; automatic WhatsApp/SMS reminders cut no-shows and phone calls.",
+                            IsActive = true,
+                            Name = "Online booking with reminders",
+                            Solves = "NoBooking",
+                            SortOrder = 2
+                        },
+                        new
+                        {
+                            Id = new Guid("7a2b3c40-0000-4000-8000-000000000003"),
+                            CreatedAt = new DateTime(2026, 12, 5, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Currency = "ILS",
+                            Days = 2,
+                            Description = "A WhatsApp button and a short form on the existing site, so visitors can reach the business in one tap.",
+                            IsActive = true,
+                            Name = "WhatsApp button and contact form",
+                            Solves = "NoWhatsApp,NoContactForm",
+                            SortOrder = 3
+                        },
+                        new
+                        {
+                            Id = new Guid("7a2b3c40-0000-4000-8000-000000000004"),
+                            CreatedAt = new DateTime(2026, 12, 5, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Currency = "ILS",
+                            Days = 14,
+                            Description = "The old site rebuilt for phones, with HTTPS and up-to-date content, keeping what already works.",
+                            IsActive = true,
+                            Name = "Website refresh",
+                            Solves = "NotMobile,Outdated,NoHttps",
+                            SortOrder = 4
+                        });
                 });
 
             modelBuilder.Entity("SmartCRM.Core.Entities.TaskItem", b =>
@@ -1337,6 +1638,28 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.Navigation("Lead");
                 });
 
+            modelBuilder.Entity("SmartCRM.Core.Entities.ProspectContact", b =>
+                {
+                    b.HasOne("SmartCRM.Core.Entities.Prospect", "Prospect")
+                        .WithMany("Contacts")
+                        .HasForeignKey("ProspectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Prospect");
+                });
+
+            modelBuilder.Entity("SmartCRM.Core.Entities.ProspectMeeting", b =>
+                {
+                    b.HasOne("SmartCRM.Core.Entities.Prospect", "Prospect")
+                        .WithMany("Meetings")
+                        .HasForeignKey("ProspectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Prospect");
+                });
+
             modelBuilder.Entity("SmartCRM.Core.Entities.Reminder", b =>
                 {
                     b.HasOne("SmartCRM.Core.Entities.Project", "Project")
@@ -1436,6 +1759,13 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.Navigation("Resources");
 
                     b.Navigation("Tasks");
+                });
+
+            modelBuilder.Entity("SmartCRM.Core.Entities.Prospect", b =>
+                {
+                    b.Navigation("Contacts");
+
+                    b.Navigation("Meetings");
                 });
 
             modelBuilder.Entity("SmartCRM.Core.Entities.ProspectGroup", b =>

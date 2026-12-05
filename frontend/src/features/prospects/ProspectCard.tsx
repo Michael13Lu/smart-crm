@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import {
-  AlertTriangle, CheckCircle2, CircleHelp, Copy, ExternalLink, Globe, Loader2, Mail, MessageCircle, Pencil, Phone,
+  AlertTriangle, Ban, CalendarClock, CheckCircle2, CircleHelp, Copy, ExternalLink, Globe, Loader2, Mail, MessageCircle, Pencil, Phone,
   RefreshCw, Send, Star, Trash2, UserPlus, XCircle,
 } from "lucide-react";
 import {
@@ -11,7 +11,8 @@ import {
 } from "@/services/prospects.service";
 import { apiError } from "@/services/projects.service";
 import { ProspectForm } from "./ProspectForm";
-import { FINDING_LABEL, STATUS_LABEL, STATUS_STYLE, scoreStyle } from "./constants";
+import { FINDING_LABEL, OUTCOME_LABEL, OUTCOME_STYLE, STATUS_LABEL, STATUS_STYLE, scoreStyle } from "./constants";
+import { israelDateTime } from "@/lib/israelTime";
 
 interface Props {
   prospect: Prospect;
@@ -75,7 +76,7 @@ export function ProspectCard({ prospect: p, groups, now, canEdit, onChanged, onR
   }
 
   const wa = whatsappNumber(p.phone);
-  const due = p.nextContactAt && new Date(p.nextContactAt).getTime() <= now && p.status !== "Won" && p.status !== "Lost";
+  const due = !p.doNotContact && p.nextContactAt && new Date(p.nextContactAt).getTime() <= now && p.status !== "Won" && p.status !== "Lost";
   const audited = p.auditedAt && p.siteReachable;
   const checks: [string, boolean | null | undefined][] = [
     ["HTTPS", p.https], ["Mobile", p.mobileFriendly], ["Booking", p.hasBooking], ["Form", p.hasContactForm], ["WhatsApp", p.hasWhatsApp],
@@ -96,10 +97,26 @@ export function ProspectCard({ prospect: p, groups, now, canEdit, onChanged, onR
             <Star className="w-3 h-3" />Not scored
           </span>
         )}
-        <h3 className="text-sm font-semibold text-gray-900">{p.name}</h3>
+        <Link href={`/prospects/${p.id}`} className="text-sm font-semibold text-gray-900 hover:text-indigo-700 hover:underline"
+          title="Open the business: log, meetings, score">{p.name}</Link>
         <span className={`text-xs px-2 py-0.5 rounded-full ${STATUS_STYLE[p.status]}`}>{STATUS_LABEL[p.status]}</span>
         <span className="text-xs text-gray-500">{[p.groupName ?? "No group", p.city].filter(Boolean).join(" · ")}</span>
-        {p.nextContactAt && p.status !== "Won" && p.status !== "Lost" && (
+        {p.doNotContact && (
+          <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-red-50 text-red-700"
+            title={p.doNotContactReason ?? undefined}>
+            <Ban className="w-3 h-3" />Do not contact
+          </span>
+        )}
+        {p.lastOutcome && !p.doNotContact && (
+          <span className={`text-xs px-2 py-0.5 rounded-full ${OUTCOME_STYLE[p.lastOutcome]}`}>{OUTCOME_LABEL[p.lastOutcome]}</span>
+        )}
+        {p.nextMeetingAt && (
+          <span className={`inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full ${new Date(p.nextMeetingAt).getTime() < now ? "bg-red-50 text-red-700" : "bg-violet-50 text-violet-700"}`}
+            title={new Date(p.nextMeetingAt).getTime() < now ? "The meeting time has passed: open the business and sum it up" : "Planned meeting (Israel time)"}>
+            <CalendarClock className="w-3 h-3" />{israelDateTime(p.nextMeetingAt)}
+          </span>
+        )}
+        {!p.doNotContact && p.nextContactAt && p.status !== "Won" && p.status !== "Lost" && (
           <span className={`text-xs ${due ? "text-red-600 font-medium" : "text-gray-500"}`}>
             · follow up {days(p.nextContactAt, now)}
           </span>
@@ -150,12 +167,12 @@ export function ProspectCard({ prospect: p, groups, now, canEdit, onChanged, onR
       {p.notes && <p className="text-sm text-gray-700 mt-2 whitespace-pre-line">{p.notes}</p>}
 
       <div className="flex flex-wrap items-center gap-2 mt-3">
-        <button onClick={() => (message === null ? draft() : setMessage(null))} disabled={busy !== null}
+        {!p.doNotContact && <button onClick={() => (message === null ? draft() : setMessage(null))} disabled={busy !== null}
           className={`${btn} border-indigo-200 bg-indigo-600 text-white hover:bg-indigo-700`}>
           {busy === "message" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <MessageCircle className="w-3.5 h-3.5" />}
           {message === null ? "Write message" : "Hide message"}
-        </button>
-        {canEdit && (
+        </button>}
+        {canEdit && !p.doNotContact && (
           <button onClick={() => run("contacted", () => prospectsService.contacted(p.id))} disabled={busy !== null}
             className={`${btn} border-emerald-200 text-emerald-700 hover:bg-emerald-50`}
             title={`Marks a message or call as done and plans a follow-up in 4 days`}>

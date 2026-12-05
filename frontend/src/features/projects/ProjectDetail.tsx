@@ -23,6 +23,7 @@ import { PaymentSection } from "./PaymentSection";
 import { ResourcesSection } from "./ResourcesSection";
 import { RetroSection } from "./RetroSection";
 import { TasksSection } from "./TasksSection";
+import { OutreachHistory } from "@/features/prospects/OutreachHistory";
 import type { ProjectDetail as Project, ProjectStatus } from "@/types";
 
 export function ProjectDetail({ id }: { id: string }) {
@@ -200,6 +201,7 @@ export function ProjectDetail({ id }: { id: string }) {
 
         <div className="grid lg:grid-cols-3 gap-4 sm:gap-6 items-start">
           <div className="lg:col-span-2 space-y-4 sm:space-y-6 min-w-0">
+            {project.lead && <OutreachHistory leadId={project.lead.id} />}
             <section className={`${card} p-4 sm:p-6 space-y-4`}>
               <Block title="What the client needs" text={project.requirements} />
               <Block title="Expected result (what we deliver)" text={project.expectedResult} />

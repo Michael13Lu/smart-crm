@@ -62,6 +62,18 @@ public static class ProspectMessages
         return sb.ToString();
     }
 
+    /// <summary>What to say first at a meeting: who I am, the one thing I noticed about their site, what I do.</summary>
+    public static string Introduction(Prospect p, string language, string sender, DateTime nowUtc)
+    {
+        var lang = Languages.Contains(language) ? language : "he";
+        var t = Texts[lang];
+        var sb = new StringBuilder(string.IsNullOrWhiteSpace(p.City) ? string.Format(t.Intro, sender) : string.Format(t.IntroCity, sender, p.City.Trim()));
+        if (Findings(p, nowUtc).Cast<ProspectFinding?>().FirstOrDefault() is { } f)
+            sb.Append(' ').Append(string.Format(t.Observations[f], p.Name, Host(p.Website), p.CopyrightYear));
+        sb.Append(' ').Append(Offer(p.Group, lang) ?? t.GeneralOffer);
+        return sb.ToString();
+    }
+
     /// <summary>The group's own offer in this language, if it has one.</summary>
     public static string? Offer(ProspectGroup? g, string lang)
     {

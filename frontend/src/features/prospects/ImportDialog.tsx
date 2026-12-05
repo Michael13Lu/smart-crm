@@ -103,11 +103,11 @@ const COLUMNS: Record<string, string[]> = {
   contact: ["contact person", "contact", "контакт"],
   source: ["sources", "source", "источник", "источники"],
   notes: ["notes", "заметки"],
+  rating: ["google rating", "rating", "рейтинг"],
+  reviews: ["reviews", "отзывы", "review count"],
 };
 // Columns that go into the notes, with a short label.
 const NOTE_COLUMNS: [string[], string][] = [
-  [["google rating", "rating", "рейтинг"], "Rating"],
-  [["reviews", "отзывы"], "Reviews"],
   [["pain zones", "pains", "weaknesses", "боли", "слабые стороны"], "Pain zones"],
   [["strengths", "сильные стороны"], "Strengths"],
   [["offer", "предложение"], "Offer"],
@@ -186,6 +186,11 @@ function toRows(table: { cells: string[]; line: number }[], groups: ProspectGrou
     if (get("notes")) notes.push(get("notes"));
     const scoreNum = Number(get("score"));
     const score = get("score") !== "" && Number.isFinite(scoreNum) ? Math.max(0, Math.min(100, Math.round(scoreNum))) : null;
+    // Rating and number of reviews are kept as numbers: they feed the "can they pay" part of the score.
+    const ratingNum = Number(get("rating").replace(",", "."));
+    const rating = get("rating") && Number.isFinite(ratingNum) && ratingNum >= 0 && ratingNum <= 5 ? ratingNum : null;
+    const reviewsNum = Number(get("reviews").replace(/[\s,]/g, ""));
+    const reviewCount = get("reviews") && Number.isInteger(reviewsNum) && reviewsNum >= 0 ? reviewsNum : null;
     const lang = get("language").toLowerCase();
     const groupText = get("group");
     const address = get("address");
@@ -211,6 +216,8 @@ function toRows(table: { cells: string[]; line: number }[], groups: ProspectGrou
         source,
         notes: notes.join("\n") || undefined,
         score,
+        rating,
+        reviewCount,
       },
     };
   });

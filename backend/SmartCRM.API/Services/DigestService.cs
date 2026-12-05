@@ -69,10 +69,14 @@ public sealed class DigestService(AppDbContext db, ITelegramClient telegram, ILo
         var replies = agenda.AwaitingReply.Count();
         // Outreach: businesses whose follow-up falls today or earlier
         var followUps = await db.Prospects.AsNoTracking()
-            .Where(p => p.NextContactAt != null && p.NextContactAt < endOfDayUtc
+            .Where(p => p.NextContactAt != null && p.NextContactAt < endOfDayUtc && !p.DoNotContact
                         && p.Status != SmartCRM.Core.Entities.ProspectStatus.Won && p.Status != SmartCRM.Core.Entities.ProspectStatus.Lost)
             .OrderBy(p => p.NextContactAt).Select(p => p.Name).ToListAsync(ct);
-        if (overdue.Count + today.Count + unpaid.Count + followUps.Count == 0) return null;
+        // Meetings with businesses: today's, and past ones nobody has summed up yet
+        var meetings = await db.ProspectMeetings.AsNoTracking()
+            .Where(m => m.State == SmartCRM.Core.Entities.MeetingState.Scheduled && m.StartsAt < endOfDayUtc)
+            .OrderBy(m => m.StartsAt).Select(m => new { m.StartsAt, Name = m.Prospect!.Name, m.Location }).ToListAsync(ct);
+        if (overdue.Count + today.Count + unpaid.Count + followUps.Count + meetings.Count == 0) return null;
 
         var sb = new StringBuilder();
         sb.Append("<b>Smart CRM · ").Append(E(local.ToString("dddd d MMM", CultureInfo.InvariantCulture))).Append("</b>\n");
@@ -91,6 +95,20 @@ public sealed class DigestService(AppDbContext db, ITelegramClient telegram, ILo
             if (unpaid.Count > 8) sb.Append("…and ").Append(unpaid.Count - 8).Append(" more\n");
         }
         if (replies > 0) sb.Append("\n💬 Waiting for a client reply: ").Append(replies).Append('\n');
+        if (meetings.Count > 0)
+        {
+            sb.Append("\n<b>🤝 Meetings (").Append(meetings.Count).Append(")</b>\n");
+            foreach (var m in meetings.Take(8))
+            {
+                var at = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(m.StartsAt, DateTimeKind.Utc), Zone);
+                sb.Append("• ");
+                if (m.StartsAt < nowUtc) sb.Append("<i>sum up:</i> ").Append(E(m.Name)).Append(" (").Append(at.ToString("d MMM HH:mm", CultureInfo.InvariantCulture)).Append(')');
+                else sb.Append(at.ToString("HH:mm", CultureInfo.InvariantCulture)).Append(' ').Append(E(m.Name));
+                if (!string.IsNullOrEmpty(m.Location) && m.StartsAt >= nowUtc) sb.Append(" — ").Append(E(m.Location));
+                sb.Append('\n');
+            }
+            if (meetings.Count > 8) sb.Append("…and ").Append(meetings.Count - 8).Append(" more\n");
+        }
         if (followUps.Count > 0)
         {
             sb.Append("\n<b>📞 Follow up with businesses (").Append(followUps.Count).Append(")</b>\n");

@@ -12,7 +12,7 @@ interface Props {
   onClose: () => void;
 }
 
-const EMPTY: SaveProspectGroup = { name: "", isActive: true, needsBooking: false, offerHe: "", offerRu: "", offerEn: "" };
+const EMPTY: SaveProspectGroup = { name: "", isActive: true, needsBooking: false, offerHe: "", offerRu: "", offerEn: "", typicalValue: null };
 
 /** The user's own groups of businesses: add, edit the offer texts, archive when no longer relevant, delete. */
 export function GroupsManager({ groups, canEdit, onChanged, onClose }: Props) {
@@ -34,7 +34,7 @@ export function GroupsManager({ groups, canEdit, onChanged, onClose }: Props) {
   }
 
   const toSave = (g: ProspectGroup): SaveProspectGroup => ({
-    name: g.name, isActive: g.isActive, needsBooking: g.needsBooking, offerHe: g.offerHe, offerRu: g.offerRu, offerEn: g.offerEn,
+    name: g.name, isActive: g.isActive, needsBooking: g.needsBooking, offerHe: g.offerHe, offerRu: g.offerRu, offerEn: g.offerEn, typicalValue: g.typicalValue ?? null,
   });
   const btn = "inline-flex items-center gap-1 px-2 py-1 text-xs rounded-lg disabled:opacity-60";
 
@@ -60,6 +60,7 @@ export function GroupsManager({ groups, canEdit, onChanged, onClose }: Props) {
             <span className="text-xs text-gray-500">{g.prospectCount} {g.prospectCount === 1 ? "business" : "businesses"}</span>
             {!g.isActive && <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-500">Archived</span>}
             {g.needsBooking && <span className="text-xs px-2 py-0.5 rounded-full bg-sky-50 text-sky-700">Booking matters</span>}
+            {g.typicalValue != null && <span className="text-xs text-gray-500" title="How much such businesses can usually pay (feeds the score)">value {g.typicalValue}</span>}
             {canEdit && (
               <div className="ml-auto flex items-center gap-1">
                 {busy === g.id && <Loader2 className="w-3.5 h-3.5 animate-spin text-gray-400" />}
@@ -125,6 +126,11 @@ function GroupForm({ initial, onSave, onCancel }: {
           <input type="checkbox" checked={g.needsBooking} onChange={(e) => setG({ ...g, needsBooking: e.target.checked })} />
           Clients book appointments (mention missing online booking)
         </label>
+        <div className="w-40">
+          <label className={label} title="Your estimate of how much such businesses can pay for software. Feeds the “can pay” part of the score.">Typical value (0–100)</label>
+          <input type="number" min={0} max={100} className={input} value={g.typicalValue ?? ""} placeholder="e.g. 70"
+            onChange={(e) => setG({ ...g, typicalValue: e.target.value === "" ? null : Math.max(0, Math.min(100, Number(e.target.value))) })} />
+        </div>
       </div>
       <p className="text-xs text-gray-500">What you offer this kind of business — one or two sentences. Empty = a general offer (websites, client management, automation).</p>
       <div className="grid gap-3 sm:grid-cols-3">

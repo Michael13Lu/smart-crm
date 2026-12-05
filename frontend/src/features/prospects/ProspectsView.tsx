@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { FileUp, Layers, Loader2, Plus, Search } from "lucide-react";
+import Link from "next/link";
+import { BarChart3, CalendarClock, FileUp, Layers, Loader2, Package, Plus, Search } from "lucide-react";
 import {
-  prospectGroupsService, prospectsService, type Prospect, type ProspectGroup, type ProspectStats, type ProspectStatus,
+  prospectGroupsService, prospectsService, type Meeting, type Prospect, type ProspectGroup, type ProspectStats, type ProspectStatus,
 } from "@/services/prospects.service";
 import { apiError } from "@/services/projects.service";
 import { useAuth } from "@/lib/auth-context";
@@ -11,9 +12,13 @@ import { ProspectCard } from "./ProspectCard";
 import { ProspectForm } from "./ProspectForm";
 import { GroupsManager } from "./GroupsManager";
 import { ImportDialog } from "./ImportDialog";
+import { OffersManager } from "./OffersManager";
+import { FunnelPanel } from "./FunnelPanel";
 import { STATUS_LABEL, STATUSES } from "./constants";
+import { israelDateTime } from "@/lib/israelTime";
 
-type Filter = { kind: "all" } | { kind: "due" } | { kind: "unscored" } | { kind: "status"; status: ProspectStatus };
+type Filter = { kind: "all" } | { kind: "due" } | { kind: "unscored" } | { kind: "meetings" } | { kind: "doNotContact" }
+  | { kind: "status"; status: ProspectStatus };
 
 /** Outreach to local businesses: add by hand, check the site, write a personal message, follow up. */
 export function ProspectsView() {
@@ -23,6 +28,8 @@ export function ProspectsView() {
   const [group, setGroup] = useState("");
   const [groups, setGroups] = useState<ProspectGroup[]>([]);
   const [managing, setManaging] = useState(false);
+  const [panel, setPanel] = useState<"offers" | "funnel" | null>(null);
+  const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [q, setQ] = useState("");
   const [query, setQuery] = useState("");
   const [items, setItems] = useState<Prospect[] | null>(null);
@@ -40,17 +47,21 @@ export function ProspectsView() {
         status: filter.kind === "status" ? filter.status : undefined,
         due: filter.kind === "due" || undefined,
         unscored: filter.kind === "unscored" || undefined,
+        meetings: filter.kind === "meetings" || undefined,
+        doNotContact: filter.kind === "doNotContact" || undefined,
         groupId: group && group !== "none" ? group : undefined,
         noGroup: group === "none" || undefined,
         q: query || undefined,
       }),
       prospectsService.stats(),
       prospectGroupsService.list(),
-    ]).then(([list, s, g]) => {
+      prospectsService.openMeetings(),
+    ]).then(([list, s, g, m]) => {
       if (cancelled) return;
       setItems(list);
       setStats(s);
       setGroups(g);
+      setMeetings(m);
       setNow(Date.now());
     }).catch((e) => { if (!cancelled) setError(apiError(e, "Failed to load businesses.")); });
     return () => { cancelled = true; };
@@ -98,6 +109,15 @@ export function ProspectsView() {
           className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50">
           <Layers className="w-4 h-4" /> Groups
         </button>
+        <button onClick={() => setPanel((v) => (v === "offers" ? null : "offers"))}
+          className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50"
+          title="What you sell, with prices: used in meeting preparation">
+          <Package className="w-4 h-4" /> Offers
+        </button>
+        <button onClick={() => setPanel((v) => (v === "funnel" ? null : "funnel"))}
+          className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50">
+          <BarChart3 className="w-4 h-4" /> Funnel
+        </button>
         {isManager && (
           <button onClick={() => setImporting((v) => !v)}
             className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50">
@@ -115,6 +135,28 @@ export function ProspectsView() {
       {managing && (
         <GroupsManager groups={groups} canEdit={isManager} onClose={() => setManaging(false)}
           onChanged={() => prospectGroupsService.list().then(setGroups).then(refresh).catch(() => {})} />
+      )}
+
+      {panel === "offers" && <OffersManager canEdit={isManager} onClose={() => setPanel(null)} />}
+      {panel === "funnel" && <FunnelPanel onClose={() => setPanel(null)} />}
+
+      {/* Planned meetings, soonest first; past ones still need a summary */}
+      {meetings.length > 0 && (
+        <div className="bg-violet-50/60 border border-violet-100 rounded-xl px-4 py-2.5 space-y-1">
+          {meetings.slice(0, 5).map((m) => {
+            const past = new Date(m.startsAt).getTime() < now;
+            return (
+              <Link key={m.id} href={`/prospects/${m.prospectId}`} className="flex flex-wrap items-center gap-2 text-sm hover:underline">
+                <CalendarClock className={`w-4 h-4 ${past ? "text-red-500" : "text-violet-600"}`} />
+                <span className={past ? "text-red-700 font-medium" : "text-gray-800 font-medium"}>{israelDateTime(m.startsAt)}</span>
+                <span className="text-gray-800">{m.prospectName}</span>
+                {m.location && <span className="text-xs text-gray-500">{m.location}</span>}
+                {past && <span className="text-xs text-red-600">— sum it up</span>}
+              </Link>
+            );
+          })}
+          {meetings.length > 5 && <p className="text-xs text-gray-500">…and {meetings.length - 5} more</p>}
+        </div>
       )}
 
       {importing && (
@@ -141,12 +183,20 @@ export function ProspectsView() {
           title="Businesses without a score yet (not the same as a score of 0)">
           Not scored {stats ? `(${stats.unscored ?? 0})` : ""}
         </button>
+        <button onClick={() => { setItems(null); setFilter({ kind: "meetings" }); }} className={chip(filter.kind === "meetings")}
+          title="Businesses with a planned meeting">
+          Meetings {stats ? `(${stats.openMeetings ?? 0})` : ""}
+        </button>
         {STATUSES.map((s) => (
           <button key={s} onClick={() => { setItems(null); setFilter({ kind: "status", status: s }); }}
             className={chip(filter.kind === "status" && filter.status === s)}>
             {STATUS_LABEL[s]} {stats ? `(${stats.byStatus[s] ?? 0})` : ""}
           </button>
         ))}
+        <button onClick={() => { setItems(null); setFilter({ kind: "doNotContact" }); }} className={chip(filter.kind === "doNotContact")}
+          title="They asked not to be contacted">
+          Do not contact {stats ? `(${stats.doNotContact ?? 0})` : ""}
+        </button>
       </div>
 
       {error && <p className="text-sm text-red-700 bg-red-50 rounded-lg px-3 py-2">{error}</p>}

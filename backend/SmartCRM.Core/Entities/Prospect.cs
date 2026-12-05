@@ -20,6 +20,8 @@ public class ProspectGroup
     public bool IsActive { get; set; } = true;
     /// <summary>Clients of this kind book appointments, so a site without online booking is worth mentioning.</summary>
     public bool NeedsBooking { get; set; }
+    /// <summary>How much such businesses can usually pay for software, 0–100 (a clinic more than a kiosk). Null = unknown.</summary>
+    public int? TypicalValue { get; set; }
     /// <summary>What to offer this kind of business, one sentence per language. Empty = a general offer.</summary>
     public string? OfferHe { get; set; }
     public string? OfferRu { get; set; }
@@ -60,8 +62,23 @@ public class Prospect
     public string? Source { get; set; }
     public ProspectStatus Status { get; set; } = ProspectStatus.Found;
     public string? Notes { get; set; }
-    /// <summary>How promising the business looks, 0–100, from the user's own research (null = not rated).</summary>
+    /// <summary>How promising the business looks, 0–100 (null = not rated). With all three parts set it is computed from them.</summary>
     public int? Score { get; set; }
+    /// <summary>How much they need what I do, 0–100: no site, no booking, an old site…</summary>
+    public int? ScoreNeed { get; set; }
+    /// <summary>Whether they can pay, 0–100: kind of business, how busy it is.</summary>
+    public int? ScoreValue { get; set; }
+    /// <summary>How easy it is to reach the owner, 0–100: a mobile number, a contact person, a common language.</summary>
+    public int? ScoreReach { get; set; }
+
+    /// <summary>Google rating and number of reviews when the business was found (a sign of how busy it is).</summary>
+    public decimal? Rating { get; set; }
+    public int? ReviewCount { get; set; }
+
+    /// <summary>They asked not to be contacted: no drafts, no follow-ups, never written to again.</summary>
+    public bool DoNotContact { get; set; }
+    public string? DoNotContactReason { get; set; }
+    public DateTime? DoNotContactAt { get; set; }
 
     // Website check (null = not checked)
     public DateTime? AuditedAt { get; set; }
@@ -81,6 +98,9 @@ public class Prospect
     /// <summary>The client card made from this business, if any.</summary>
     public Guid? LeadId { get; set; }
     public Lead? Lead { get; set; }
+
+    public ICollection<ProspectContact> Contacts { get; set; } = [];
+    public ICollection<ProspectMeeting> Meetings { get; set; } = [];
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;

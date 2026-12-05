@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2 } from "lucide-react";
+import { Loader2, Sparkles } from "lucide-react";
 import {
-  duplicateConflict, prospectsService, type Prospect, type ProspectGroup, type ProspectLanguage, type ProspectStatus, type SaveProspect,
+  duplicateConflict, prospectsService, type Prospect, type ScoreSuggestion, type ProspectGroup, type ProspectLanguage, type ProspectStatus, type SaveProspect,
 } from "@/services/prospects.service";
 import { apiError } from "@/services/projects.service";
 import { STATUS_LABEL, STATUSES } from "./constants";
@@ -36,7 +36,14 @@ export function ProspectForm({ prospect, groups, defaultGroupId, onSaved, onCanc
     status: prospect?.status,
     nextContactAt: prospect?.nextContactAt ?? null,
     score: prospect?.score ?? null,
+    scoreNeed: prospect?.scoreNeed ?? null,
+    scoreValue: prospect?.scoreValue ?? null,
+    scoreReach: prospect?.scoreReach ?? null,
+    rating: prospect?.rating ?? null,
+    reviewCount: prospect?.reviewCount ?? null,
   });
+  const [suggestion, setSuggestion] = useState<ScoreSuggestion | null>(null);
+  const [suggesting, setSuggesting] = useState(false);
   // Without a site address: did the user look for a site and find none, and where?
   const [noWebsite, setNoWebsite] = useState(prospect?.websiteState === "NotFound");
   const [searchedIn, setSearchedIn] = useState(prospect?.websiteSearchNote ?? "");
@@ -44,6 +51,31 @@ export function ProspectForm({ prospect, groups, defaultGroupId, onSaved, onCanc
   const [error, setError] = useState("");
   const set = <K extends keyof SaveProspect>(k: K, v: SaveProspect[K]) => setF((x) => ({ ...x, [k]: v }));
   const hasSite = !!f.website?.trim();
+  const parts = [f.scoreNeed, f.scoreValue, f.scoreReach];
+  const allParts = parts.every((x) => x != null);
+  // Same weights as the server: need 50%, value 30%, reach 20%.
+  const total = allParts ? Math.round((f.scoreNeed! * 50 + f.scoreValue! * 30 + f.scoreReach! * 20) / 100) : null;
+  const num = (v: string, max: number) => (v === "" ? null : Math.max(0, Math.min(max, Number(v))));
+
+  async function suggest() {
+    if (!prospect) return;
+    setSuggesting(true);
+    setError("");
+    try {
+      const s = await prospectsService.scoreSuggestion(prospect.id);
+      setSuggestion(s);
+      setF((x) => ({
+        ...x,
+        scoreNeed: s.need.value ?? x.scoreNeed ?? null,
+        scoreValue: s.value.value ?? x.scoreValue ?? null,
+        scoreReach: s.reach.value ?? x.scoreReach ?? null,
+      }));
+    } catch (e) {
+      setError(apiError(e, "Could not suggest a score."));
+    } finally {
+      setSuggesting(false);
+    }
+  }
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -132,10 +164,17 @@ Save it as a separate business anyway?`)) {
             <option value="en">English</option>
           </select>
         </div>
-        <div>
-          <label className={label}>Score (0–100)</label>
-          <input type="number" min={0} max={100} className={input} placeholder="How promising"
-            value={f.score ?? ""} onChange={(e) => set("score", e.target.value === "" ? null : Math.max(0, Math.min(100, Number(e.target.value))))} />
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className={label}>Google rating</label>
+            <input type="number" min={0} max={5} step={0.1} className={input} placeholder="4.8"
+              value={f.rating ?? ""} onChange={(e) => set("rating", num(e.target.value, 5))} />
+          </div>
+          <div>
+            <label className={label}>Reviews</label>
+            <input type="number" min={0} className={input} placeholder="120"
+              value={f.reviewCount ?? ""} onChange={(e) => set("reviewCount", e.target.value === "" ? null : Math.max(0, Math.round(Number(e.target.value))))} />
+          </div>
         </div>
         {prospect && (
           <div>
@@ -152,6 +191,45 @@ Save it as a separate business anyway?`)) {
               onChange={(e) => set("nextContactAt", e.target.value ? `${e.target.value}T06:00:00Z` : null)} />
           </div>
         )}
+      </div>
+      {/* The score: three separate questions instead of one guess */}
+      <div className="border border-gray-100 rounded-lg p-3 space-y-2 bg-gray-50/50">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-medium text-gray-700">Score (0–100)</span>
+          <span className="text-xs text-gray-500">need 50% · can pay 30% · reach 20%</span>
+          {prospect && (
+            <button type="button" onClick={suggest} disabled={suggesting}
+              className="ml-auto inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-lg border border-indigo-200 text-indigo-700 hover:bg-indigo-50 disabled:opacity-60"
+              title="Fills the parts from the saved card: site check, group, reviews, phone">
+              {suggesting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />} Suggest
+            </button>
+          )}
+        </div>
+        <div className="grid gap-3 sm:grid-cols-4">
+          {([["scoreNeed", "Need", "No site, no booking…", suggestion?.need],
+             ["scoreValue", "Can pay", "Kind of business, reviews", suggestion?.value],
+             ["scoreReach", "Reach", "Mobile, contact person", suggestion?.reach]] as const).map(([key, title, hint, part]) => (
+            <div key={key}>
+              <label className={label} title={hint}>{title}</label>
+              <input type="number" min={0} max={100} className={input} placeholder={hint}
+                value={f[key] ?? ""} onChange={(e) => set(key, num(e.target.value, 100))} />
+              {part && (
+                <ul className="mt-1 space-y-0.5 text-[11px] text-gray-500">
+                  {part.reasons.map((r) => <li key={r}>• {r}</li>)}
+                </ul>
+              )}
+            </div>
+          ))}
+          <div>
+            <label className={label}>Total</label>
+            {allParts ? (
+              <div className="px-3 py-2 text-sm font-semibold text-gray-800">{total}</div>
+            ) : (
+              <input type="number" min={0} max={100} className={input} placeholder="Or type one number"
+                value={f.score ?? ""} onChange={(e) => set("score", num(e.target.value, 100))} />
+            )}
+          </div>
+        </div>
       </div>
       <div>
         <label className={label}>Notes</label>

@@ -17,7 +17,10 @@ public record ProspectDto(
     DateTime? AuditedAt, bool? SiteReachable, bool? Https, bool? MobileFriendly, bool? HasBooking, bool? HasContactForm,
     bool? HasWhatsApp, int? CopyrightYear, string? AuditError, IReadOnlyList<ProspectFinding> Findings,
     int ContactCount, DateTime? LastContactAt, DateTime? NextContactAt, Guid? LeadId, DateTime CreatedAt, DateTime UpdatedAt,
-    int? Score, WebsiteState WebsiteState, DateTime? WebsiteSearchedAt, string? WebsiteSearchNote);
+    int? Score, WebsiteState WebsiteState, DateTime? WebsiteSearchedAt, string? WebsiteSearchNote,
+    int? ScoreNeed, int? ScoreValue, int? ScoreReach, decimal? Rating, int? ReviewCount,
+    bool DoNotContact, string? DoNotContactReason, DateTime? DoNotContactAt,
+    DateTime? NextMeetingAt, ContactOutcome? LastOutcome);
 
 /// <param name="NoWebsite">With an empty Website: true = looked for a site and found none, false = not looked yet,
 /// null = keep what is known (a new business: not looked yet).</param>
@@ -27,7 +30,11 @@ public record SaveProspectRequest(
     string Name, Guid? GroupId, string? City, string? Address, string? Phone, string? Website, string? Email,
     string? SocialUrl, string? ContactPerson, string? Language, string? Source, string? Notes,
     ProspectStatus? Status, DateTime? NextContactAt, int? Score = null,
-    bool? NoWebsite = null, string? NoWebsiteSource = null, bool AllowDuplicate = false);
+    bool? NoWebsite = null, string? NoWebsiteSource = null, bool AllowDuplicate = false,
+    int? ScoreNeed = null, int? ScoreValue = null, int? ScoreReach = null, decimal? Rating = null, int? ReviewCount = null);
+
+/// <summary>"I contacted them": by default a message with no answer yet.</summary>
+public record ContactedRequest(ContactKind? Kind = null, ContactOutcome? Outcome = null, string? Text = null);
 
 /// <summary>Businesses from a research list (CSV in the browser). Duplicates and invalid rows are skipped, not fatal.</summary>
 public record ImportProspectsRequest(List<SaveProspectRequest> Items);
@@ -42,7 +49,8 @@ public record ImportCheckDto(int Index, ImportVerdict Verdict, string? Reason, G
 public record ProspectMessageRequest(string? Language, string? Kind);
 public record ProspectMessageDto(string Language, string Kind, string Text);
 /// <summary>ByGroup: business count per group id ("none" = without a group). Unscored: businesses without a score yet.</summary>
-public record ProspectStatsDto(Dictionary<ProspectStatus, int> ByStatus, Dictionary<string, int> ByGroup, int FollowUpsDue, int Total, int Unscored);
+public record ProspectStatsDto(Dictionary<ProspectStatus, int> ByStatus, Dictionary<string, int> ByGroup, int FollowUpsDue, int Total, int Unscored,
+    int DoNotContact, int OpenMeetings);
 
 /// <summary>
 /// Outreach to local businesses: add a business by hand, check its website, draft a personal message,
@@ -55,7 +63,7 @@ public record ProspectStatsDto(Dictionary<ProspectStatus, int> ByStatus, Diction
 public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivityLogRepository activity) : ControllerBase
 {
     /// <summary>Days until the next contact after a message without an answer.</summary>
-    public const int FollowUpDays = 4;
+    public const int FollowUpDays = OutreachRules.FollowUpDays;
 
     private string CurrentUserId =>
         User.FindFirstValue(ClaimTypes.NameIdentifier)
@@ -63,11 +71,12 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         ?? throw new UnauthorizedAccessException();
 
     /// <summary>Businesses, follow-ups that are due first, then by score (not scored last).
-    /// due=true: only those due now; unscored=true: only those without a score.</summary>
+    /// due=true: only those due now; unscored=true: only those without a score; meetings=true: with a planned meeting;
+    /// doNotContact=true: only those who asked not to be contacted.</summary>
     [HttpGet]
     public async Task<ActionResult<IEnumerable<ProspectDto>>> GetAll(
         [FromQuery] ProspectStatus? status, [FromQuery] Guid? groupId, [FromQuery] bool noGroup = false, [FromQuery] bool due = false,
-        [FromQuery] string? q = null, [FromQuery] bool unscored = false)
+        [FromQuery] string? q = null, [FromQuery] bool unscored = false, [FromQuery] bool meetings = false, [FromQuery] bool doNotContact = false)
     {
         var now = DateTime.UtcNow;
         var query = db.Prospects.AsNoTracking().Include(p => p.Group).AsQueryable();
@@ -75,7 +84,10 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         if (unscored) query = query.Where(p => p.Score == null);
         if (groupId is not null) query = query.Where(p => p.GroupId == groupId);
         else if (noGroup) query = query.Where(p => p.GroupId == null);
-        if (due) query = query.Where(p => p.NextContactAt != null && p.NextContactAt <= now && p.Status != ProspectStatus.Won && p.Status != ProspectStatus.Lost);
+        if (due) query = query.Where(p => p.NextContactAt != null && p.NextContactAt <= now && !p.DoNotContact
+                                          && p.Status != ProspectStatus.Won && p.Status != ProspectStatus.Lost);
+        if (meetings) query = query.Where(p => p.Meetings.Any(m => m.State == MeetingState.Scheduled));
+        if (doNotContact) query = query.Where(p => p.DoNotContact);
         if (!string.IsNullOrWhiteSpace(q))
         {
             var like = $"%{q.Trim()}%";
@@ -88,27 +100,38 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
             .ThenByDescending(p => p.Score ?? -1)
             .ThenByDescending(p => p.UpdatedAt)
             .Take(500).ToListAsync();
-        return Ok(list.Select(p => ToDto(p, now)));
+        var extras = await ExtrasAsync(list.Select(p => p.Id).ToList());
+        return Ok(list.Select(p => ToDto(p, now, extras.GetValueOrDefault(p.Id))));
     }
 
     [HttpGet("stats")]
     public async Task<ActionResult<ProspectStatsDto>> Stats()
     {
         var now = DateTime.UtcNow;
-        var rows = await db.Prospects.AsNoTracking().Select(p => new { p.Status, p.GroupId, p.NextContactAt, p.Score }).ToListAsync();
+        var rows = await db.Prospects.AsNoTracking().Select(p => new { p.Status, p.GroupId, p.NextContactAt, p.Score, p.DoNotContact }).ToListAsync();
         return Ok(new ProspectStatsDto(
             Enum.GetValues<ProspectStatus>().ToDictionary(s => s, s => rows.Count(r => r.Status == s)),
             rows.GroupBy(r => r.GroupId?.ToString() ?? "none").ToDictionary(g => g.Key, g => g.Count()),
-            rows.Count(r => r.NextContactAt <= now && r.Status is not (ProspectStatus.Won or ProspectStatus.Lost)),
+            rows.Count(r => r.NextContactAt <= now && !r.DoNotContact && r.Status is not (ProspectStatus.Won or ProspectStatus.Lost)),
             rows.Count,
-            rows.Count(r => r.Score == null)));
+            rows.Count(r => r.Score == null),
+            rows.Count(r => r.DoNotContact),
+            await db.ProspectMeetings.CountAsync(m => m.State == MeetingState.Scheduled)));
     }
 
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<ProspectDto>> Get(Guid id)
     {
         var p = await db.Prospects.AsNoTracking().Include(x => x.Group).FirstOrDefaultAsync(x => x.Id == id);
-        return p is null ? NotFound() : Ok(ToDto(p, DateTime.UtcNow));
+        return p is null ? NotFound() : Ok(await DtoAsync(p));
+    }
+
+    /// <summary>The business a client card was made from, so its log and meetings can be shown on the client and its orders.</summary>
+    [HttpGet("by-lead/{leadId:guid}")]
+    public async Task<ActionResult<ProspectDto>> ByLead(Guid leadId)
+    {
+        var p = await db.Prospects.AsNoTracking().Include(x => x.Group).FirstOrDefaultAsync(x => x.LeadId == leadId);
+        return p is null ? NotFound() : Ok(await DtoAsync(p));
     }
 
     /// <summary>
@@ -136,7 +159,7 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
             await tx.CommitAsync(ct);
         }
         await db.Entry(p).Reference(x => x.Group).LoadAsync(ct);
-        return CreatedAtAction(nameof(Get), new { id = p.Id }, ToDto(p, DateTime.UtcNow));
+        return CreatedAtAction(nameof(Get), new { id = p.Id }, await DtoAsync(p));
     }
 
     /// <summary>Rows per import request; the browser sends a longer file in parts.</summary>
@@ -155,7 +178,7 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         var items = r.Items ?? [];
         if (items.Count > MaxCheck) return BadRequest(new { message = $"At most {MaxCheck} businesses at a time." });
         var groups = await db.ProspectGroups.AsNoTracking().ToDictionaryAsync(g => g.Id, ct);
-        var verdicts = Classify(items, await ExistingKeysAsync(ct), groups);
+        var verdicts = Classify(items, await ExistingKeysAsync(ct), groups, await DoNotContactIdsAsync(ct));
         return Ok(verdicts.Select((v, i) => new ImportCheckDto(i, v.Verdict, v.Reason, v.ExistingId)).ToList());
     }
 
@@ -174,7 +197,7 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         var groups = await db.ProspectGroups.AsNoTracking().ToDictionaryAsync(g => g.Id, ct);
 
         // Site checks are slow, so they run first, without the lock, for the rows that will most likely be added.
-        var first = Classify(items, await ExistingKeysAsync(ct), groups);
+        var first = Classify(items, await ExistingKeysAsync(ct), groups, []);
         var toCheck = Enumerable.Range(0, items.Count)
             .Where(i => first[i].Verdict == ImportVerdict.New && Clean(items[i].Website, 500) is not null).ToList();
         using var gate = new SemaphoreSlim(5);
@@ -187,7 +210,7 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
 
         await using var tx = await LockProspectsAsync(ct);
         // Again under the lock: another import may have added some of these businesses meanwhile.
-        var final = Classify(items, await ExistingKeysAsync(ct), groups);
+        var final = Classify(items, await ExistingKeysAsync(ct), groups, await DoNotContactIdsAsync(ct));
         var skipped = new List<ImportSkipDto>();
         var added = new List<Prospect>();
         var audited = 0;
@@ -231,7 +254,7 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         }
         await db.SaveChangesAsync(ct);
         await db.Entry(p).Reference(x => x.Group).LoadAsync(ct);
-        return Ok(ToDto(p, DateTime.UtcNow));
+        return Ok(await DtoAsync(p));
     }
 
     /// <summary>Checks the website again.</summary>
@@ -244,7 +267,7 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         if (string.IsNullOrWhiteSpace(p.Website)) return BadRequest(new { message = "Add the business's website first." });
         await AuditAsync(p, ct);
         await db.SaveChangesAsync(ct);
-        return Ok(ToDto(p, DateTime.UtcNow));
+        return Ok(await DtoAsync(p));
     }
 
     /// <summary>A draft message for this business, signed with the current user's name. Not sent.</summary>
@@ -253,27 +276,41 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
     {
         var p = await db.Prospects.AsNoTracking().Include(x => x.Group).FirstOrDefaultAsync(x => x.Id == id);
         if (p is null) return NotFound();
+        if (p.DoNotContact) return Conflict(new { message = OutreachRules.DoNotContactMessage });
         var lang = ProspectMessages.Languages.Contains(r.Language) ? r.Language! : p.Language;
         var kind = r.Kind == "followup" ? "followup" : "first";
         var sender = (await db.Users.AsNoTracking().Where(u => u.Id == CurrentUserId).Select(u => u.FullName).FirstOrDefaultAsync()) ?? "";
         return Ok(new ProspectMessageDto(lang, kind, ProspectMessages.Build(p, lang, kind, sender.Trim(), DateTime.UtcNow)));
     }
 
-    /// <summary>Notes that a message was sent or a call made: the next follow-up is planned in a few days.</summary>
+    /// <summary>
+    /// Notes that a message was sent or a call made (written to the log): the next follow-up is planned in a few days.
+    /// Without a body: a message with no answer yet.
+    /// </summary>
     [HttpPost("{id:guid}/contacted")]
     [Authorize(Roles = "Admin,Manager")]
-    public async Task<ActionResult<ProspectDto>> Contacted(Guid id)
+    public async Task<ActionResult<ProspectDto>> Contacted(Guid id, [FromBody] ContactedRequest? r = null)
     {
         var p = await db.Prospects.Include(x => x.Group).FirstOrDefaultAsync(x => x.Id == id);
         if (p is null) return NotFound();
+        if (p.DoNotContact) return Conflict(new { message = OutreachRules.DoNotContactMessage });
+        var kind = r?.Kind ?? ContactKind.Message;
+        var outcome = r?.Outcome ?? ContactOutcome.None;
+        if (!OutreachRules.ReachesThem(kind)) return BadRequest(new { message = "A message, a call or a visit." });
+        if (!Enum.IsDefined(outcome)) return BadRequest(new { message = "Unknown outcome." });
+        // A refusal goes through the business's log, which also cancels meetings and closes their tasks.
+        if (outcome == ContactOutcome.Refused)
+            return BadRequest(new { message = "Write a refusal in the business's log (or mark “do not contact”)." });
         var now = DateTime.UtcNow;
-        p.ContactCount++;
-        p.LastContactAt = now;
-        p.NextContactAt = now.AddDays(FollowUpDays);
-        if (p.Status is ProspectStatus.Found or ProspectStatus.Researched) p.Status = ProspectStatus.Contacted;
-        p.UpdatedAt = now;
+        db.ProspectContacts.Add(new ProspectContact
+        {
+            ProspectId = p.Id, Kind = kind, Outcome = outcome, OccurredAt = now, Text = Clean(r?.Text, 2000) ?? "",
+            CreatedById = CurrentUserId,
+            CreatedByName = (await db.Users.AsNoTracking().Where(u => u.Id == CurrentUserId).Select(u => u.FullName).FirstOrDefaultAsync())?.Trim() ?? "",
+        });
+        OutreachRules.ApplyContact(p, kind, outcome, now);
         await db.SaveChangesAsync();
-        return Ok(ToDto(p, now));
+        return Ok(await DtoAsync(p));
     }
 
     /// <summary>Makes a client card from the business (once) and links it.</summary>
@@ -283,7 +320,7 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
     {
         var p = await db.Prospects.Include(x => x.Group).FirstOrDefaultAsync(x => x.Id == id);
         if (p is null) return NotFound();
-        if (p.LeadId is { } existing && await db.Leads.AnyAsync(l => l.Id == existing)) return Ok(ToDto(p, DateTime.UtcNow));
+        if (p.LeadId is { } existing && await db.Leads.AnyAsync(l => l.Id == existing)) return Ok(await DtoAsync(p));
 
         var notes = string.Join('\n', new[]
         {
@@ -308,7 +345,7 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         p.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync();
         await activity.LogAsync("Created client from outreach", EntityType.Lead, lead.Id, lead.Company ?? lead.Name, CurrentUserId);
-        return Ok(ToDto(p, DateTime.UtcNow));
+        return Ok(await DtoAsync(p));
     }
 
     [HttpDelete("{id:guid}")]
@@ -355,6 +392,9 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         (await db.Prospects.AsNoTracking().Select(p => new { p.Id, p.Name, p.Phone, p.Website, p.Address, p.City }).ToListAsync(ct))
         .Select(p => ProspectMatcher.Key(p.Id, p.Name, p.Phone, p.Website, p.Address, p.City)).ToList();
 
+    private async Task<HashSet<Guid>> DoNotContactIdsAsync(CancellationToken ct) =>
+        (await db.Prospects.AsNoTracking().Where(p => p.DoNotContact).Select(p => p.Id).ToListAsync(ct)).ToHashSet();
+
     private static ProspectKey KeyOf(SaveProspectRequest r, Guid id) =>
         ProspectMatcher.Key(id, r.Name ?? "", r.Phone, r.Website, r.Address, r.City);
 
@@ -369,7 +409,8 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
     private sealed record RowVerdict(ImportVerdict Verdict, string? Reason, Guid? ExistingId);
 
     /// <summary>What importing each row would do, compared with the list and with the rows before it in the same file.</summary>
-    private static List<RowVerdict> Classify(List<SaveProspectRequest> items, List<ProspectKey> existing, Dictionary<Guid, ProspectGroup> groups)
+    private static List<RowVerdict> Classify(
+        List<SaveProspectRequest> items, List<ProspectKey> existing, Dictionary<Guid, ProspectGroup> groups, HashSet<Guid> doNotContact)
     {
         // Rows of the file itself get an empty id: a match with one of them points at no saved business.
         var known = new List<ProspectKey>(existing);
@@ -385,6 +426,12 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
             var match = ProspectMatcher.Find(key, known);
             var inFile = match?.Id == Guid.Empty;
             Guid? existingId = match is null || inFile ? null : match.Id;
+            // Someone who asked not to be contacted never comes back as a new business, even as a "possible" one.
+            if (existingId is { } refusedId && doNotContact.Contains(refusedId))
+            {
+                verdicts.Add(new(ImportVerdict.Duplicate, $"Asked not to be contacted: {match!.Name} ({match.Reason})", existingId));
+                continue;
+            }
             if (match?.Kind == DuplicateKind.Exact)
             {
                 verdicts.Add(new(ImportVerdict.Duplicate, inFile ? $"Twice in the file: {match.Name}" : match.Reason, existingId));
@@ -428,7 +475,10 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         if (!string.IsNullOrWhiteSpace(r.Website) && !SiteAuditor.TryNormalize(r.Website, out _)) return "The website should look like example.co.il.";
         if (!string.IsNullOrWhiteSpace(r.Email) && !r.Email.Contains('@')) return "The email address does not look right.";
         if (r.Language is { Length: > 0 } l && !ProspectMessages.Languages.Contains(l)) return "Language must be he, ru or en.";
-        if (r.Score is < 0 or > 100) return "Score must be between 0 and 100.";
+        if (r.Score is < 0 or > 100 || r.ScoreNeed is < 0 or > 100 || r.ScoreValue is < 0 or > 100 || r.ScoreReach is < 0 or > 100)
+            return "Scores must be between 0 and 100.";
+        if (r.Rating is < 0 or > 5) return "The rating must be between 0 and 5.";
+        if (r.ReviewCount is < 0) return "The number of reviews cannot be negative.";
         return null;
     }
 
@@ -446,7 +496,13 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         p.Language = r.Language is { Length: > 0 } l ? l : p.Language;
         p.Source = Clean(r.Source, 100);
         p.Notes = Clean(r.Notes, 4000);
-        p.Score = r.Score;
+        p.ScoreNeed = r.ScoreNeed;
+        p.ScoreValue = r.ScoreValue;
+        p.ScoreReach = r.ScoreReach;
+        // All three parts given: the total follows them, so the number and its reasons never disagree.
+        p.Score = ProspectScorer.Total(r.ScoreNeed, r.ScoreValue, r.ScoreReach) ?? r.Score;
+        p.Rating = r.Rating is { } rating ? Math.Round(rating, 1) : null;
+        p.ReviewCount = r.ReviewCount;
         if (r.Status is { } s) p.Status = s;
         p.NextContactAt = r.NextContactAt is { } next ? DateTime.SpecifyKind(next, DateTimeKind.Utc) : null;
         p.UpdatedAt = DateTime.UtcNow;
@@ -482,10 +538,36 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         return string.IsNullOrEmpty(t) ? null : t.Length <= max ? t : t[..max];
     }
 
-    private static ProspectDto ToDto(Prospect p, DateTime now) => new(
+    /// <summary>What the card shows from the log and the meetings: the next planned meeting and the latest answer.</summary>
+    private sealed record Extras(DateTime? NextMeetingAt, ContactOutcome? LastOutcome);
+
+    private async Task<Dictionary<Guid, Extras>> ExtrasAsync(List<Guid> ids)
+    {
+        if (ids.Count == 0) return [];
+        var meetings = await db.ProspectMeetings.AsNoTracking()
+            .Where(m => ids.Contains(m.ProspectId) && m.State == MeetingState.Scheduled)
+            .GroupBy(m => m.ProspectId).Select(g => new { g.Key, At = g.Min(m => m.StartsAt) })
+            .ToDictionaryAsync(x => x.Key, x => x.At);
+        var outcomes = (await db.ProspectContacts.AsNoTracking()
+                .Where(c => ids.Contains(c.ProspectId) && c.Outcome != ContactOutcome.None)
+                .Select(c => new { c.ProspectId, c.Outcome, c.OccurredAt }).ToListAsync())
+            .GroupBy(c => c.ProspectId)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(c => c.OccurredAt).First().Outcome);
+        return ids.Distinct().ToDictionary(id => id, id => new Extras(
+            meetings.TryGetValue(id, out var at) ? at : null,
+            outcomes.TryGetValue(id, out var o) ? o : null));
+    }
+
+    private async Task<ProspectDto> DtoAsync(Prospect p) =>
+        ToDto(p, DateTime.UtcNow, (await ExtrasAsync([p.Id])).GetValueOrDefault(p.Id));
+
+    private static ProspectDto ToDto(Prospect p, DateTime now, Extras? x) => new(
         p.Id, p.Name, p.GroupId, p.Group?.Name, p.City, p.Address, p.Phone, p.Website, p.Email, p.SocialUrl, p.ContactPerson, p.Language,
         p.Source, p.Status, p.Notes, p.AuditedAt, p.SiteReachable, p.Https, p.MobileFriendly, p.HasBooking, p.HasContactForm,
         p.HasWhatsApp, p.CopyrightYear, p.AuditError, ProspectMessages.Findings(p, now),
         p.ContactCount, p.LastContactAt, p.NextContactAt, p.LeadId, p.CreatedAt, p.UpdatedAt, p.Score,
-        p.WebsiteState, p.WebsiteSearchedAt, p.WebsiteSearchNote);
+        p.WebsiteState, p.WebsiteSearchedAt, p.WebsiteSearchNote,
+        p.ScoreNeed, p.ScoreValue, p.ScoreReach, p.Rating, p.ReviewCount,
+        p.DoNotContact, p.DoNotContactReason, p.DoNotContactAt,
+        x?.NextMeetingAt, x?.LastOutcome);
 }

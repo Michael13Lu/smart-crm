@@ -11,6 +11,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { CreateLeadModal } from "@/features/leads/CreateLeadModal";
 import { DealFormModal } from "@/features/deals/DealFormModal";
 import { LeadProjects } from "@/features/projects/LeadProjects";
+import { OutreachHistory } from "@/features/prospects/OutreachHistory";
 import { useAuth } from "@/lib/auth-context";
 import type { Lead, Deal } from "@/types";
 
@@ -218,6 +219,8 @@ export function LeadDetail({ id }: { id: string }) {
             )}
 
             <LeadProjects leadId={lead.id} canEdit={isManager} />
+
+            <OutreachHistory leadId={lead.id} />
 
             {/* Deals linked to this lead */}
             <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">

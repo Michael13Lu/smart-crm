@@ -21,6 +21,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<JobLead> JobLeads => Set<JobLead>();
     public DbSet<Prospect> Prospects => Set<Prospect>();
     public DbSet<ProspectGroup> ProspectGroups => Set<ProspectGroup>();
+    public DbSet<ProspectContact> ProspectContacts => Set<ProspectContact>();
+    public DbSet<ProspectMeeting> ProspectMeetings => Set<ProspectMeeting>();
+    public DbSet<ServiceOffer> ServiceOffers => Set<ServiceOffer>();
     public DbSet<LeadSearchSettings> LeadSearchSettings => Set<LeadSearchSettings>();
 
     protected override void OnModelCreating(ModelBuilder builder)
@@ -219,6 +222,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.Source).HasMaxLength(100);
             e.Property(x => x.Notes).HasMaxLength(4000);
             e.Property(x => x.AuditError).HasMaxLength(300);
+            e.Property(x => x.Rating).HasPrecision(2, 1);
+            e.Property(x => x.DoNotContactReason).HasMaxLength(300);
             e.HasIndex(x => new { x.Status, x.NextContactAt });
             e.HasOne(x => x.Lead).WithMany().HasForeignKey(x => x.LeadId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne(x => x.Group).WithMany(g => g.Prospects).HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.SetNull);
@@ -232,6 +237,43 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.OfferRu).HasMaxLength(600);
             e.Property(x => x.OfferEn).HasMaxLength(600);
             e.HasData(ProspectGroupDefaults.All);
+        });
+
+        // The communication log of a business: goes away with the business.
+        builder.Entity<ProspectContact>(e =>
+        {
+            e.Property(x => x.Kind).HasConversion<string>().HasMaxLength(10);
+            e.Property(x => x.Outcome).HasConversion<string>().HasMaxLength(12);
+            e.Property(x => x.Text).HasMaxLength(2000);
+            e.Property(x => x.CreatedByName).HasMaxLength(150);
+            e.Property(x => x.EditedByName).HasMaxLength(150);
+            e.HasIndex(x => new { x.ProspectId, x.OccurredAt });
+            e.HasOne(x => x.Prospect).WithMany(p => p.Contacts).HasForeignKey(x => x.ProspectId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<ProspectMeeting>(e =>
+        {
+            e.Property(x => x.State).HasConversion<string>().HasMaxLength(10);
+            e.Property(x => x.Language).HasMaxLength(2);
+            e.Property(x => x.Location).HasMaxLength(300);
+            e.Property(x => x.Participants).HasMaxLength(300);
+            e.Property(x => x.Goal).HasMaxLength(500);
+            foreach (var text in new[] { "Facts", "Assumptions", "Intro", "Questions", "Offers", "Summary", "Agreements", "OpenQuestions", "Impressions" })
+                e.Property(text).HasMaxLength(4000);
+            e.Property(x => x.NextStep).HasMaxLength(500);
+            e.HasIndex(x => new { x.State, x.StartsAt });
+            e.HasOne(x => x.Prospect).WithMany(p => p.Meetings).HasForeignKey(x => x.ProspectId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<ServiceOffer>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(150).IsRequired();
+            e.Property(x => x.Description).HasMaxLength(1000);
+            e.Property(x => x.PriceFrom).HasPrecision(12, 2);
+            e.Property(x => x.PriceTo).HasPrecision(12, 2);
+            e.Property(x => x.Currency).HasMaxLength(3);
+            e.Property(x => x.Solves).HasMaxLength(200);
+            e.HasData(ServiceOfferDefaults.All);
         });
 
         builder.Entity<JobLead>(e =>

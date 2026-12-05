@@ -8,10 +8,11 @@ namespace SmartCRM.API.Controllers;
 
 public record ProspectGroupDto(
     Guid Id, string Name, bool IsActive, bool NeedsBooking, string? OfferHe, string? OfferRu, string? OfferEn,
-    int SortOrder, int ProspectCount);
+    int SortOrder, int ProspectCount, int? TypicalValue);
 
 public record SaveProspectGroupRequest(
-    string Name, bool IsActive, bool NeedsBooking, string? OfferHe, string? OfferRu, string? OfferEn, int? SortOrder);
+    string Name, bool IsActive, bool NeedsBooking, string? OfferHe, string? OfferRu, string? OfferEn, int? SortOrder,
+    int? TypicalValue = null);
 
 /// <summary>
 /// The user's own groups of businesses (clinics, garages, bakeries…): add, rename, set the offer text,
@@ -29,7 +30,7 @@ public class ProspectGroupsController(AppDbContext db) : ControllerBase
         var groups = await db.ProspectGroups.AsNoTracking()
             .OrderByDescending(g => g.IsActive).ThenBy(g => g.SortOrder).ThenBy(g => g.Name)
             .Select(g => new ProspectGroupDto(g.Id, g.Name, g.IsActive, g.NeedsBooking, g.OfferHe, g.OfferRu, g.OfferEn,
-                g.SortOrder, g.Prospects.Count))
+                g.SortOrder, g.Prospects.Count, g.TypicalValue))
             .ToListAsync();
         return Ok(groups);
     }
@@ -83,6 +84,7 @@ public class ProspectGroupsController(AppDbContext db) : ControllerBase
         if (name.Length > 100) return "The group name is too long (100 characters at most).";
         if ((r.OfferHe?.Length ?? 0) > 600 || (r.OfferRu?.Length ?? 0) > 600 || (r.OfferEn?.Length ?? 0) > 600)
             return "An offer text is too long (600 characters at most).";
+        if (r.TypicalValue is < 0 or > 100) return "Typical value must be between 0 and 100.";
         var lower = name.ToLower();
         if (await db.ProspectGroups.AnyAsync(g => g.Id != except && g.Name.ToLower() == lower))
             return $"A group named \"{name}\" already exists.";
@@ -97,10 +99,11 @@ public class ProspectGroupsController(AppDbContext db) : ControllerBase
         g.OfferHe = Clean(r.OfferHe);
         g.OfferRu = Clean(r.OfferRu);
         g.OfferEn = Clean(r.OfferEn);
+        g.TypicalValue = r.TypicalValue;
     }
 
     private static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
     private static ProspectGroupDto ToDto(ProspectGroup g, int count) =>
-        new(g.Id, g.Name, g.IsActive, g.NeedsBooking, g.OfferHe, g.OfferRu, g.OfferEn, g.SortOrder, count);
+        new(g.Id, g.Name, g.IsActive, g.NeedsBooking, g.OfferHe, g.OfferRu, g.OfferEn, g.SortOrder, count, g.TypicalValue);
 }
