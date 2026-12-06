@@ -30,16 +30,25 @@ public static class JobBoards
         return t.Trim();
     }
 
+    /// <summary>A board's region field ("UK,  USA", "USA Only", "Anywhere in the World") as a list; null when empty.</summary>
+    public static IReadOnlyList<string>? Regions(string? field)
+    {
+        var list = (field ?? "").Split([',', ';', '/'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(r => Regex.Replace(r, @"\s+only$", "", RegexOptions.IgnoreCase).Trim()).Where(r => r.Length > 0).ToList();
+        return list.Count > 0 ? list : null;
+    }
+
     /// <summary>The platform's id, or a hash of it when it is longer than the column allows.</summary>
     public static string Id(string value) => value.Length <= 100
         ? value
         : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)))[..40].ToLowerInvariant();
 
-    /// <summary>Company and location first: stop words such as a country then work as on Freelancer.com.</summary>
-    public static string Describe(string? company, string? location, string body)
+    /// <summary>Company and where the worker can be, first in the text.</summary>
+    public static string Describe(string? company, string? location, string body, string? companyCountry = null)
     {
         var head = new List<string>();
         if (!string.IsNullOrWhiteSpace(company)) head.Add($"Company: {company.Trim()}");
+        if (!string.IsNullOrWhiteSpace(companyCountry)) head.Add($"Company country: {companyCountry.Trim()}");
         if (!string.IsNullOrWhiteSpace(location)) head.Add($"Location: {location.Trim()}");
         return head.Count == 0 ? body : string.Join(". ", head) + ".\n" + body;
     }
@@ -65,10 +74,10 @@ public static class JobBoards
 
     /// <summary>A job board opening: no bid count, pay if found.</summary>
     public static FeedProject Opening(string source, string id, string title, string description, string url,
-        IReadOnlyList<string> skills, Rate? pay, DateTime postedAt) =>
+        IReadOnlyList<string> skills, Rate? pay, DateTime postedAt, IReadOnlyList<string>? regions = null) =>
         new(source, id, title, description, url, skills,
             pay?.Type ?? "fixed", pay?.Min, pay?.Max, pay?.Currency ?? "USD", UsdRate(pay?.Currency ?? "USD"),
-            null, null, postedAt, IsJobAd: true);
+            null, null, postedAt, IsJobAd: true, WorkerRegions: regions);
 
     public static string? Str(JsonElement e, string name) =>
         e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v)
@@ -194,15 +203,17 @@ public sealed class HimalayasFeed(HttpClient http, ILogger<HimalayasFeed> log) :
                 var body = JobBoards.Text(JobBoards.Str(j, "description"));
                 var pay = JobBoards.Pay(JobBoards.Str(j, "salaryPeriod"), JobBoards.Dec(j, "minSalary"), JobBoards.Dec(j, "maxSalary"),
                     JobBoards.Str(j, "currency"), body);
+                // Where the hire can live; an empty list means anywhere
+                var regions = JobBoards.Strings(j, "locationRestrictions");
                 list.Add(JobBoards.Opening(
                     "Himalayas", JobBoards.Id(id), JobBoards.Str(j, "title")?.Trim() ?? "",
                     JobBoards.Describe(JobBoards.Str(j, "companyName"),
-                        string.Join(", ", JobBoards.Strings(j, "locationRestrictions")) is { Length: > 0 } where ? where : "Worldwide",
-                        body),
+                        regions.Count > 0 ? string.Join(", ", regions) : "Worldwide", body),
                     url,
                     JobBoards.Strings(j, "categories").Select(c => c.Replace('-', ' ')).ToList(),
                     pay,
-                    DateTimeOffset.FromUnixTimeSeconds(posted).UtcDateTime));
+                    DateTimeOffset.FromUnixTimeSeconds(posted).UtcDateTime,
+                    regions.Count > 0 ? regions : null));
             }
             catch (Exception ex) when (ex is InvalidOperationException or FormatException or KeyNotFoundException)
             {
@@ -245,7 +256,7 @@ public sealed class JobicyFeed(HttpClient http, ILogger<JobicyFeed> log) : IJobF
                     "Jobicy", JobBoards.Id(id), WebUtility.HtmlDecode(JobBoards.Str(j, "jobTitle") ?? "").Trim(),
                     JobBoards.Describe(JobBoards.Str(j, "companyName"), JobBoards.Str(j, "jobGeo"), body),
                     url, JobBoards.Strings(j, "jobIndustry").Select(WebUtility.HtmlDecode).OfType<string>().ToList(),
-                    pay, posted.UtcDateTime));
+                    pay, posted.UtcDateTime, JobBoards.Regions(JobBoards.Str(j, "jobGeo"))));
             }
             catch (Exception ex) when (ex is InvalidOperationException or FormatException)
             {
@@ -293,17 +304,21 @@ public sealed class WeWorkRemotelyFeed(HttpClient http, ILogger<WeWorkRemotelyFe
             var title = V("title") ?? "";
             var colon = title.IndexOf(": ", StringComparison.Ordinal);
             var (company, role) = colon > 0 ? (title[..colon], title[(colon + 2)..]) : (null, title);
-            var where = string.Join(", ", new[] { V("region"), V("country") }.Where(s => !string.IsNullOrWhiteSpace(s)));
+            // <region> is where the hire can be; <country> is where the company is
             var body = JobBoards.Text(V("description"));
             list.Add(JobBoards.Opening(
                 "We Work Remotely", JobBoards.Id(guid.Replace("https://weworkremotely.com/remote-jobs/", "")), role.Trim(),
-                JobBoards.Describe(company, where, body),
+                JobBoards.Describe(company, V("region"), body, Flagless(V("country"))),
                 guid, (V("skills") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                     .Append(V("category") ?? "").Where(s => s.Length > 0).ToList(),
-                Rate.FromText(body), posted.UtcDateTime));
+                Rate.FromText(body), posted.UtcDateTime, JobBoards.Regions(V("region"))));
         }
         return list;
     }
+
+    /// <summary>"🇲🇽 Mexico" → "Mexico".</summary>
+    private static string? Flagless(string? country) =>
+        country is null ? null : Regex.Replace(country, @"[\uD83C][\uDDE6-\uDDFF]", "").Trim();
 }
 
 /// <summary>

@@ -8,6 +8,7 @@ namespace SmartCRM.API.Services;
 /// <see cref="BidCount"/> is null where the platform does not show it (job boards).
 /// <see cref="IsJobAd"/>: a contract or freelance opening posted by a company on a job board,
 /// not a one-off project on a freelance marketplace; it is not marked down for reading like a job ad.
+/// <see cref="WorkerRegions"/>: where the platform says the job is open (job boards); null when it does not say.
 /// </summary>
 public sealed record FeedProject(
     string Source,
@@ -24,7 +25,8 @@ public sealed record FeedProject(
     int? BidCount,
     decimal? AverageBid,
     DateTime PostedAt,
-    bool IsJobAd = false)
+    bool IsJobAd = false,
+    IReadOnlyList<string>? WorkerRegions = null)
 {
     /// <summary>The upper budget (or the only one) in USD, when the platform gives a rate.</summary>
     public decimal? BudgetUsd => (BudgetMax ?? BudgetMin) is { } b && UsdRate is { } r ? Math.Round(b * r, 2) : null;

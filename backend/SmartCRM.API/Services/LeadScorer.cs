@@ -25,13 +25,14 @@ public sealed record LeadVerdict(bool Keep, int Score, IReadOnlyList<string> Rea
 /// Decides whether a listing is worth showing and how good it looks. Plain rules, no AI:
 /// dropped for stop words, no matching skill or keyword, too small a budget, too many bids or too old;
 /// scored for matching skills and keywords, budget, few bids (where the platform shows them) and freshness;
-/// marked down for job vacancies and for listings open to companies only.
+/// marked down for job vacancies, for listings open to companies only and where the client limits the worker's location.
 /// </summary>
 public static class LeadScorer
 {
     public const int VacancyPenalty = 40;
     public const int CompaniesOnlyPenalty = 30;
     public const int UnknownBidsPoints = 10;
+    public const int LocationLimitPenalty = 40;
     /// <summary>A monthly pay is compared with the hourly minimum at full-time hours.</summary>
     public const int HoursPerMonth = 160;
 
@@ -110,6 +111,10 @@ public static class LeadScorer
         var stop = c.StopWords.FirstOrDefault(w => HasWord(text, w) || HasWord(tags, w));
         if (stop is not null) return Drop($"stop word \"{stop}\"");
 
+        // Where the client wants the worker to be (not where the client is). Never dropped, so a misread phrase
+        // loses no listing: a limit costs points and is named, an unclear one is a question
+        var location = WorkerLocation.Check(p.WorkerRegions, $"{p.Title}\n{p.Description}");
+
         var skills = p.Skills.Where(s => c.Skills.Contains(s, StringComparer.OrdinalIgnoreCase)).ToList();
         // Job boards tag openings their own way: a search skill named in the text counts as well
         if (p.IsJobAd)
@@ -178,6 +183,12 @@ public static class LeadScorer
             score -= VacancyPenalty;
             reasons.Add($"looks like a job vacancy, not a project (−{VacancyPenalty})");
         }
+        if (location.Fit == LocationFit.Excluded)
+        {
+            score -= LocationLimitPenalty;
+            reasons.Add($"client limits worker location: {location.Detail} (−{LocationLimitPenalty})");
+        }
+        else if (location.Fit == LocationFit.Unclear) reasons.Add($"location to clarify: {location.Detail}");
         if (CompaniesOnlyPhrases.Any(w => HasWord(text, w)))
         {
             score -= CompaniesOnlyPenalty;

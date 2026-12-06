@@ -80,7 +80,7 @@ public class JobBoardFeedTests
         var a = Assert.Single(WeWorkRemotelyFeed.Parse(xml));
         Assert.Equal(("We Work Remotely", "delta-senior-net-developer", "Senior .NET Developer"), (a.Source, a.ExternalId, a.Title));
         Assert.Equal("https://weworkremotely.com/remote-jobs/delta-senior-net-developer", a.Url);
-        Assert.StartsWith("Company: Delta. Location: Anywhere in the World, Spain.\nMigrate our Access tools", a.Description);
+        Assert.StartsWith("Company: Delta. Company country: Spain. Location: Anywhere in the World.\nMigrate our Access tools", a.Description);
         Assert.Equal(["C#", "Azure", "Back-End Programming"], a.Skills);
         Assert.Equal(new DateTime(2026, 12, 5, 18, 31, 39, DateTimeKind.Utc), a.PostedAt);
     }

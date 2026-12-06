@@ -76,10 +76,10 @@ public class LeadSearchSettings
         "c#", ".net", "asp.net", "next.js", "react", "access", "excel", "google sheets", "crm", "dashboard",
         "automation", "api", "postgres", "sql server", "dynamics");
 
-    /// <summary>Listings with these words are dropped (sales jobs, commission, country-only…).</summary>
+    /// <summary>Listings with these words are dropped (sales jobs, commission…). Where the worker must be is checked apart.</summary>
     public string StopWords { get; set; } = string.Join('\n',
         "commission", "sales partner", "lead generation", "cold call", "telemarketing", "only indian", "india only",
-        "brazil", "homework", "assignment", "thesis", "exam", "tutor", "crypto", "casino", "gambling", "trading bot",
+        "homework", "assignment", "thesis", "exam", "tutor", "crypto", "casino", "gambling", "trading bot",
         "unpaid", "free test", "data entry", "virtual assistant", "typing", "appointment setting");
 
     public decimal MinBudgetUsd { get; set; } = 80;
