@@ -20,6 +20,8 @@ public sealed class LeadSearchService(
     public static readonly TimeSpan KeepFor = TimeSpan.FromDays(30);
     private const int MaxAlertsPerRun = 5;
     private static readonly SemaphoreSlim RunLock = new(1, 1);
+    /// <summary>When each platform was last asked, so one with <see cref="IJobFeed.Every"/> is not asked too often.</summary>
+    private static readonly Dictionary<string, DateTime> LastFetched = [];
     private static readonly string? AppUrl = Environment.GetEnvironmentVariable("FRONTEND_URL")?.TrimEnd('/');
 
     public async Task<LeadSearchSettings> GetSettingsAsync(CancellationToken ct = default)
@@ -46,8 +48,14 @@ public sealed class LeadSearchService(
             var errors = new List<string>();
             foreach (var feed in feeds)
             {
+                // A clock that went back (a run for another date) does not hold the platform back
+                if (LastFetched.TryGetValue(feed.Source, out var last) && nowUtc >= last && nowUtc - last < feed.Every) continue;
                 IReadOnlyList<FeedProject> projects;
-                try { projects = await feed.FetchAsync(criteria.Skills, ct); }
+                try
+                {
+                    projects = await feed.FetchAsync(criteria.Skills, ct);
+                    LastFetched[feed.Source] = nowUtc;
+                }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     log.LogWarning("Client search: {Source} failed: {Error}", feed.Source, ex.Message);
@@ -166,7 +174,7 @@ public sealed class LeadSearchService(
         {
             sb.Append("\n<b>").Append(E(l.Title)).Append("</b>\n");
             sb.Append(E(l.Source)).Append(" · ").Append(Budget(l)).Append(" · ")
-              .Append(l.BidCount).Append(l.BidCount == 1 ? " bid" : " bids").Append(" · ")
+              .Append(l.BidCount switch { null => "bids not shown", 1 => "1 bid", var n => $"{n} bids" }).Append(" · ")
               .Append(Age(now - l.PostedAt)).Append('\n');
             sb.Append("⭐ ").Append(l.Score);
             if (!string.IsNullOrEmpty(l.ScoreReasons)) sb.Append(" — ").Append(E(l.ScoreReasons));
@@ -186,8 +194,9 @@ public sealed class LeadSearchService(
             ({ } a, { } b) when a != b => $"{N(a)}–{N(b)}",
             ({ } a, _) => N(a),
             (_, { } b) => N(b),
-            _ => "?",
+            _ => null,
         };
+        if (range is null) return "budget not stated";
         var text = $"{range} {l.Currency}";
         if (l.BudgetType == "hourly") text += "/h";
         if (l.Currency != "USD" && l.BudgetUsd is { } usd) text += $" (~${N(Math.Round(usd))})";

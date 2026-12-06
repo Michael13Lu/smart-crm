@@ -36,7 +36,8 @@ public class JobLead
     /// <summary>Upper budget (or the only one) converted to USD with the platform's rate.</summary>
     public decimal? BudgetUsd { get; set; }
 
-    public int BidCount { get; set; }
+    /// <summary>Null where the platform does not show bids (job boards).</summary>
+    public int? BidCount { get; set; }
     public decimal? AverageBid { get; set; }
 
     public DateTime PostedAt { get; set; }

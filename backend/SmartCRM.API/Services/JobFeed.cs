@@ -3,7 +3,12 @@ using System.Text.Json;
 
 namespace SmartCRM.API.Services;
 
-/// <summary>A listing as a platform returns it, before scoring.</summary>
+/// <summary>
+/// A listing as a platform returns it, before scoring.
+/// <see cref="BidCount"/> is null where the platform does not show it (job boards).
+/// <see cref="IsJobAd"/>: a contract or freelance opening posted by a company on a job board,
+/// not a one-off project on a freelance marketplace; it is not marked down for reading like a job ad.
+/// </summary>
 public sealed record FeedProject(
     string Source,
     string ExternalId,
@@ -16,9 +21,10 @@ public sealed record FeedProject(
     decimal? BudgetMax,
     string Currency,
     decimal? UsdRate,
-    int BidCount,
+    int? BidCount,
     decimal? AverageBid,
-    DateTime PostedAt)
+    DateTime PostedAt,
+    bool IsJobAd = false)
 {
     /// <summary>The upper budget (or the only one) in USD, when the platform gives a rate.</summary>
     public decimal? BudgetUsd => (BudgetMax ?? BudgetMin) is { } b && UsdRate is { } r ? Math.Round(b * r, 2) : null;
@@ -28,6 +34,8 @@ public sealed record FeedProject(
 public interface IJobFeed
 {
     string Source { get; }
+    /// <summary>How often the platform may be asked; a search run in between skips it.</summary>
+    TimeSpan Every => TimeSpan.Zero;
     Task<IReadOnlyList<FeedProject>> FetchAsync(IReadOnlyList<string> skills, CancellationToken ct = default);
 }
 

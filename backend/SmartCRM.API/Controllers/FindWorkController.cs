@@ -13,7 +13,7 @@ namespace SmartCRM.API.Controllers;
 public record JobLeadDto(
     Guid Id, string Source, string Url, string Title, string? Description, string? Skills,
     string BudgetType, decimal? BudgetMin, decimal? BudgetMax, string Currency, decimal? BudgetUsd, string BudgetText,
-    int BidCount, decimal? AverageBid, DateTime PostedAt, DateTime FoundAt,
+    int? BidCount, decimal? AverageBid, DateTime PostedAt, DateTime FoundAt,
     int Score, string? ScoreReasons, JobLeadStatus Status, DateTime? NotifiedAt, Guid? ProjectId);
 
 public record FindWorkSettingsDto(
@@ -46,14 +46,18 @@ public class FindWorkController(AppDbContext db, LeadSearchService search, IActi
     /// <summary>
     /// Found listings. Without a status: everything except skipped.
     /// <paramref name="search"/>: every word must appear in the title, description or skills (any case).
+    /// <paramref name="source"/>: one platform only ("Freelancer.com", "Himalayas"…).
     /// <paramref name="sort"/>: "found" (default, newest found first), "posted" (newest on the platform first),
-    /// "score" (best first), "bids" (fewest bids first), "budget" (fixed budgets, largest first, then hourly rates).
+    /// "score" (best first), "bids" (fewest bids first, platforms that do not show bids last),
+    /// "budget" (fixed budgets, largest first, then hourly rates).
     /// </summary>
     [HttpGet]
     public async Task<ActionResult<IEnumerable<JobLeadDto>>> GetAll(
-        [FromQuery] string? status, [FromQuery] string? search, [FromQuery] string? sort, [FromQuery] int limit = 200)
+        [FromQuery] string? status, [FromQuery] string? search, [FromQuery] string? sort, [FromQuery] string? source,
+        [FromQuery] int limit = 200)
     {
         var query = db.JobLeads.AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(source)) query = query.Where(l => l.Source == source);
         if (!string.IsNullOrEmpty(status) && Enum.TryParse<JobLeadStatus>(status, true, out var s))
             query = query.Where(l => l.Status == s);
         else
@@ -72,7 +76,7 @@ public class FindWorkController(AppDbContext db, LeadSearchService search, IActi
         {
             "posted" => query.OrderByDescending(l => l.PostedAt),
             "score" => query.OrderByDescending(l => l.Score).ThenByDescending(l => l.PostedAt),
-            "bids" => query.OrderBy(l => l.BidCount).ThenByDescending(l => l.PostedAt),
+            "bids" => query.OrderBy(l => l.BidCount == null).ThenBy(l => l.BidCount).ThenByDescending(l => l.PostedAt),
             // $25/h and $1,500 fixed are not comparable: fixed first, no budget last
             "budget" => query.OrderBy(l => l.BudgetType == "hourly").ThenBy(l => l.BudgetUsd == null)
                 .ThenByDescending(l => l.BudgetUsd).ThenByDescending(l => l.PostedAt),
@@ -137,6 +141,11 @@ public class FindWorkController(AppDbContext db, LeadSearchService search, IActi
         await activity.LogAsync("Created project from client search", EntityType.Project, p.Id, p.Title, CurrentUserId);
         return Ok(ToDto(lead));
     }
+
+    /// <summary>Platforms that have listings, for the filter.</summary>
+    [HttpGet("sources")]
+    public async Task<ActionResult<IEnumerable<string>>> GetSources() =>
+        Ok(await db.JobLeads.Select(l => l.Source).Distinct().OrderBy(s => s).ToListAsync());
 
     [HttpGet("settings")]
     public async Task<ActionResult<FindWorkSettingsDto>> GetSettings() => Ok(ToDto(await search.GetSettingsAsync()));

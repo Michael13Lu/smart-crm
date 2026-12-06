@@ -44,7 +44,8 @@ function scoreStyle(score: number) {
 }
 
 /** Green when few have bid yet, red when the listing is crowded. Same steps as the score (LeadScorer.cs). */
-function bidsStyle(bids: number) {
+function bidsStyle(bids: number | null) {
+  if (bids === null) return "bg-gray-100 text-gray-500";
   if (bids <= 5) return "bg-emerald-100 text-emerald-800";
   if (bids <= 15) return "bg-lime-100 text-lime-800";
   if (bids <= 25) return "bg-yellow-100 text-yellow-800";
@@ -76,20 +77,24 @@ export function FindWorkView() {
   const [query, setQuery] = useState("");   // what is typed
   const [search, setSearch] = useState(""); // what is searched, 300 ms after typing stops
   const [sort, setSort] = useState<JobLeadSort>("found");
+  const [source, setSource] = useState("");          // "" = every platform
+  const [sources, setSources] = useState<string[]>([]);
 
   useEffect(() => {
     const t = setTimeout(() => setSearch(query.trim()), 300);
     return () => clearTimeout(t);
   }, [query]);
 
-  const load = useCallback(async (which: Tab, text: string, order: JobLeadSort) => {
+  const load = useCallback(async (which: Tab, text: string, order: JobLeadSort, from: string) => {
     try {
-      const [list, s] = await Promise.all([
-        findWorkService.list(which === "active" ? undefined : which, text, order),
+      const [list, s, platforms] = await Promise.all([
+        findWorkService.list(which === "active" ? undefined : which, text, order, from),
         findWorkService.settings(),
+        findWorkService.sources(),
       ]);
       setLeads(list);
       setSettings(s);
+      setSources(platforms);
       setNow(Date.now());
     } catch (e) {
       setError(apiError(e, "Failed to load listings."));
@@ -99,16 +104,18 @@ export function FindWorkView() {
   useEffect(() => {
     let cancelled = false;
     Promise.all([
-      findWorkService.list(tab === "active" ? undefined : tab, search, sort),
+      findWorkService.list(tab === "active" ? undefined : tab, search, sort, source),
       findWorkService.settings(),
-    ]).then(([list, s]) => {
+      findWorkService.sources(),
+    ]).then(([list, s, platforms]) => {
       if (cancelled) return;
       setLeads(list);
       setSettings(s);
+      setSources(platforms);
       setNow(Date.now());
     }).catch((e) => { if (!cancelled) setError(apiError(e, "Failed to load listings.")); });
     return () => { cancelled = true; };
-  }, [tab, search, sort]);
+  }, [tab, search, sort, source]);
 
   async function runNow() {
     setRunning(true);
@@ -119,7 +126,7 @@ export function FindWorkView() {
       setMessage(r.added === 0
         ? `Checked ${r.fetched} listings — nothing new that fits.`
         : `Checked ${r.fetched} listings — ${r.added} new${r.notified ? `, ${r.notified} sent to Telegram` : ""}.`);
-      await load(tab, search, sort);
+      await load(tab, search, sort, source);
     } catch (e) {
       setError(apiError(e, "Search failed."));
     } finally {
@@ -150,7 +157,8 @@ export function FindWorkView() {
           <Search className="w-5 h-5 text-indigo-500 shrink-0" />
           <div className="min-w-0">
             <p className="text-sm font-medium text-gray-900">
-              Freelancer.com · {settings?.enabled ? "checked automatically every 15 min" : "automatic search is off"}
+              Freelancer.com, Himalayas, Jobicy, We Work Remotely, Hacker News ·{" "}
+              {settings?.enabled ? "checked automatically" : "automatic search is off"}
             </p>
             <p className="text-xs text-gray-500 truncate">
               {settings?.lastRunAt
@@ -191,8 +199,15 @@ export function FindWorkView() {
             </button>
           ))}
         </div>
+        {sources.length > 1 && (
+          <select value={source} onChange={(e) => setSource(e.target.value)} aria-label="Platform"
+            className="ml-auto px-2 py-1.5 text-sm bg-white border border-gray-200 rounded-lg text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="">All platforms</option>
+            {sources.map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+        )}
         <select value={sort} onChange={(e) => setSort(e.target.value as JobLeadSort)} aria-label="Sort listings"
-          className="ml-auto px-2 py-1.5 text-sm bg-white border border-gray-200 rounded-lg text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+          className={`${sources.length > 1 ? "" : "ml-auto "}px-2 py-1.5 text-sm bg-white border border-gray-200 rounded-lg text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500`}>
           {SORTS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
         </select>
         <div className="relative w-full sm:w-72">
@@ -268,8 +283,10 @@ function LeadCard({ lead, now, canEdit, busy, onStatus, onOrder }: LeadCardProps
           <p className="text-xs text-gray-500 mt-1">
             {lead.source} · {lead.budgetText} ·{" "}
             <span className={`inline-block px-1.5 py-0.5 rounded font-semibold ${bidsStyle(lead.bidCount)}`}
-              title="Bids so far: the fewer, the better the chance">
-              {lead.bidCount} {lead.bidCount === 1 ? "bid" : "bids"}
+              title={lead.bidCount === null
+                ? "This job board does not show how many have applied"
+                : "Bids so far: the fewer, the better the chance"}>
+              {lead.bidCount === null ? "bids not shown" : `${lead.bidCount} ${lead.bidCount === 1 ? "bid" : "bids"}`}
             </span>{" "}
             · posted {ago(lead.postedAt, now)}
           </p>
@@ -361,7 +378,7 @@ function SettingsForm({ initial, onSaved, onCancel }: {
     <form onSubmit={save} className="bg-white border border-gray-100 rounded-xl p-4 space-y-4">
       <label className="flex items-center gap-2 text-sm text-gray-800">
         <input type="checkbox" checked={s.enabled} onChange={(e) => set("enabled", e.target.checked)} />
-        Check Freelancer.com automatically every 15 minutes
+        Check automatically: Freelancer.com every 15 minutes, job boards every 1–3 hours
       </label>
       <div className="grid gap-4 sm:grid-cols-3">
         <div>

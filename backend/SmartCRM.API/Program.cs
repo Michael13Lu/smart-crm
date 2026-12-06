@@ -67,11 +67,17 @@ if (!string.Equals(Environment.GetEnvironmentVariable("TELEGRAM_DIGEST_WORKER"),
     builder.Services.AddHostedService<SmartCRM.API.Services.DigestWorker>();
 
 // ── Client search: open listings from freelance platforms (Freelancer.com public API, no token) ──
-builder.Services.AddHttpClient<SmartCRM.API.Services.IJobFeed, SmartCRM.API.Services.FreelancerFeed>(c =>
+// ── and remote job boards with free public feeds (contract and freelance openings only) ──
+static void JobFeedClient(HttpClient c)
 {
     c.Timeout = TimeSpan.FromSeconds(30);
     c.DefaultRequestHeaders.UserAgent.ParseAdd("SmartCRM/1.0");
-});
+}
+builder.Services.AddHttpClient<SmartCRM.API.Services.IJobFeed, SmartCRM.API.Services.FreelancerFeed>(JobFeedClient);
+builder.Services.AddHttpClient<SmartCRM.API.Services.IJobFeed, SmartCRM.API.Services.HimalayasFeed>(JobFeedClient);
+builder.Services.AddHttpClient<SmartCRM.API.Services.IJobFeed, SmartCRM.API.Services.JobicyFeed>(JobFeedClient);
+builder.Services.AddHttpClient<SmartCRM.API.Services.IJobFeed, SmartCRM.API.Services.WeWorkRemotelyFeed>(JobFeedClient);
+builder.Services.AddHttpClient<SmartCRM.API.Services.IJobFeed, SmartCRM.API.Services.HackerNewsFeed>(JobFeedClient);
 builder.Services.AddScoped<SmartCRM.API.Services.LeadSearchService>();
 if (!string.Equals(Environment.GetEnvironmentVariable("LEAD_SEARCH_WORKER"), "false", StringComparison.OrdinalIgnoreCase))
     builder.Services.AddHostedService<SmartCRM.API.Services.LeadSearchWorker>();

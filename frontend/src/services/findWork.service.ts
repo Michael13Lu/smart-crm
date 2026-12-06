@@ -17,7 +17,8 @@ export interface JobLead {
   currency: string;
   budgetUsd?: number | null;
   budgetText: string;
-  bidCount: number;
+  /** null: the platform does not show bids (job boards). */
+  bidCount: number | null;
   averageBid?: number | null;
   postedAt: string;
   foundAt: string;
@@ -47,13 +48,19 @@ export interface FindWorkSettings {
 export interface RunResult { fetched: number; matched: number; added: number; updated: number; notified: number }
 
 export const findWorkService = {
-  /** search: every word must appear in the title, description or skills. */
-  async list(status?: JobLeadStatus, search?: string, sort?: JobLeadSort): Promise<JobLead[]> {
+  /** search: every word must appear in the title, description or skills. source: one platform only. */
+  async list(status?: JobLeadStatus, search?: string, sort?: JobLeadSort, source?: string): Promise<JobLead[]> {
     const params: Record<string, string> = {};
     if (status) params.status = status;
+    if (source) params.source = source;
     if (search?.trim()) params.search = search.trim();
     if (sort && sort !== "found") params.sort = sort;
     const { data } = await api.get<JobLead[]>("/api/find-work", { params });
+    return data;
+  },
+  /** Platforms that have listings. */
+  async sources(): Promise<string[]> {
+    const { data } = await api.get<string[]>("/api/find-work/sources");
     return data;
   },
   async setStatus(id: string, status: JobLeadStatus): Promise<JobLead> {

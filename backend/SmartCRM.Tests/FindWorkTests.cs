@@ -10,7 +10,7 @@ namespace SmartCRM.Tests;
 
 public class FindWorkTests(CrmApp app) : IClassFixture<CrmApp>
 {
-    private record Lead(Guid Id, string Title, string BudgetText, int BidCount, int Score, string? ScoreReasons, JobLeadStatus Status, Guid? ProjectId);
+    private record Lead(Guid Id, string Title, string BudgetText, int? BidCount, int Score, string? ScoreReasons, JobLeadStatus Status, Guid? ProjectId);
     private record Settings(bool Enabled, string Skills, string Keywords, string StopWords, decimal MinBudgetUsd, decimal MinHourlyUsd,
         int MaxBids, int MaxAgeHours, bool NotifyTelegram, int NotifyMinScore, DateTime? LastRunAt, string? LastRunSummary, string? LastError);
     private record Link(string Url, string Code);
@@ -21,6 +21,63 @@ public class FindWorkTests(CrmApp app) : IClassFixture<CrmApp>
     {
         using var scope = app.Services.CreateScope();
         return await scope.ServiceProvider.GetRequiredService<LeadSearchService>().RunAsync(DateTime.UtcNow, force: true);
+    }
+
+    [Fact]
+    public async Task A_platform_is_not_asked_more_often_than_it_allows()
+    {
+        // A feed of its own, so other tests' runs do not move its clock
+        using var scope = app.Services.CreateScope();
+        var feed = new FakeJobFeed { Source = "Slow" + Id(), Every = TimeSpan.FromHours(1) };
+        var search = ActivatorUtilities.CreateInstance<LeadSearchService>(scope.ServiceProvider, (IEnumerable<IJobFeed>)new List<IJobFeed> { feed });
+        var t0 = DateTime.UtcNow;
+
+        await search.RunAsync(t0, force: true);
+        await search.RunAsync(t0.AddMinutes(15), force: true);
+        Assert.Equal(1, feed.Fetches);
+        await search.RunAsync(t0.AddMinutes(61), force: true);
+        Assert.Equal(2, feed.Fetches);
+    }
+
+    [Fact]
+    public async Task Job_board_listings_have_no_bid_count_and_sort_last_by_bids()
+    {
+        var board = Id(); var market = Id();
+        app.Feed.Projects.Clear();
+        app.Feed.Projects.AddRange([
+            Listing(board, $"Contract React developer {board}", ["React.js"], max: null) with { BidCount = null, IsJobAd = true },
+            Listing(market, $"React dashboard {market}", ["React.js"], bids: 30),
+        ]);
+        await Run();
+
+        var admin = await app.ClientFor(CrmApp.Admin);
+        var leads = await (await admin.GetAsync("/api/find-work?sort=bids&search=React")).Read<List<Lead>>();
+        var a = leads.FindIndex(l => l.Title.Contains(market)); var b = leads.FindIndex(l => l.Title.Contains(board));
+        Assert.True(a >= 0 && b > a, $"market {a}, board {b}");
+        var lead = leads[b];
+        Assert.Null(lead.BidCount);
+        Assert.Equal("budget not stated", lead.BudgetText);
+        Assert.Contains("bids not shown", lead.ScoreReasons);
+        Assert.Contains("contract job at a company", lead.ScoreReasons);
+
+        var sources = await (await admin.GetAsync("/api/find-work/sources")).Read<List<string>>();
+        Assert.Contains("TestFeed", sources);
+        Assert.Empty(await (await admin.GetAsync($"/api/find-work?source=Nowhere&search={board}")).Read<List<Lead>>());
+        Assert.Single(await (await admin.GetAsync($"/api/find-work?source=TestFeed&search={board}")).Read<List<Lead>>());
+    }
+
+    [Fact]
+    public void Job_board_ads_are_not_vacancies_unless_the_title_names_a_non_software_role()
+    {
+        var c = LeadCriteria.From(new LeadSearchSettings());
+        var text = "The Role: build our CRM. Responsibilities: own the API. Qualifications: 5 years. Full-time hours, contract.";
+        var dev = LeadScorer.Evaluate(Listing(Id(), "Contract .NET Developer", ["CRM"], description: text) with { BidCount = null, IsJobAd = true }, c, DateTime.UtcNow);
+        Assert.DoesNotContain(dev.Reasons, r => r.StartsWith("looks like a job vacancy"));
+        var sales = LeadScorer.Evaluate(Listing(Id(), "Contract Sales Representative", ["CRM"], description: text) with { BidCount = null, IsJobAd = true }, c, DateTime.UtcNow);
+        Assert.Contains(sales.Reasons, r => r.StartsWith("looks like a job vacancy"));
+        // On a marketplace the same text still reads as a job ad
+        var market = LeadScorer.Evaluate(Listing(Id(), "Contract .NET Developer", ["CRM"], description: text), c, DateTime.UtcNow);
+        Assert.Contains(market.Reasons, r => r.StartsWith("looks like a job vacancy"));
     }
 
     private async Task<List<Lead>> Leads(HttpClient client) => await (await client.GetAsync("/api/find-work")).Read<List<Lead>>();
