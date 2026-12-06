@@ -44,11 +44,31 @@ public static class JobBoards
         return head.Count == 0 ? body : string.Join(". ", head) + ".\n" + body;
     }
 
-    /// <summary>Only an hourly rate is comparable with a project budget; a yearly salary is left out.</summary>
-    public static (string Type, decimal? Min, decimal? Max) Pay(string? period, decimal? min, decimal? max) =>
-        period?.Trim().ToLowerInvariant() is "hourly" or "hour" or "hr" ? ("hourly", min, max) : ("fixed", null, null);
+    /// <summary>
+    /// The pay of an opening: hourly or monthly (a yearly salary is shown per month).
+    /// From the feed's own fields when it has them, otherwise from the text ("$60–80/hr", "USD 3,000/month", "€90k a year").
+    /// </summary>
+    public static Rate? Pay(string? period, decimal? min, decimal? max, string? currency, string text) =>
+        Rate.Of(period, min, max, currency) ?? Rate.FromText(text);
 
-    public static decimal? UsdRate(string currency) => currency.Equals("USD", StringComparison.OrdinalIgnoreCase) ? 1m : null;
+    /// <summary>
+    /// Rough rates for comparing a pay with the minimums; the pay itself is shown in its own currency.
+    /// Freelancer.com gives its own rate, job boards do not.
+    /// </summary>
+    public static decimal? UsdRate(string currency) => currency.ToUpperInvariant() switch
+    {
+        "USD" => 1m,
+        "EUR" => 1.08m,
+        "GBP" => 1.27m,
+        _ => null,
+    };
+
+    /// <summary>A job board opening: no bid count, pay if found.</summary>
+    public static FeedProject Opening(string source, string id, string title, string description, string url,
+        IReadOnlyList<string> skills, Rate? pay, DateTime postedAt) =>
+        new(source, id, title, description, url, skills,
+            pay?.Type ?? "fixed", pay?.Min, pay?.Max, pay?.Currency ?? "USD", UsdRate(pay?.Currency ?? "USD"),
+            null, null, postedAt, IsJobAd: true);
 
     public static string? Str(JsonElement e, string name) =>
         e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v)
@@ -73,6 +93,70 @@ public static class JobBoards
                 _ => [],
             }
             : [];
+}
+
+/// <summary>Pay of a job board opening: "hourly" or "monthly", in the opening's currency.</summary>
+public sealed record Rate(string Type, decimal? Min, decimal? Max, string Currency)
+{
+    private const string Cur = @"(?<cur>US\$|\$|USD|€|EUR|£|GBP)";
+    private const string Num = @"(?<{0}>\d{{1,3}}(?:[,.]\d{{3}})+|\d+(?:\.\d+)?)\s?(?<{0}k>[kK])?";
+    private const string Per = @"\s?(?:/|per|an|a)\s?(?<per>hour|hr|h|month|mo|year|yr|annum)\b";
+    private static readonly Regex Before = new(Cur + @"\s?" + string.Format(Num, "a")
+        + @"(?:\s?(?:-|–|to)\s?(?:US\$|\$|USD|€|EUR|£|GBP)?\s?" + string.Format(Num, "b") + ")?" + Per,
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex After = new(string.Format(Num, "a") + @"(?:\s?(?:-|–|to)\s?" + string.Format(Num, "b") + @")?\s?"
+        + Cur + Per, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>From a feed's fields; null when the period or the amount is missing.</summary>
+    public static Rate? Of(string? period, decimal? min, decimal? max, string? currency)
+    {
+        if (min is null && max is null) return null;
+        var cur = (currency ?? "USD").Trim().ToUpperInvariant();
+        return period?.Trim().ToLowerInvariant() switch
+        {
+            "hourly" or "hour" or "hr" or "h" => new("hourly", min, max, cur),
+            "monthly" or "month" or "mo" => new("monthly", min, max, cur),
+            "yearly" or "annual" or "annually" or "year" or "yr" or "annum" => new("monthly", PerMonth(min), PerMonth(max), cur),
+            _ => null,
+        };
+    }
+
+    private static decimal? PerMonth(decimal? year) => year is { } y ? Math.Round(y / 12) : null;
+
+    /// <summary>The first amount with a period in the text, e.g. "$60–80/hr", "USD 3,000/month", "€90k a year".</summary>
+    public static Rate? FromText(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return null;
+        var m = Before.Match(text);
+        if (!m.Success) m = After.Match(text);
+        if (!m.Success) return null;
+        var a = Amount(m, "a"); var b = Amount(m, "b");
+        if (a is null) return null;
+        var cur = m.Groups["cur"].Value.ToUpperInvariant() switch
+        {
+            "€" or "EUR" => "EUR",
+            "£" or "GBP" => "GBP",
+            _ => "USD",
+        };
+        var period = m.Groups["per"].Value.ToLowerInvariant() switch
+        {
+            "hour" or "hr" or "h" => "hourly",
+            "month" or "mo" => "monthly",
+            _ => "yearly",
+        };
+        // "$50-75k" means both are thousands
+        if (b is not null && m.Groups["bk"].Success && !m.Groups["ak"].Success && a < 1000) a *= 1000;
+        return Of(period, b is null ? null : a, b ?? a, cur);
+    }
+
+    private static decimal? Amount(Match m, string group)
+    {
+        var g = m.Groups[group];
+        if (!g.Success) return null;
+        var digits = Regex.Replace(g.Value, @"[,.](?=\d{3}\b)", "");
+        if (!decimal.TryParse(digits, NumberStyles.Number, CultureInfo.InvariantCulture, out var d) || d <= 0) return null;
+        return m.Groups[group + "k"].Success ? d * 1000 : d;
+    }
 }
 
 /// <summary>Himalayas (himalayas.app): remote contractor openings for developers, newest first. No key needed.</summary>
@@ -107,17 +191,18 @@ public sealed class HimalayasFeed(HttpClient http, ILogger<HimalayasFeed> log) :
                 var url = JobBoards.Str(j, "applicationLink") ?? JobBoards.Str(j, "guid") ?? "";
                 var id = (JobBoards.Str(j, "guid") ?? url).Replace("https://himalayas.app/companies/", "");
                 if (url.Length == 0 || !long.TryParse(JobBoards.Str(j, "pubDate"), out var posted)) continue;
-                var currency = (JobBoards.Str(j, "currency") ?? "USD").ToUpperInvariant();
-                var (type, min, max) = JobBoards.Pay(JobBoards.Str(j, "salaryPeriod"), JobBoards.Dec(j, "minSalary"), JobBoards.Dec(j, "maxSalary"));
-                list.Add(new FeedProject(
+                var body = JobBoards.Text(JobBoards.Str(j, "description"));
+                var pay = JobBoards.Pay(JobBoards.Str(j, "salaryPeriod"), JobBoards.Dec(j, "minSalary"), JobBoards.Dec(j, "maxSalary"),
+                    JobBoards.Str(j, "currency"), body);
+                list.Add(JobBoards.Opening(
                     "Himalayas", JobBoards.Id(id), JobBoards.Str(j, "title")?.Trim() ?? "",
                     JobBoards.Describe(JobBoards.Str(j, "companyName"),
                         string.Join(", ", JobBoards.Strings(j, "locationRestrictions")) is { Length: > 0 } where ? where : "Worldwide",
-                        JobBoards.Text(JobBoards.Str(j, "description"))),
+                        body),
                     url,
                     JobBoards.Strings(j, "categories").Select(c => c.Replace('-', ' ')).ToList(),
-                    type, min, max, currency, JobBoards.UsdRate(currency),
-                    null, null, DateTimeOffset.FromUnixTimeSeconds(posted).UtcDateTime, IsJobAd: true));
+                    pay,
+                    DateTimeOffset.FromUnixTimeSeconds(posted).UtcDateTime));
             }
             catch (Exception ex) when (ex is InvalidOperationException or FormatException or KeyNotFoundException)
             {
@@ -153,15 +238,14 @@ public sealed class JobicyFeed(HttpClient http, ILogger<JobicyFeed> log) : IJobF
                 if (string.IsNullOrEmpty(url) || JobBoards.Str(j, "id") is not { } id
                     || !DateTimeOffset.TryParse(JobBoards.Str(j, "pubDate"), CultureInfo.InvariantCulture, DateTimeStyles.None, out var posted))
                     continue;
-                var currency = (JobBoards.Str(j, "salaryCurrency") ?? "USD").ToUpperInvariant();
-                var (type, min, max) = JobBoards.Pay(JobBoards.Str(j, "salaryPeriod"), JobBoards.Dec(j, "salaryMin"), JobBoards.Dec(j, "salaryMax"));
-                list.Add(new FeedProject(
+                var body = JobBoards.Text(JobBoards.Str(j, "jobDescription"));
+                var pay = JobBoards.Pay(JobBoards.Str(j, "salaryPeriod"), JobBoards.Dec(j, "salaryMin"), JobBoards.Dec(j, "salaryMax"),
+                    JobBoards.Str(j, "salaryCurrency"), body);
+                list.Add(JobBoards.Opening(
                     "Jobicy", JobBoards.Id(id), WebUtility.HtmlDecode(JobBoards.Str(j, "jobTitle") ?? "").Trim(),
-                    JobBoards.Describe(JobBoards.Str(j, "companyName"), JobBoards.Str(j, "jobGeo"),
-                        JobBoards.Text(JobBoards.Str(j, "jobDescription"))),
+                    JobBoards.Describe(JobBoards.Str(j, "companyName"), JobBoards.Str(j, "jobGeo"), body),
                     url, JobBoards.Strings(j, "jobIndustry").Select(WebUtility.HtmlDecode).OfType<string>().ToList(),
-                    type, min, max, currency, JobBoards.UsdRate(currency),
-                    null, null, posted.UtcDateTime, IsJobAd: true));
+                    pay, posted.UtcDateTime));
             }
             catch (Exception ex) when (ex is InvalidOperationException or FormatException)
             {
@@ -210,12 +294,13 @@ public sealed class WeWorkRemotelyFeed(HttpClient http, ILogger<WeWorkRemotelyFe
             var colon = title.IndexOf(": ", StringComparison.Ordinal);
             var (company, role) = colon > 0 ? (title[..colon], title[(colon + 2)..]) : (null, title);
             var where = string.Join(", ", new[] { V("region"), V("country") }.Where(s => !string.IsNullOrWhiteSpace(s)));
-            list.Add(new FeedProject(
+            var body = JobBoards.Text(V("description"));
+            list.Add(JobBoards.Opening(
                 "We Work Remotely", JobBoards.Id(guid.Replace("https://weworkremotely.com/remote-jobs/", "")), role.Trim(),
-                JobBoards.Describe(company, where, JobBoards.Text(V("description"))),
+                JobBoards.Describe(company, where, body),
                 guid, (V("skills") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                     .Append(V("category") ?? "").Where(s => s.Length > 0).ToList(),
-                "fixed", null, null, "USD", 1m, null, null, posted.UtcDateTime, IsJobAd: true));
+                Rate.FromText(body), posted.UtcDateTime));
         }
         return list;
     }
@@ -257,9 +342,9 @@ public sealed class HackerNewsFeed(HttpClient http) : IJobFeed
             // The first line is the post's header: "Company | Role | Location | Terms"
             var first = text.Split('\n', 2)[0].Trim();
             var title = first.Length <= 200 ? first : first[..199] + "…";
-            list.Add(new FeedProject(
+            list.Add(JobBoards.Opening(
                 "Hacker News", id, title, text, $"https://news.ycombinator.com/item?id={id}", [],
-                "fixed", null, null, "USD", 1m, null, null, DateTimeOffset.FromUnixTimeSeconds(posted).UtcDateTime, IsJobAd: true));
+                Rate.FromText(text), DateTimeOffset.FromUnixTimeSeconds(posted).UtcDateTime));
         }
         return list;
     }

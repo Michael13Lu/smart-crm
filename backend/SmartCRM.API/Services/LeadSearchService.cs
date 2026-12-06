@@ -78,11 +78,20 @@ public sealed class LeadSearchService(
                         var (score, reasons) = again.Keep
                             ? (again.Score, Cut(string.Join("; ", again.Reasons), 1000))
                             : (0, Cut("no longer fits: " + again.DropReason, 1000));
+                        var budgetType = BudgetType(p);
                         if (lead.BidCount != p.BidCount || lead.AverageBid != p.AverageBid
-                            || lead.Score != score || lead.ScoreReasons != reasons)
+                            || lead.Score != score || lead.ScoreReasons != reasons
+                            || lead.BudgetType != budgetType || lead.BudgetMin != p.BudgetMin || lead.BudgetMax != p.BudgetMax
+                            || lead.BudgetUsd != p.BudgetUsd)
                         {
                             lead.BidCount = p.BidCount;
                             lead.AverageBid = p.AverageBid;
+                            // A pay read from the text later (a newer version of the reader) reaches listings already found
+                            lead.BudgetType = budgetType;
+                            lead.BudgetMin = p.BudgetMin;
+                            lead.BudgetMax = p.BudgetMax;
+                            lead.BudgetUsd = p.BudgetUsd;
+                            lead.Currency = Cut(p.Currency.ToUpperInvariant(), 3)!;
                             lead.Score = score;
                             lead.ScoreReasons = reasons;
                             lead.UpdatedAt = nowUtc;
@@ -130,7 +139,7 @@ public sealed class LeadSearchService(
         Title = Cut(p.Title.Trim(), 300)!,
         Description = Cut(p.Description.Trim(), 4000),
         Skills = Cut(string.Join(", ", p.Skills), 1000),
-        BudgetType = p.BudgetType.Equals("hourly", StringComparison.OrdinalIgnoreCase) ? "hourly" : "fixed",
+        BudgetType = BudgetType(p),
         BudgetMin = p.BudgetMin,
         BudgetMax = p.BudgetMax,
         Currency = Cut(p.Currency.ToUpperInvariant(), 3)!,
@@ -142,6 +151,13 @@ public sealed class LeadSearchService(
         UpdatedAt = now,
         Score = v.Score,
         ScoreReasons = Cut(string.Join("; ", v.Reasons), 1000),
+    };
+
+    private static string BudgetType(FeedProject p) => p.BudgetType.ToLowerInvariant() switch
+    {
+        "hourly" => "hourly",
+        "monthly" => "monthly",
+        _ => "fixed",
     };
 
     /// <summary>Telegram alert to every active Admin/Manager with a linked chat. Returns listings sent.</summary>
@@ -199,6 +215,7 @@ public sealed class LeadSearchService(
         if (range is null) return "budget not stated";
         var text = $"{range} {l.Currency}";
         if (l.BudgetType == "hourly") text += "/h";
+        else if (l.BudgetType == "monthly") text += "/month";
         if (l.Currency != "USD" && l.BudgetUsd is { } usd) text += $" (~${N(Math.Round(usd))})";
         return text;
     }

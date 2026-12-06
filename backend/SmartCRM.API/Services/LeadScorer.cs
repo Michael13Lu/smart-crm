@@ -31,6 +31,17 @@ public static class LeadScorer
 {
     public const int VacancyPenalty = 40;
     public const int CompaniesOnlyPenalty = 30;
+    public const int UnknownBidsPoints = 10;
+    /// <summary>A monthly pay is compared with the hourly minimum at full-time hours.</summary>
+    public const int HoursPerMonth = 160;
+
+    /// <summary>Search skills that say nothing about the stack in a job ad's text (every opening is "software development").</summary>
+    private static readonly HashSet<string> GenericSkills = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "software", "software architecture", "web", "web application", "website design", "frontend", "backend",
+        "full stack", "automation", "api", "api integration", "database", "ai", "bot", "mobile app", "desktop application",
+        "windows desktop", "mobile", "website", "design", "architecture", "integration",
+    };
 
     /// <summary>Role names in a title that point to a job opening rather than a project.</summary>
     private static readonly string[] VacancyTitles =
@@ -100,11 +111,16 @@ public static class LeadScorer
         if (stop is not null) return Drop($"stop word \"{stop}\"");
 
         var skills = p.Skills.Where(s => c.Skills.Contains(s, StringComparer.OrdinalIgnoreCase)).ToList();
+        // Job boards tag openings their own way: a search skill named in the text counts as well
+        if (p.IsJobAd)
+            skills.AddRange(c.Skills.Where(s => !skills.Contains(s, StringComparer.OrdinalIgnoreCase)
+                                                && SkillNames(s).Any(n => HasWord(text, n) || HasWord(tags, n))));
         var keywords = c.Keywords.Where(k => HasWord(text, k)).ToList();
         if (skills.Count == 0 && keywords.Count == 0) return Drop("no matching skill or keyword");
 
         var hourly = p.BudgetType.Equals("hourly", StringComparison.OrdinalIgnoreCase);
-        var min = hourly ? c.MinHourlyUsd : c.MinBudgetUsd;
+        var monthly = p.BudgetType.Equals("monthly", StringComparison.OrdinalIgnoreCase);
+        var min = hourly ? c.MinHourlyUsd : monthly ? c.MinHourlyUsd * HoursPerMonth : c.MinBudgetUsd;
         if (p.BudgetUsd is { } usd && usd < min) return Drop($"budget ${usd:0} below ${min:0}");
         if (p.BidCount > c.MaxBids) return Drop($"{p.BidCount} bids (max {c.MaxBids})"); // unknown never drops
         var ageHours = (nowUtc - p.PostedAt).TotalHours;
@@ -126,7 +142,7 @@ public static class LeadScorer
         if (p.BudgetUsd is { } budget)
         {
             score += budget >= 3 * min ? 15 : 10;
-            reasons.Add(hourly ? $"up to ${budget:0}/h" : $"budget up to ${budget:0}");
+            reasons.Add(hourly ? $"up to ${budget:0}/h" : monthly ? $"up to ${budget:0}/month" : $"budget up to ${budget:0}");
         }
 
         // Being among the first bidders matters most: points for few bids, a growing penalty for crowds.
@@ -146,7 +162,12 @@ public static class LeadScorer
             score += bidPoints;
             reasons.Add(bidPoints < 0 ? $"{bidText} ({bids}, −{-bidPoints})" : $"{bidText} ({bids})");
         }
-        else reasons.Add("bids not shown");
+        else
+        {
+            // Unknown competition: as many points as a listing with some bids, so a good opening can still reach an alert
+            score += UnknownBidsPoints;
+            reasons.Add("bids not shown");
+        }
         if (p.IsJobAd) reasons.Add("contract job at a company");
 
         if (ageHours <= 3) { score += 10; reasons.Add("fresh"); }
@@ -180,6 +201,21 @@ public static class LeadScorer
         if (jobBoard) return false;
         var hits = VacancyMarkers.Count(m => HasWord(text, m)) + (role ? 1 : 0);
         return hits >= VacancyMarkersNeeded;
+    }
+
+    /// <summary>
+    /// How a platform skill can be named in plain text: "C# Programming" as "c#", "React.js" as "react",
+    /// "Web Development" not at all (too general). "Next.js" stays whole: "next" is an ordinary word.
+    /// </summary>
+    public static IEnumerable<string> SkillNames(string skill)
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { skill.Trim() };
+        foreach (var suffix in new[] { " programming", " development", " developer" })
+            if (skill.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) names.Add(skill[..^suffix.Length].Trim());
+        foreach (var n in names.ToList())
+            foreach (var js in new[] { ".js", " js" })
+                if (n.EndsWith(js, StringComparison.OrdinalIgnoreCase) && n.Length - js.Length >= 5) names.Add(n[..^js.Length]);
+        return names.Where(n => n.Length > 1 && !GenericSkills.Contains(n));
     }
 
     /// <summary>Whole-word match, so "api" does not hit "rapid" and "access" does not hit "accessible".</summary>

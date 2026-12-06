@@ -49,7 +49,7 @@ public class FindWorkController(AppDbContext db, LeadSearchService search, IActi
     /// <paramref name="source"/>: one platform only ("Freelancer.com", "Himalayas"…).
     /// <paramref name="sort"/>: "found" (default, newest found first), "posted" (newest on the platform first),
     /// "score" (best first), "bids" (fewest bids first, platforms that do not show bids last),
-    /// "budget" (fixed budgets, largest first, then hourly rates).
+    /// "budget" (fixed budgets, largest first, then monthly pay, then hourly rates).
     /// </summary>
     [HttpGet]
     public async Task<ActionResult<IEnumerable<JobLeadDto>>> GetAll(
@@ -77,8 +77,9 @@ public class FindWorkController(AppDbContext db, LeadSearchService search, IActi
             "posted" => query.OrderByDescending(l => l.PostedAt),
             "score" => query.OrderByDescending(l => l.Score).ThenByDescending(l => l.PostedAt),
             "bids" => query.OrderBy(l => l.BidCount == null).ThenBy(l => l.BidCount).ThenByDescending(l => l.PostedAt),
-            // $25/h and $1,500 fixed are not comparable: fixed first, no budget last
-            "budget" => query.OrderBy(l => l.BudgetType == "hourly").ThenBy(l => l.BudgetUsd == null)
+            // $25/h, $4,000/month and $1,500 fixed are not comparable: fixed first, then monthly, then hourly, no budget last
+            "budget" => query.OrderBy(l => l.BudgetUsd == null)
+                .ThenBy(l => l.BudgetType == "fixed" ? 0 : l.BudgetType == "monthly" ? 1 : 2)
                 .ThenByDescending(l => l.BudgetUsd).ThenByDescending(l => l.PostedAt),
             _ => query.OrderByDescending(l => l.FoundAt).ThenByDescending(l => l.Score),
         };

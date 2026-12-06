@@ -38,7 +38,7 @@ public class JobBoardFeedTests
 
         var b = list[1];
         Assert.Contains("Location: Worldwide", b.Description);
-        Assert.Equal(("fixed", (decimal?)null, (decimal?)null), (b.BudgetType, b.BudgetMin, b.BudgetMax)); // a yearly salary is no budget
+        Assert.Equal(("monthly", 10000m, 12500m, "EUR"), (b.BudgetType, b.BudgetMin, b.BudgetMax, b.Currency)); // a yearly salary per month
     }
 
     [Fact]
@@ -106,6 +106,71 @@ public class JobBoardFeedTests
         Assert.Equal("https://news.ycombinator.com/item?id=101", a.Url);
         Assert.Contains("We build dashboards.", a.Description);
         Assert.True(a.IsJobAd);
+    }
+
+    [Theory]
+    [InlineData("Pay: $60-80/hr, remote", "hourly", 60.0, 80, "USD")]
+    [InlineData("Full-time (Contractor) | USD 3,000/month", "monthly", null, 3000, "USD")]
+    [InlineData("Up to $100/hr", "hourly", null, 100, "USD")]
+    [InlineData("€90k a year", "monthly", null, 7500, "EUR")]
+    [InlineData("Salary: $120,000 - $150,000 per year", "monthly", 10000.0, 12500, "USD")]
+    [InlineData("$50-75k/yr", "monthly", 4167.0, 6250, "USD")]
+    [InlineData("Rate 45 GBP/hour", "hourly", null, 45, "GBP")]
+    [InlineData("£500 per month stipend", "monthly", null, 500, "GBP")]
+    public void Pay_is_read_from_the_text(string text, string type, double? min, double max, string currency)
+    {
+        var r = Rate.FromText(text);
+        Assert.NotNull(r);
+        Assert.Equal(type, r.Type);
+        Assert.Equal(min is null ? (decimal?)null : Math.Round((decimal)min, 2), r.Min is null ? (decimal?)null : Math.Round(r.Min.Value, 2));
+        Assert.Equal((decimal)max, r.Max);
+        Assert.Equal(currency, r.Currency);
+    }
+
+    [Theory]
+    [InlineData("We raised $5M in 2025 and have 40 engineers.")]
+    [InlineData("Equity: 0.5% to 1%")]
+    [InlineData("")]
+    public void Text_without_a_pay_has_none(string text) => Assert.Null(Rate.FromText(text));
+
+    [Fact]
+    public void Hacker_news_pay_comes_from_the_post()
+    {
+        const string json = """
+        {"hits":[{"objectID":"9","parent_id":1,"created_at_i":1796562014,
+          "comment_text":"AI Sound Lab | Full Stack Lead (TS, Next.js) | REMOTE | Full-time (Contractor) | USD 3,000/month<p>Build it.</p>"}]}
+        """;
+        var a = Assert.Single(HackerNewsFeed.Parse(json, "1"));
+        Assert.Equal(("monthly", 3000m, 3000m), (a.BudgetType, a.BudgetMax, a.BudgetUsd));
+    }
+
+    [Theory]
+    [InlineData("C# Programming", new[] { "C# Programming", "C#" })]
+    [InlineData("React.js", new[] { "React.js", "React" })]
+    [InlineData("Next.js", new[] { "Next.js" })]
+    [InlineData("Web Development", new[] { "Web Development" })]
+    [InlineData("Software Development", new[] { "Software Development" })]
+    [InlineData("Automation", new string[0])]
+    public void Skills_have_their_plain_text_names(string skill, string[] names) =>
+        Assert.Equal(names.OrderBy(n => n), LeadScorer.SkillNames(skill).OrderBy(n => n));
+
+    [Fact]
+    public void A_good_job_board_opening_can_reach_an_alert()
+    {
+        var c = LeadCriteria.From(new SmartCRM.Core.Entities.LeadSearchSettings());
+        var ad = JobBoards.Opening("Hacker News", "1", "Acme | Full Stack Engineer | REMOTE | Contract",
+            "We use C#, ASP.NET and React with PostgreSQL. Build dashboards for our CRM. $70/hr.", "https://news.ycombinator.com/item?id=1",
+            [], Rate.FromText("$70/hr"), DateTime.UtcNow.AddHours(-1));
+        var v = LeadScorer.Evaluate(ad, c, DateTime.UtcNow);
+        Assert.True(v.Keep);
+        Assert.Contains(v.Reasons, r => r.StartsWith("skills: ") && r.Contains("C# Programming") && r.Contains("React.js"));
+        Assert.Contains("up to $70/h", v.Reasons);
+        Assert.Contains("bids not shown", v.Reasons);
+        Assert.True(v.Score >= 60, $"score {v.Score}: {string.Join("; ", v.Reasons)}");
+
+        // Under the hourly minimum at full-time hours (15 × 160 = 2,400): dropped
+        var cheap = ad with { BudgetType = "monthly", BudgetMin = null, BudgetMax = 1500 };
+        Assert.False(LeadScorer.Evaluate(cheap, c, DateTime.UtcNow).Keep);
     }
 
     [Fact]

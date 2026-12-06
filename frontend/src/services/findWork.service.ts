@@ -11,7 +11,8 @@ export interface JobLead {
   title: string;
   description?: string | null;
   skills?: string | null;
-  budgetType: "fixed" | "hourly";
+  /** monthly: a job board opening's pay (a yearly salary is shown per month). */
+  budgetType: "fixed" | "hourly" | "monthly";
   budgetMin?: number | null;
   budgetMax?: number | null;
   currency: string;
