@@ -3,10 +3,10 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  Briefcase, Check, ExternalLink, Loader2, RefreshCw, Search, Send, Settings2, Star, ThumbsDown, X,
+  Briefcase, Check, ExternalLink, Loader2, Mail, RefreshCw, Search, Send, Settings2, Star, ThumbsDown, X,
 } from "lucide-react";
 import {
-  findWorkService, type FindWorkSettings, type JobLead, type JobLeadSort, type JobLeadStatus,
+  findWorkService, type FindWorkSettings, type JobLead, type JobLeadSort, type JobLeadStatus, type JobMailbox,
 } from "@/services/findWork.service";
 import { apiError } from "@/services/projects.service";
 import { useAuth } from "@/lib/auth-context";
@@ -157,7 +157,7 @@ export function FindWorkView() {
           <Search className="w-5 h-5 text-indigo-500 shrink-0" />
           <div className="min-w-0">
             <p className="text-sm font-medium text-gray-900">
-              Freelancer.com, Himalayas, Jobicy, We Work Remotely, Hacker News ·{" "}
+              Freelancer.com, Himalayas, Jobicy, We Work Remotely, Hacker News, your mailbox ·{" "}
               {settings?.enabled ? "checked automatically" : "automatic search is off"}
             </p>
             <p className="text-xs text-gray-500 truncate">
@@ -189,6 +189,7 @@ export function FindWorkView() {
         <SettingsForm initial={settings} onSaved={(s) => { setSettings(s); setShowSettings(false); setMessage("Search settings saved."); }}
           onCancel={() => setShowSettings(false)} />
       )}
+      {showSettings && isManager && <MailboxCard now={now} onRead={() => load(tab, search, sort, source)} />}
 
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex gap-1 overflow-x-auto">
@@ -427,6 +428,116 @@ function SettingsForm({ initial, onSaved, onCancel }: {
           {saving ? "Saving…" : "Save"}
         </button>
         <button type="button" onClick={onCancel} className="px-4 py-2 text-sm rounded-lg text-gray-600 hover:bg-gray-100">Cancel</button>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * The user's own mailbox for job-alert emails (Guru, PeoplePerHour, Upwork…). Only this user sees it.
+ * The app password is stored encrypted and never shown again.
+ */
+function MailboxCard({ now, onRead }: { now: number; onRead: () => void }) {
+  const [box, setBox] = useState<JobMailbox | null>(null);
+  const [address, setAddress] = useState("");
+  const [password, setPassword] = useState("");
+  const [enabled, setEnabled] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    findWorkService.mailbox().then((b) => {
+      setBox(b);
+      setAddress(b.address ?? "");
+      setEnabled(b.connected ? b.enabled : true);
+    }).catch((err) => setError(apiError(err, "Could not load the mailbox.")));
+  }, []);
+
+  async function run(action: () => Promise<JobMailbox | void>, after?: () => void) {
+    setBusy(true);
+    setError("");
+    try {
+      const b = await action();
+      if (b) setBox(b);
+      after?.();
+    } catch (err) {
+      setError(apiError(err, "Could not save the mailbox."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const save = (e: React.FormEvent) => {
+    e.preventDefault();
+    run(async () => {
+      await findWorkService.saveMailbox(address.trim(), password, enabled);
+      return findWorkService.checkMailbox();
+    }, () => { setPassword(""); onRead(); });
+  };
+  const disconnect = () => {
+    if (!confirm("Disconnect this mailbox? The saved app password is deleted.")) return;
+    run(async () => {
+      await findWorkService.deleteMailbox();
+      setAddress("");
+      setPassword("");
+      return findWorkService.mailbox();
+    });
+  };
+
+  const input = "w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500";
+  const label = "block text-xs font-medium text-gray-600 mb-1";
+  if (!box) return error ? <p className="text-sm text-red-700">{error}</p> : null;
+  return (
+    <form onSubmit={save} className="bg-white border border-gray-100 rounded-xl p-4 space-y-3">
+      <div className="flex items-start gap-2">
+        <Mail className="w-5 h-5 text-indigo-500 shrink-0 mt-0.5" />
+        <div>
+          <p className="text-sm font-medium text-gray-900">My mailbox for job alerts</p>
+          <p className="text-xs text-gray-500">
+            Emails from Guru, PeoplePerHour and Upwork in this mailbox become listings here, scored with your settings.
+            Only you see this mailbox and its listings. Use a Gmail address with 2-step verification and an app password
+            (Google account → Security → App passwords). The mailbox is only read: nothing is marked, moved or deleted.
+          </p>
+        </div>
+      </div>
+      {!box.serverReady && (
+        <p className="text-sm text-amber-800 bg-amber-50 rounded-lg px-3 py-2">
+          The server has no encryption key for mailbox passwords yet (MAIL_SECRET_KEY), so a mailbox cannot be connected.
+        </p>
+      )}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <label className={label}>Mailbox address</label>
+          <input type="email" required className={input} value={address} placeholder="name.jobs@gmail.com"
+            onChange={(e) => setAddress(e.target.value)} autoComplete="off" />
+        </div>
+        <div>
+          <label className={label}>App password {box.hasPassword && "(saved — leave empty to keep it)"}</label>
+          <input type="password" className={input} value={password} placeholder={box.hasPassword ? "••••••••••••••••" : "16 letters from Google"}
+            onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
+        </div>
+      </div>
+      <label className="flex items-center gap-2 text-sm text-gray-800">
+        <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+        Read this mailbox with every search
+      </label>
+      {box.connected && (
+        <p className="text-xs text-gray-500">
+          {box.lastCheckedAt ? `Last read ${ago(box.lastCheckedAt, now)}` : "Not read yet"}
+          {box.lastResult && !box.lastError && `: ${box.lastResult}`}
+          {box.lastError && <span className="text-red-600"> · {box.lastError}</span>}
+        </p>
+      )}
+      {error && <p className="text-sm text-red-700">{error}</p>}
+      <div className="flex flex-wrap gap-2">
+        <button type="submit" disabled={busy || !box.serverReady}
+          className="inline-flex items-center gap-1.5 px-4 py-2 text-sm rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-60">
+          {busy && <Loader2 className="w-4 h-4 animate-spin" />} {box.connected ? "Save and read now" : "Connect and read now"}
+        </button>
+        {box.connected && (
+          <button type="button" onClick={disconnect} disabled={busy}
+            className="px-4 py-2 text-sm rounded-lg text-red-600 hover:bg-red-50">Disconnect</button>
+        )}
       </div>
     </form>
   );

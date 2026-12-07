@@ -28,6 +28,10 @@ public enum PrepaymentStatus
 public class Project
 {
     public Guid Id { get; set; } = Guid.NewGuid();
+
+    /// <summary>Whose order this is: only this user sees it (and its reminders, journal and money).</summary>
+    public string OwnerId { get; set; } = string.Empty;
+    public ApplicationUser? Owner { get; set; }
     public string Title { get; set; } = string.Empty;
 
     /// <summary>Client requirements (the brief as agreed).</summary>

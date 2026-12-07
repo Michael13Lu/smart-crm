@@ -270,7 +270,7 @@ public class ProspectWorkTests(CrmApp app) : IClassFixture<CrmApp>
         });
 
         using var scope = app.Services.CreateScope();
-        var digest = await scope.ServiceProvider.GetRequiredService<DigestService>().BuildAsync(DateTime.UtcNow);
+        var digest = await scope.ServiceProvider.GetRequiredService<DigestService>().BuildAsync(await app.UserId(CrmApp.Admin), DateTime.UtcNow);
         Assert.Contains("Meetings", digest);
         Assert.Contains("sum up:", digest);
         Assert.Contains(p.Name, digest);

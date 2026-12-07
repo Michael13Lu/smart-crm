@@ -71,7 +71,7 @@ public class TelegramController(AppDbContext db, ITelegramClient telegram, IConf
     {
         var user = await db.Users.AsNoTracking().FirstAsync(u => u.Id == CurrentUserId);
         if (user.TelegramChatId is not { } chat) return BadRequest(new { message = "Connect Telegram first." });
-        var text = await digest.BuildAsync(DateTime.UtcNow)
+        var text = await digest.BuildAsync(user.Id, DateTime.UtcNow)
                    ?? "<b>Smart CRM</b>\nNothing overdue or due today ✨";
         return await telegram.SendMessageAsync(chat, text)
             ? NoContent()

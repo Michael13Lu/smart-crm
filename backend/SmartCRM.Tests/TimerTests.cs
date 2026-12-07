@@ -118,12 +118,11 @@ public class TimerTests(CrmApp app) : IClassFixture<CrmApp>
     public async Task Deleting_the_order_removes_its_timer()
     {
         var manager = await app.ClientFor(CrmApp.Manager);
-        var admin = await app.ClientFor(CrmApp.Admin);
         await CancelAny(manager);
         var order = await NewOrder(manager, status: "InProgress");
         await manager.PostAsync($"/api/projects/{order.Id}/timer/start", null);
 
-        Assert.True((await admin.DeleteAsync($"/api/projects/{order.Id}")).IsSuccessStatusCode);
+        Assert.True((await manager.DeleteAsync($"/api/projects/{order.Id}")).IsSuccessStatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await manager.GetAsync("/api/projects/timer")).StatusCode);
     }
 

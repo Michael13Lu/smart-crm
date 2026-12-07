@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -14,9 +15,14 @@ namespace SmartCRM.API.Controllers;
 [Authorize]
 public class ReportsController(AppDbContext db) : ControllerBase
 {
+    private string CurrentUserId =>
+        User.FindFirstValue(ClaimTypes.NameIdentifier)
+        ?? User.FindFirstValue(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)
+        ?? throw new UnauthorizedAccessException();
+
     private static string MonthKey(DateTime d) => d.ToString("yyyy-MM", CultureInfo.InvariantCulture);
 
-    /// <summary>Income for the last <paramref name="months"/> calendar months (this one included), per currency.</summary>
+    /// <summary>Income from the user's own orders for the last <paramref name="months"/> calendar months (this one included), per currency.</summary>
     [HttpGet("income")]
     public async Task<ActionResult<IncomeReportDto>> Income([FromQuery] int months = 12)
     {
@@ -26,8 +32,9 @@ public class ReportsController(AppDbContext db) : ControllerBase
         var from = thisMonth.AddMonths(-(months - 1));
         var keys = Enumerable.Range(0, months).Select(i => MonthKey(from.AddMonths(i))).ToList();
 
+        var me = CurrentUserId;
         var payments = await db.ProjectLogEntries.AsNoTracking()
-            .Where(e => e.Type == LogEntryType.Payment && e.Amount != null && e.Date >= from)
+            .Where(e => e.Project.OwnerId == me && e.Type == LogEntryType.Payment && e.Amount != null && e.Date >= from)
             .Select(e => new
             {
                 e.Date, e.ProjectId, Title = e.Project.Title, Client = e.Project.Lead != null ? e.Project.Lead.Name : null,
@@ -37,19 +44,19 @@ public class ReportsController(AppDbContext db) : ControllerBase
             .ToListAsync();
 
         var hours = await db.ProjectLogEntries.AsNoTracking()
-            .Where(e => e.Hours > 0 && e.Date >= from)
+            .Where(e => e.Project.OwnerId == me && e.Hours > 0 && e.Date >= from)
             .Select(e => new { e.Date, e.Hours, e.Project.Currency })
             .ToListAsync();
 
         var paidOrders = await db.Projects.AsNoTracking()
-            .Where(p => p.PaidAt != null && p.PaidAt >= from)
+            .Where(p => p.OwnerId == me && p.PaidAt != null && p.PaidAt >= from)
             .Select(p => new { PaidAt = p.PaidAt!.Value, p.Currency })
             .ToListAsync();
 
         // Outstanding now: delivered orders not fully paid
         var delivered = await db.Projects.AsNoTracking()
             .Include(p => p.EstimateItems)
-            .Where(p => p.Status == ProjectStatus.Delivered)
+            .Where(p => p.OwnerId == me && p.Status == ProjectStatus.Delivered)
             .ToListAsync();
         var outstanding = delivered
             .Select(p => new { p.Currency, Due = Math.Max(0, ProjectMapper.Price(p) - (p.PaidAmount ?? 0)), Overdue = p.ExpectedPaymentAt < now })

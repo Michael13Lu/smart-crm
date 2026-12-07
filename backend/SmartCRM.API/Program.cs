@@ -78,6 +78,10 @@ builder.Services.AddHttpClient<SmartCRM.API.Services.IJobFeed, SmartCRM.API.Serv
 builder.Services.AddHttpClient<SmartCRM.API.Services.IJobFeed, SmartCRM.API.Services.JobicyFeed>(JobFeedClient);
 builder.Services.AddHttpClient<SmartCRM.API.Services.IJobFeed, SmartCRM.API.Services.WeWorkRemotelyFeed>(JobFeedClient);
 builder.Services.AddHttpClient<SmartCRM.API.Services.IJobFeed, SmartCRM.API.Services.HackerNewsFeed>(JobFeedClient);
+// Each user's own job-alert mailbox (IMAP, read-only); app passwords encrypted with MAIL_SECRET_KEY from the environment
+builder.Services.AddSingleton<SmartCRM.API.Services.SecretBox>();
+builder.Services.AddSingleton<SmartCRM.API.Services.IMailboxReader, SmartCRM.API.Services.ImapMailboxReader>();
+builder.Services.AddScoped<SmartCRM.API.Services.JobMailService>();
 builder.Services.AddScoped<SmartCRM.API.Services.LeadSearchService>();
 if (!string.Equals(Environment.GetEnvironmentVariable("LEAD_SEARCH_WORKER"), "false", StringComparison.OrdinalIgnoreCase))
     builder.Services.AddHostedService<SmartCRM.API.Services.LeadSearchWorker>();

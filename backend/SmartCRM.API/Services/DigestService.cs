@@ -40,10 +40,11 @@ public sealed class DigestService(AppDbContext db, ITelegramClient telegram, ILo
         users = users.Where(u => managerIds.Contains(u.Id)).ToList();
         if (users.Count == 0) return 0;
 
-        var message = await BuildAsync(nowUtc, ct);
         var sent = 0;
         foreach (var user in users)
         {
+            // Each user's own orders: the digest is built for them
+            var message = await BuildAsync(user.Id, nowUtc, ct);
             // An empty day is marked as done too, so the check does not repeat all day.
             if (message is null || await telegram.SendMessageAsync(user.TelegramChatId!.Value, message, ct))
             {
@@ -56,12 +57,12 @@ public sealed class DigestService(AppDbContext db, ITelegramClient telegram, ILo
         return sent;
     }
 
-    /// <summary>The digest text (Telegram HTML), or null when there is nothing to report.</summary>
-    public async Task<string?> BuildAsync(DateTime nowUtc, CancellationToken ct = default)
+    /// <summary>The user's digest text (Telegram HTML): their own orders and the shared outreach; null when there is nothing to report.</summary>
+    public async Task<string?> BuildAsync(string userId, DateTime nowUtc, CancellationToken ct = default)
     {
         var local = TimeZoneInfo.ConvertTimeFromUtc(nowUtc, Zone);
         var endOfDayUtc = TimeZoneInfo.ConvertTimeToUtc(local.Date.AddDays(1), Zone);
-        var agenda = await AgendaBuilder.BuildAsync(db, nowUtc, endOfDayUtc);
+        var agenda = await AgendaBuilder.BuildAsync(db, userId, nowUtc, endOfDayUtc);
 
         var overdue = agenda.Overdue.ToList();
         var today = agenda.Today.ToList();

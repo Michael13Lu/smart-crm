@@ -208,7 +208,7 @@ public class PlacesTests(CrmApp app) : IClassFixture<CrmApp>
 
         // The morning digest says the same.
         using var scope = app.Services.CreateScope();
-        var digest = await scope.ServiceProvider.GetRequiredService<DigestService>().BuildAsync(DateTime.UtcNow);
+        var digest = await scope.ServiceProvider.GetRequiredService<DigestService>().BuildAsync(await app.UserId(CrmApp.Admin), DateTime.UtcNow);
         Assert.Contains("Google search", digest);
         Assert.Contains("Free Trial ends in", digest);
 

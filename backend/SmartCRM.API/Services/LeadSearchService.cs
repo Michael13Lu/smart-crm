@@ -10,11 +10,12 @@ namespace SmartCRM.API.Services;
 public sealed record LeadSearchRunResult(int Fetched, int Matched, int Added, int Updated, int Notified);
 
 /// <summary>
-/// Client search: pulls open listings from the platforms, keeps the ones that match the settings,
-/// stores them as JobLeads and sends a Telegram alert for new listings that score high enough.
+/// Client search: pulls open listings from the platforms (once for everyone) and from each user's own
+/// job-alert mailbox, keeps the ones that match that user's settings, stores them as that user's JobLeads
+/// and sends the user a Telegram alert for new listings that score high enough.
 /// </summary>
 public sealed class LeadSearchService(
-    AppDbContext db, IEnumerable<IJobFeed> feeds, ITelegramClient telegram, ILogger<LeadSearchService> log)
+    AppDbContext db, IEnumerable<IJobFeed> feeds, ITelegramClient telegram, JobMailService mail, ILogger<LeadSearchService> log)
 {
     /// <summary>New and skipped listings older than this are removed, so the table stays small.</summary>
     public static readonly TimeSpan KeepFor = TimeSpan.FromDays(30);
@@ -24,115 +25,150 @@ public sealed class LeadSearchService(
     private static readonly Dictionary<string, DateTime> LastFetched = [];
     private static readonly string? AppUrl = Environment.GetEnvironmentVariable("FRONTEND_URL")?.TrimEnd('/');
 
-    public async Task<LeadSearchSettings> GetSettingsAsync(CancellationToken ct = default)
+    /// <summary>The user's settings; made with the defaults on the first visit.</summary>
+    public async Task<LeadSearchSettings> GetSettingsAsync(string userId, CancellationToken ct = default)
     {
-        var s = await db.LeadSearchSettings.FirstOrDefaultAsync(x => x.Id == LeadSearchSettings.SingletonId, ct);
+        var s = await db.LeadSearchSettings.FirstOrDefaultAsync(x => x.UserId == userId, ct);
         if (s is not null) return s;
-        s = new LeadSearchSettings();
+        s = new LeadSearchSettings { UserId = userId };
         db.LeadSearchSettings.Add(s);
         await db.SaveChangesAsync(ct);
         return s;
     }
 
-    /// <summary>One search pass over every platform. Runs one at a time; a second call waits.</summary>
-    public async Task<LeadSearchRunResult> RunAsync(DateTime nowUtc, bool force = false, CancellationToken ct = default)
+    /// <summary>
+    /// One search pass for every user whose search is on (with <paramref name="force"/>: also when it is off),
+    /// or only for <paramref name="userId"/>. Runs one at a time; a second call waits.
+    /// </summary>
+    public async Task<LeadSearchRunResult> RunAsync(DateTime nowUtc, bool force = false, CancellationToken ct = default,
+        string? userId = null)
     {
         await RunLock.WaitAsync(ct);
         try
         {
-            var settings = await GetSettingsAsync(ct);
-            if (!settings.Enabled && !force) return new(0, 0, 0, 0, 0);
-            var criteria = LeadCriteria.From(settings);
+            var query = db.LeadSearchSettings.Include(s => s.User).AsQueryable();
+            if (userId is not null) query = query.Where(s => s.UserId == userId);
+            var people = (await query.ToListAsync(ct)).Where(s => s.User!.IsActive && (force || s.Enabled)).ToList();
+            if (people.Count == 0) return new(0, 0, 0, 0, 0);
+            var plans = people.Select(s => (Settings: s, Criteria: LeadCriteria.From(s))).ToList();
 
-            var fetched = 0; var matched = 0; var added = new List<JobLead>(); var updated = 0;
+            // The platforms are asked once, for everyone's skills together
+            var skills = plans.SelectMany(p => p.Criteria.Skills).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var fromFeeds = new List<FeedProject>();
             var errors = new List<string>();
             foreach (var feed in feeds)
             {
                 // A clock that went back (a run for another date) does not hold the platform back
                 if (LastFetched.TryGetValue(feed.Source, out var last) && nowUtc >= last && nowUtc - last < feed.Every) continue;
-                IReadOnlyList<FeedProject> projects;
                 try
                 {
-                    projects = await feed.FetchAsync(criteria.Skills, ct);
+                    fromFeeds.AddRange(await feed.FetchAsync(skills, ct));
                     LastFetched[feed.Source] = nowUtc;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     log.LogWarning("Client search: {Source} failed: {Error}", feed.Source, ex.Message);
                     errors.Add($"{feed.Source}: {ex.GetType().Name}");
-                    continue;
                 }
-                fetched += projects.Count;
+            }
 
-                var ids = projects.Select(p => p.ExternalId).ToList();
-                var known = await db.JobLeads.Where(l => l.Source == feed.Source && ids.Contains(l.ExternalId))
-                    .ToDictionaryAsync(l => l.ExternalId, ct);
-
-                foreach (var p in projects)
+            var total = new LeadSearchRunResult(0, 0, 0, 0, 0);
+            foreach (var (settings, criteria) in plans)
+            {
+                var projects = new List<FeedProject>(fromFeeds);
+                var userErrors = new List<string>(errors);
+                // The user's own mailbox: job alerts from platforms that have no open API
+                if (await mail.ReadAsync(settings.UserId, nowUtc, ct) is { } read)
                 {
-                    if (known.TryGetValue(p.ExternalId, out var lead))
-                    {
-                        // Already listed: the numbers that change are refreshed and the listing is scored again,
-                        // so "very few bids (3)" does not stay on a listing that now has 67.
-                        var again = LeadScorer.Evaluate(p, criteria, nowUtc, rescoring: true);
-                        var (score, reasons) = again.Keep
-                            ? (again.Score, Cut(string.Join("; ", again.Reasons), 1000))
-                            : (0, Cut("no longer fits: " + again.DropReason, 1000));
-                        var budgetType = BudgetType(p);
-                        if (lead.BidCount != p.BidCount || lead.AverageBid != p.AverageBid
-                            || lead.Score != score || lead.ScoreReasons != reasons
-                            || lead.BudgetType != budgetType || lead.BudgetMin != p.BudgetMin || lead.BudgetMax != p.BudgetMax
-                            || lead.BudgetUsd != p.BudgetUsd)
-                        {
-                            lead.BidCount = p.BidCount;
-                            lead.AverageBid = p.AverageBid;
-                            // A pay read from the text later (a newer version of the reader) reaches listings already found
-                            lead.BudgetType = budgetType;
-                            lead.BudgetMin = p.BudgetMin;
-                            lead.BudgetMax = p.BudgetMax;
-                            lead.BudgetUsd = p.BudgetUsd;
-                            lead.Currency = Cut(p.Currency.ToUpperInvariant(), 3)!;
-                            lead.Score = score;
-                            lead.ScoreReasons = reasons;
-                            lead.UpdatedAt = nowUtc;
-                            updated++;
-                        }
-                        continue;
-                    }
-
-                    var verdict = LeadScorer.Evaluate(p, criteria, nowUtc);
-                    if (!verdict.Keep) continue;
-                    matched++;
-                    lead = ToLead(p, verdict, nowUtc);
-                    db.JobLeads.Add(lead);
-                    added.Add(lead);
+                    projects.AddRange(read.Projects);
+                    if (read.Error is not null) userErrors.Add("Mail: " + read.Error);
                 }
+
+                var (matched, added, updated) = await StoreAsync(settings.UserId, criteria, projects, nowUtc, ct);
+                await db.SaveChangesAsync(ct);
+
+                var notified = settings.NotifyTelegram
+                    ? await NotifyAsync(settings.User!, added.Where(l => l.Score >= settings.NotifyMinScore).ToList(), nowUtc, ct)
+                    : 0;
+
+                settings.LastRunAt = nowUtc;
+                settings.LastRunSummary = $"{projects.Count} checked, {added.Count} new, {notified} sent to Telegram";
+                settings.LastError = userErrors.Count > 0 ? Cut(string.Join("; ", userErrors), 500) : null;
+                await db.SaveChangesAsync(ct);
+                if (added.Count > 0) log.LogInformation("Client search for user {UserId}: {Summary}", settings.UserId, settings.LastRunSummary);
+
+                total = new(total.Fetched + projects.Count, total.Matched + matched, total.Added + added.Count,
+                    total.Updated + updated, total.Notified + notified);
             }
 
             var cutoff = nowUtc - KeepFor;
             await db.JobLeads
                 .Where(l => (l.Status == JobLeadStatus.New || l.Status == JobLeadStatus.Skipped) && l.ProjectId == null && l.FoundAt < cutoff)
                 .ExecuteDeleteAsync(ct);
-
-            await db.SaveChangesAsync(ct);
-
-            var notified = settings.NotifyTelegram
-                ? await NotifyAsync(added.Where(l => l.Score >= settings.NotifyMinScore).ToList(), nowUtc, ct)
-                : 0;
-
-            settings.LastRunAt = nowUtc;
-            settings.LastRunSummary = $"{fetched} checked, {added.Count} new, {notified} sent to Telegram";
-            settings.LastError = errors.Count > 0 ? string.Join("; ", errors) : null;
-            await db.SaveChangesAsync(ct);
-
-            if (added.Count > 0) log.LogInformation("Client search: {Summary}", settings.LastRunSummary);
-            return new(fetched, matched, added.Count, updated, notified);
+            return total;
         }
         finally { RunLock.Release(); }
     }
 
-    private static JobLead ToLead(FeedProject p, LeadVerdict v, DateTime now) => new()
+    /// <summary>Adds the user's new matching listings and refreshes the ones they already have. The caller saves.</summary>
+    private async Task<(int Matched, List<JobLead> Added, int Updated)> StoreAsync(
+        string userId, LeadCriteria criteria, List<FeedProject> projects, DateTime nowUtc, CancellationToken ct)
     {
+        var matched = 0; var added = new List<JobLead>(); var updated = 0;
+        foreach (var bySource in projects.GroupBy(p => p.Source))
+        {
+            var source = bySource.Key;
+            var ids = bySource.Select(p => p.ExternalId).Distinct().ToList();
+            var known = await db.JobLeads.Where(l => l.UserId == userId && l.Source == source && ids.Contains(l.ExternalId))
+                .ToDictionaryAsync(l => l.ExternalId, ct);
+
+            foreach (var p in bySource)
+            {
+                if (known.TryGetValue(p.ExternalId, out var lead))
+                {
+                    // Already listed: the numbers that change are refreshed and the listing is scored again,
+                    // so "very few bids (3)" does not stay on a listing that now has 67.
+                    var again = LeadScorer.Evaluate(p, criteria, nowUtc, rescoring: true);
+                    var (score, reasons) = again.Keep
+                        ? (again.Score, Cut(string.Join("; ", again.Reasons), 1000))
+                        : (0, Cut("no longer fits: " + again.DropReason, 1000));
+                    var budgetType = BudgetType(p);
+                    if (lead.BidCount != p.BidCount || lead.AverageBid != p.AverageBid
+                        || lead.Score != score || lead.ScoreReasons != reasons
+                        || lead.BudgetType != budgetType || lead.BudgetMin != p.BudgetMin || lead.BudgetMax != p.BudgetMax
+                        || lead.BudgetUsd != p.BudgetUsd)
+                    {
+                        lead.BidCount = p.BidCount;
+                        lead.AverageBid = p.AverageBid;
+                        // A pay read from the text later (a newer version of the reader) reaches listings already found
+                        lead.BudgetType = budgetType;
+                        lead.BudgetMin = p.BudgetMin;
+                        lead.BudgetMax = p.BudgetMax;
+                        lead.BudgetUsd = p.BudgetUsd;
+                        lead.Currency = Cut(p.Currency.ToUpperInvariant(), 3)!;
+                        lead.Score = score;
+                        lead.ScoreReasons = reasons;
+                        lead.UpdatedAt = nowUtc;
+                        updated++;
+                    }
+                    continue;
+                }
+
+                var verdict = LeadScorer.Evaluate(p, criteria, nowUtc);
+                if (!verdict.Keep) continue;
+                matched++;
+                lead = ToLead(userId, p, verdict, nowUtc);
+                db.JobLeads.Add(lead);
+                known[p.ExternalId] = lead; // the same job twice in one pass (two emails) is stored once
+                added.Add(lead);
+            }
+        }
+        return (matched, added, updated);
+    }
+
+    private static JobLead ToLead(string userId, FeedProject p, LeadVerdict v, DateTime now) => new()
+    {
+        UserId = userId,
         Source = p.Source,
         ExternalId = p.ExternalId,
         Url = Cut(p.Url, 1000)!,
@@ -160,25 +196,19 @@ public sealed class LeadSearchService(
         _ => "fixed",
     };
 
-    /// <summary>Telegram alert to every active Admin/Manager with a linked chat. Returns listings sent.</summary>
-    private async Task<int> NotifyAsync(List<JobLead> leads, DateTime now, CancellationToken ct)
+    /// <summary>Telegram alert to the user, if they are an active Admin/Manager with a linked chat. Returns listings sent.</summary>
+    private async Task<int> NotifyAsync(ApplicationUser user, List<JobLead> leads, DateTime now, CancellationToken ct)
     {
-        if (leads.Count == 0 || !telegram.IsConfigured) return 0;
-
-        var managerIds = (await db.UserRoles.Join(db.Roles, ur => ur.RoleId, r => r.Id, (ur, r) => new { ur.UserId, r.Name })
-            .Where(x => x.Name == "Admin" || x.Name == "Manager").Select(x => x.UserId).ToListAsync(ct)).ToHashSet();
-        var chats = (await db.Users.Where(u => u.IsActive && u.TelegramChatId != null).ToListAsync(ct))
-            .Where(u => managerIds.Contains(u.Id)).Select(u => u.TelegramChatId!.Value).Distinct().ToList();
-        if (chats.Count == 0) return 0;
+        if (leads.Count == 0 || !telegram.IsConfigured || !user.IsActive || user.TelegramChatId is not { } chat) return 0;
+        var manager = await db.UserRoles.Join(db.Roles, ur => ur.RoleId, r => r.Id, (ur, r) => new { ur.UserId, r.Name })
+            .AnyAsync(x => x.UserId == user.Id && (x.Name == "Admin" || x.Name == "Manager"), ct);
+        if (!manager) return 0;
 
         var top = leads.OrderByDescending(l => l.Score).Take(MaxAlertsPerRun).ToList();
-        var message = BuildAlert(top, leads.Count, now);
-        var delivered = false;
-        foreach (var chat in chats)
-            delivered |= await telegram.SendMessageAsync(chat, message, ct);
-        if (!delivered) return 0;
+        if (!await telegram.SendMessageAsync(chat, BuildAlert(top, leads.Count, now), ct)) return 0;
 
         foreach (var l in top) l.NotifiedAt = now;
+        await db.SaveChangesAsync(ct);
         return top.Count;
     }
 

@@ -9,20 +9,22 @@ namespace SmartCRM.API.Services;
 /// <summary>"What to do now": shared by the Today page and the Telegram morning digest.</summary>
 public static class AgendaBuilder
 {
-    public static async Task<AgendaDto> BuildAsync(AppDbContext db, DateTime now, DateTime end)
+    /// <summary>The user's own orders only; tasks tied to someone else's order are left out.</summary>
+    public static async Task<AgendaDto> BuildAsync(AppDbContext db, string userId, DateTime now, DateTime end)
     {
         // Read/unread is only about the bell notification. The work is still pending until the date
         // moves or the status changes (which rewrites or removes the reminder), so both count here.
         var reminders = await db.Reminders.AsNoTracking()
             .Include(r => r.Project)
-            .Where(r => r.RemindAt <= end
+            .Where(r => r.RemindAt <= end && r.Project.OwnerId == userId
                         && r.Project.Status != ProjectStatus.Paid && r.Project.Status != ProjectStatus.Lost)
             .OrderBy(r => r.DueAt)
             .ToListAsync();
 
         var tasks = await db.Tasks.AsNoTracking()
             .Include(t => t.RelatedProject)
-            .Where(t => t.Status != Core.Entities.TaskStatus.Done && t.DueDate != null && t.DueDate <= end)
+            .Where(t => t.Status != Core.Entities.TaskStatus.Done && t.DueDate != null && t.DueDate <= end
+                        && (t.RelatedProjectId == null || t.RelatedProject!.OwnerId == userId))
             .OrderBy(t => t.DueDate)
             .ToListAsync();
 
@@ -55,7 +57,7 @@ public static class AgendaBuilder
             .Include(p => p.Reminders)
             .Include(p => p.LogEntries).ThenInclude(e => e.CreatedBy)
             .AsSplitQuery()
-            .Where(p => p.Status == ProjectStatus.BidSent || p.Status == ProjectStatus.Delivered)
+            .Where(p => p.OwnerId == userId && (p.Status == ProjectStatus.BidSent || p.Status == ProjectStatus.Delivered))
             .ToListAsync();
 
         return new AgendaDto(

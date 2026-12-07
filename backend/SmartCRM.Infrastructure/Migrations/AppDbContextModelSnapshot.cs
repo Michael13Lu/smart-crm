@@ -448,16 +448,66 @@ namespace SmartCRM.Infrastructure.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
 
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ProjectId");
 
-                    b.HasIndex("Source", "ExternalId")
+                    b.HasIndex("UserId", "Source", "ExternalId")
                         .IsUnique();
 
-                    b.HasIndex("Status", "FoundAt");
+                    b.HasIndex("UserId", "Status", "FoundAt");
 
                     b.ToTable("JobLeads");
+                });
+
+            modelBuilder.Entity("SmartCRM.Core.Entities.JobMailbox", b =>
+                {
+                    b.Property<string>("UserId")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Address")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("LastCheckedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("LastResult")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<long?>("LastUid")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("PasswordCipher")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<long?>("UidValidity")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("JobMailboxes");
                 });
 
             modelBuilder.Entity("SmartCRM.Core.Entities.Lead", b =>
@@ -510,8 +560,8 @@ namespace SmartCRM.Infrastructure.Migrations
 
             modelBuilder.Entity("SmartCRM.Core.Entities.LeadSearchSettings", b =>
                 {
-                    b.Property<int>("Id")
-                        .HasColumnType("integer");
+                    b.Property<string>("UserId")
+                        .HasColumnType("text");
 
                     b.Property<bool>("Enabled")
                         .HasColumnType("boolean");
@@ -562,7 +612,7 @@ namespace SmartCRM.Infrastructure.Migrations
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)");
 
-                    b.HasKey("Id");
+                    b.HasKey("UserId");
 
                     b.ToTable("LeadSearchSettings");
                 });
@@ -663,6 +713,10 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.Property<DateTime?>("NextContactAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("OwnerId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
                     b.Property<decimal?>("PaidAmount")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
@@ -728,6 +782,8 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.HasIndex("LeadId");
 
                     b.HasIndex("Status");
+
+                    b.HasIndex("OwnerId", "UpdatedAt");
 
                     b.ToTable("Projects");
                 });
@@ -1608,7 +1664,26 @@ namespace SmartCRM.Infrastructure.Migrations
                         .HasForeignKey("ProjectId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("SmartCRM.Core.Entities.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
                     b.Navigation("Project");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("SmartCRM.Core.Entities.JobMailbox", b =>
+                {
+                    b.HasOne("SmartCRM.Core.Entities.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("SmartCRM.Core.Entities.Lead", b =>
@@ -1621,6 +1696,17 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.Navigation("AssignedTo");
                 });
 
+            modelBuilder.Entity("SmartCRM.Core.Entities.LeadSearchSettings", b =>
+                {
+                    b.HasOne("SmartCRM.Core.Entities.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("SmartCRM.Core.Entities.Project", b =>
                 {
                     b.HasOne("SmartCRM.Core.Entities.Lead", "Lead")
@@ -1628,7 +1714,15 @@ namespace SmartCRM.Infrastructure.Migrations
                         .HasForeignKey("LeadId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("SmartCRM.Core.Entities.ApplicationUser", "Owner")
+                        .WithMany()
+                        .HasForeignKey("OwnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.Navigation("Lead");
+
+                    b.Navigation("Owner");
                 });
 
             modelBuilder.Entity("SmartCRM.Core.Entities.ProjectLogEntry", b =>

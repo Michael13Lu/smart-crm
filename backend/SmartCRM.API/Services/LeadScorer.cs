@@ -116,8 +116,8 @@ public static class LeadScorer
         var location = WorkerLocation.Check(p.WorkerRegions, $"{p.Title}\n{p.Description}");
 
         var skills = p.Skills.Where(s => c.Skills.Contains(s, StringComparer.OrdinalIgnoreCase)).ToList();
-        // Job boards tag openings their own way: a search skill named in the text counts as well
-        if (p.IsJobAd)
+        // Job boards tag openings their own way, and emails carry no tags: a search skill named in the text counts as well
+        if (p.IsJobAd || p.SkillsFromText)
             skills.AddRange(c.Skills.Where(s => !skills.Contains(s, StringComparer.OrdinalIgnoreCase)
                                                 && SkillNames(s).Any(n => HasWord(text, n) || HasWord(tags, n))));
         var keywords = c.Keywords.Where(k => HasWord(text, k)).ToList();

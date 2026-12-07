@@ -46,6 +46,19 @@ export interface FindWorkSettings {
   lastError?: string | null;
 }
 
+/** The user's own job-alert mailbox. The app password is never sent back, only whether one is saved. */
+export interface JobMailbox {
+  connected: boolean;
+  address?: string | null;
+  enabled: boolean;
+  hasPassword: boolean;
+  /** The server has its encryption key: a mailbox can be connected. */
+  serverReady: boolean;
+  lastCheckedAt?: string | null;
+  lastResult?: string | null;
+  lastError?: string | null;
+}
+
 export interface RunResult { fetched: number; matched: number; added: number; updated: number; notified: number }
 
 export const findWorkService = {
@@ -83,5 +96,22 @@ export const findWorkService = {
   async saveSettings(s: FindWorkSettings): Promise<FindWorkSettings> {
     const { data } = await api.put<FindWorkSettings>("/api/find-work/settings", s);
     return data;
+  },
+  async mailbox(): Promise<JobMailbox> {
+    const { data } = await api.get<JobMailbox>("/api/find-work/mailbox");
+    return data;
+  },
+  /** appPassword: empty keeps the saved one. */
+  async saveMailbox(address: string, appPassword: string, enabled: boolean): Promise<JobMailbox> {
+    const { data } = await api.put<JobMailbox>("/api/find-work/mailbox", { address, appPassword, enabled });
+    return data;
+  },
+  /** Reads the mailbox now (together with the user's search). */
+  async checkMailbox(): Promise<JobMailbox> {
+    const { data } = await api.post<JobMailbox>("/api/find-work/mailbox/check");
+    return data;
+  },
+  async deleteMailbox(): Promise<void> {
+    await api.delete("/api/find-work/mailbox");
   },
 };

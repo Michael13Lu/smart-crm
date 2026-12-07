@@ -28,7 +28,7 @@ import type { ProjectDetail as Project, ProjectStatus } from "@/types";
 
 export function ProjectDetail({ id }: { id: string }) {
   const router = useRouter();
-  const { isManager, isAdmin } = useAuth();
+  const { isManager } = useAuth();
   const [project, setProject] = useState<Project | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -135,7 +135,7 @@ export function ProjectDetail({ id }: { id: string }) {
                   <Pencil className="w-3.5 h-3.5" /> Edit
                 </button>
               )}
-              {isAdmin && (
+              {isManager && (
                 <button onClick={handleDelete} title="Delete order"
                   className="p-2 rounded-xl border border-gray-200 text-gray-400 hover:text-red-600 hover:border-red-200 hover:bg-red-50">
                   <Trash2 className="w-4 h-4" />

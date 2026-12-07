@@ -50,14 +50,16 @@ public class ProjectsTests(CrmApp app) : IClassFixture<CrmApp>
     }
 
     [Fact]
-    public async Task Only_an_admin_can_delete_an_order()
+    public async Task Only_the_owner_can_delete_an_order()
     {
         var (manager, project) = await CreateOrder("USD", 100);
-        Assert.Equal(HttpStatusCode.Forbidden, (await manager.DeleteAsync($"/api/projects/{project.Id}")).StatusCode);
-
         var admin = await app.ClientFor(CrmApp.Admin);
-        Assert.True((await admin.DeleteAsync($"/api/projects/{project.Id}")).IsSuccessStatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync($"/api/projects/{project.Id}")).StatusCode);
+        var viewer = await app.ClientFor(CrmApp.Viewer);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.DeleteAsync($"/api/projects/{project.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.DeleteAsync($"/api/projects/{project.Id}")).StatusCode);
+
+        Assert.True((await manager.DeleteAsync($"/api/projects/{project.Id}")).IsSuccessStatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await manager.GetAsync($"/api/projects/{project.Id}")).StatusCode);
     }
 
     [Fact]

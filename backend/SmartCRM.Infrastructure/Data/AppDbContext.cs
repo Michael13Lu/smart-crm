@@ -27,6 +27,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<PlacesUsage> PlacesUsage => Set<PlacesUsage>();
     public DbSet<PlacesSettings> PlacesSettings => Set<PlacesSettings>();
     public DbSet<LeadSearchSettings> LeadSearchSettings => Set<LeadSearchSettings>();
+    public DbSet<JobMailbox> JobMailboxes => Set<JobMailbox>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -123,6 +124,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Ignore(x => x.IsClosed);
             e.Ignore(x => x.IsWorkDone);
             e.HasIndex(x => x.Status);
+            e.Property(x => x.OwnerId).IsRequired();
+            e.HasIndex(x => new { x.OwnerId, x.UpdatedAt });
+            e.HasOne(x => x.Owner).WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Lead)
              .WithMany(l => l.Projects)
              .HasForeignKey(x => x.LeadId)
@@ -305,21 +309,33 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.AverageBid).HasPrecision(18, 2);
             e.Property(x => x.ScoreReasons).HasMaxLength(1000);
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
-            e.HasIndex(x => new { x.Source, x.ExternalId }).IsUnique();
-            e.HasIndex(x => new { x.Status, x.FoundAt });
+            e.Property(x => x.UserId).IsRequired();
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.UserId, x.Source, x.ExternalId }).IsUnique();
+            e.HasIndex(x => new { x.UserId, x.Status, x.FoundAt });
             e.HasOne(x => x.Project).WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.SetNull);
         });
 
         builder.Entity<LeadSearchSettings>(e =>
         {
-            e.HasKey(x => x.Id);
-            e.Property(x => x.Id).ValueGeneratedNever();
+            e.HasKey(x => x.UserId);
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
             e.Property(x => x.Skills).HasMaxLength(2000);
             e.Property(x => x.Keywords).HasMaxLength(2000);
             e.Property(x => x.StopWords).HasMaxLength(2000);
             e.Property(x => x.MinBudgetUsd).HasPrecision(18, 2);
             e.Property(x => x.MinHourlyUsd).HasPrecision(18, 2);
             e.Property(x => x.LastRunSummary).HasMaxLength(500);
+            e.Property(x => x.LastError).HasMaxLength(500);
+        });
+
+        builder.Entity<JobMailbox>(e =>
+        {
+            e.HasKey(x => x.UserId);
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.Address).HasMaxLength(254).IsRequired();
+            e.Property(x => x.PasswordCipher).HasMaxLength(500).IsRequired();
+            e.Property(x => x.LastResult).HasMaxLength(500);
             e.Property(x => x.LastError).HasMaxLength(500);
         });
 

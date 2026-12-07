@@ -253,6 +253,7 @@ public static class DbSeeder
 
         var portal = new Project
         {
+            OwnerId = admin!.Id,
             Title = "Acme — customer portal (Next.js + .NET)",
             Requirements = "Customer portal: login, order history, invoices as PDF, support tickets. Mobile-friendly.",
             ExpectedResult = "Portal deployed on the client's domain, with admin guide.",
@@ -295,6 +296,7 @@ public static class DbSeeder
 
         var landing = new Project
         {
+            OwnerId = admin!.Id,
             Title = "Initech — landing page + lead form",
             Requirements = "One-page site with lead form sent to CRM, SEO basics.",
             ExpectedResult = "Live landing page with the form connected to the CRM.",
@@ -332,6 +334,7 @@ public static class DbSeeder
 
         var bid = new Project
         {
+            OwnerId = admin!.Id,
             Title = "Globex — inventory dashboard",
             Requirements = "Internal dashboard for stock levels with alerts.",
             Status = ProjectStatus.BidSent,

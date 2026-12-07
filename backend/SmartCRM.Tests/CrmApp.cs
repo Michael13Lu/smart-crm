@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
@@ -46,6 +47,8 @@ public sealed class CrmApp : WebApplicationFactory<Program>, IAsyncLifetime
         Environment.SetEnvironmentVariable("ConnectionStrings__DefaultConnection", cs);
         Environment.SetEnvironmentVariable("TELEGRAM_DIGEST_WORKER", "false"); // tests call the digest directly
         Environment.SetEnvironmentVariable("LEAD_SEARCH_WORKER", "false");     // and the client search
+        // A throwaway key for the mailbox passwords of this test run
+        Environment.SetEnvironmentVariable("MAIL_SECRET_KEY", Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)));
     }
 
     /// <summary>Records what the bot would send instead of calling Telegram.</summary>
@@ -53,6 +56,9 @@ public sealed class CrmApp : WebApplicationFactory<Program>, IAsyncLifetime
 
     /// <summary>Listings the client search "finds" instead of calling Freelancer.com.</summary>
     public FakeJobFeed Feed { get; } = new();
+
+    /// <summary>Job-alert emails the mailbox "has" instead of Gmail.</summary>
+    public FakeMailbox Mailbox { get; } = new();
 
     /// <summary>Websites the outreach check "opens" instead of the internet.</summary>
     public FakeSiteFetcher Sites { get; } = new();
@@ -71,6 +77,8 @@ public sealed class CrmApp : WebApplicationFactory<Program>, IAsyncLifetime
             services.AddSingleton<ITelegramClient>(Telegram);
             services.RemoveAll<IJobFeed>();
             services.AddSingleton<IJobFeed>(Feed);
+            services.RemoveAll<IMailboxReader>();
+            services.AddSingleton<IMailboxReader>(Mailbox);
             services.RemoveAll<ISiteFetcher>();
             services.AddSingleton<ISiteFetcher>(Sites);
             services.RemoveAll<IAddressSource>();
@@ -104,6 +112,14 @@ public sealed class CrmApp : WebApplicationFactory<Program>, IAsyncLifetime
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         await action(db);
         await db.SaveChangesAsync();
+    }
+
+    /// <summary>The id of a demo user.</summary>
+    public async Task<string> UserId(string email)
+    {
+        using var scope = Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        return await db.Users.Where(u => u.Email == email).Select(u => u.Id).SingleAsync();
     }
 
     /// <summary>A client signed in as the given user.</summary>

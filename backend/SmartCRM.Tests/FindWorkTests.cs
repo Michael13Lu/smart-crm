@@ -17,16 +17,27 @@ public class FindWorkTests(CrmApp app) : IClassFixture<CrmApp>
 
     private static string Id() => Guid.NewGuid().ToString("N")[..10];
 
-    private async Task<LeadSearchRunResult> Run()
+    /// <summary>One search for one user (the admin unless named); their settings are made first, as on a first visit.</summary>
+    private async Task<LeadSearchRunResult> Run(string email = CrmApp.Admin)
     {
+        var userId = await Ensure(email);
         using var scope = app.Services.CreateScope();
-        return await scope.ServiceProvider.GetRequiredService<LeadSearchService>().RunAsync(DateTime.UtcNow, force: true);
+        return await scope.ServiceProvider.GetRequiredService<LeadSearchService>().RunAsync(DateTime.UtcNow, force: true, userId: userId);
+    }
+
+    private async Task<string> Ensure(string email)
+    {
+        var userId = await app.UserId(email);
+        using var scope = app.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<LeadSearchService>().GetSettingsAsync(userId);
+        return userId;
     }
 
     [Fact]
     public async Task A_platform_is_not_asked_more_often_than_it_allows()
     {
         // A feed of its own, so other tests' runs do not move its clock
+        await Ensure(CrmApp.Admin);
         using var scope = app.Services.CreateScope();
         var feed = new FakeJobFeed { Source = "Slow" + Id(), Every = TimeSpan.FromHours(1) };
         var search = ActivatorUtilities.CreateInstance<LeadSearchService>(scope.ServiceProvider, (IEnumerable<IJobFeed>)new List<IJobFeed> { feed });
@@ -150,7 +161,7 @@ public class FindWorkTests(CrmApp app) : IClassFixture<CrmApp>
     }
 
     [Fact]
-    public async Task Telegram_alert_goes_to_linked_managers_once_for_good_listings()
+    public async Task Telegram_alert_goes_to_the_user_once_for_good_listings()
     {
         await LinkTelegram(CrmApp.Manager, 8101);
         var strong = Id(); var weak = Id();
@@ -160,7 +171,7 @@ public class FindWorkTests(CrmApp app) : IClassFixture<CrmApp>
             Listing(weak, $"Some C# job {weak}", bids: 35, hoursAgo: 30, max: 100),
         ]);
 
-        var result = await Run();
+        var result = await Run(CrmApp.Manager);
         Assert.Equal(2, result.Added);
         Assert.Equal(1, result.Notified);
         var message = Assert.Single(app.Telegram.To(8101), m => m.Contains(strong));
@@ -169,10 +180,16 @@ public class FindWorkTests(CrmApp app) : IClassFixture<CrmApp>
         Assert.Contains("https://example.com/projects/" + strong, message);
         Assert.DoesNotContain(weak, message);
 
-        await Run();
+        await Run(CrmApp.Manager);
         Assert.Single(app.Telegram.To(8101), m => m.Contains(strong)); // not sent again
 
         await app.WithDb(async db => Assert.NotNull((await db.JobLeads.SingleAsync(l => l.ExternalId == strong)).NotifiedAt));
+
+        // The admin's own search alerts the admin, not the manager
+        await LinkTelegram(CrmApp.Admin, 8102);
+        await Run();
+        Assert.Single(app.Telegram.To(8101), m => m.Contains(strong));
+        Assert.Single(app.Telegram.To(8102), m => m.Contains(strong));
     }
 
     [Fact]
@@ -182,9 +199,10 @@ public class FindWorkTests(CrmApp app) : IClassFixture<CrmApp>
         app.Feed.Projects.Clear();
         app.Feed.Projects.Add(Listing(id, $"Access database to web {id}", ["Microsoft Access"], currency: "INR", rate: 0.012m, max: 30000,
             description: "Move our Access app online"));
+        var managerId = await Ensure(CrmApp.Manager);
         await app.WithDb(async db =>
-            (await db.LeadSearchSettings.SingleAsync()).Skills += "\nMicrosoft Access");
-        await Run();
+            (await db.LeadSearchSettings.SingleAsync(s => s.UserId == managerId)).Skills += "\nMicrosoft Access");
+        await Run(CrmApp.Manager);
 
         var manager = await app.ClientFor(CrmApp.Manager);
         var lead = (await Leads(manager)).Single(l => l.Title.Contains(id));

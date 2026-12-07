@@ -29,14 +29,24 @@ public record SaveFindWorkSettingsRequest(
 
 public record UpdateJobLeadRequest(JobLeadStatus Status);
 
+/// <summary>The user's job-alert mailbox. The password is never sent back: only whether one is saved.</summary>
+public record JobMailboxDto(
+    bool Connected, string? Address, bool Enabled, bool HasPassword, bool ServerReady,
+    DateTime? LastCheckedAt, string? LastResult, string? LastError);
+
+/// <summary><paramref name="AppPassword"/>: empty keeps the saved one.</summary>
+public record SaveJobMailboxRequest(string Address, string? AppPassword, bool Enabled);
+
 /// <summary>
-/// Client search ("Find work"): listings found on freelance platforms, their status,
-/// turning one into an order, and the search settings.
+/// Client search ("Find work"): listings found on freelance platforms and in the user's job-alert mailbox,
+/// their status, turning one into an order, the search settings and the mailbox.
+/// Everything here is the signed-in user's own: nobody, an admin included, sees another user's listings or mailbox.
 /// </summary>
 [ApiController]
 [Route("api/find-work")]
 [Authorize]
-public class FindWorkController(AppDbContext db, LeadSearchService search, IActivityLogRepository activity) : ControllerBase
+public class FindWorkController(AppDbContext db, LeadSearchService search, IActivityLogRepository activity, SecretBox secrets)
+    : ControllerBase
 {
     private string CurrentUserId =>
         User.FindFirstValue(ClaimTypes.NameIdentifier)
@@ -56,7 +66,7 @@ public class FindWorkController(AppDbContext db, LeadSearchService search, IActi
         [FromQuery] string? status, [FromQuery] string? search, [FromQuery] string? sort, [FromQuery] string? source,
         [FromQuery] int limit = 200)
     {
-        var query = db.JobLeads.AsNoTracking();
+        var query = Mine().AsNoTracking();
         if (!string.IsNullOrWhiteSpace(source)) query = query.Where(l => l.Source == source);
         if (!string.IsNullOrEmpty(status) && Enum.TryParse<JobLeadStatus>(status, true, out var s))
             query = query.Where(l => l.Status == s);
@@ -91,7 +101,7 @@ public class FindWorkController(AppDbContext db, LeadSearchService search, IActi
     [Authorize(Roles = "Admin,Manager")]
     public async Task<ActionResult<JobLeadDto>> Update(Guid id, [FromBody] UpdateJobLeadRequest r)
     {
-        var lead = await db.JobLeads.FirstOrDefaultAsync(l => l.Id == id);
+        var lead = await Mine().FirstOrDefaultAsync(l => l.Id == id);
         if (lead is null) return NotFound();
         lead.Status = r.Status;
         lead.UpdatedAt = DateTime.UtcNow;
@@ -104,14 +114,15 @@ public class FindWorkController(AppDbContext db, LeadSearchService search, IActi
     [Authorize(Roles = "Admin,Manager")]
     public async Task<ActionResult<JobLeadDto>> CreateOrder(Guid id)
     {
-        var lead = await db.JobLeads.FirstOrDefaultAsync(l => l.Id == id);
+        var lead = await Mine().FirstOrDefaultAsync(l => l.Id == id);
         if (lead is null) return NotFound();
-        if (lead.ProjectId is { } existing && await db.Projects.AnyAsync(p => p.Id == existing))
+        if (lead.ProjectId is { } existing && await db.Projects.AnyAsync(p => p.Id == existing && p.OwnerId == CurrentUserId))
             return Ok(ToDto(lead));
 
         var now = DateTime.UtcNow;
         var p = new Project
         {
+            OwnerId = CurrentUserId,
             Title = lead.Title,
             Requirements = lead.Description,
             NextAction = "Read the brief, check the client, decide on a bid",
@@ -146,10 +157,10 @@ public class FindWorkController(AppDbContext db, LeadSearchService search, IActi
     /// <summary>Platforms that have listings, for the filter.</summary>
     [HttpGet("sources")]
     public async Task<ActionResult<IEnumerable<string>>> GetSources() =>
-        Ok(await db.JobLeads.Select(l => l.Source).Distinct().OrderBy(s => s).ToListAsync());
+        Ok(await Mine().Select(l => l.Source).Distinct().OrderBy(s => s).ToListAsync());
 
     [HttpGet("settings")]
-    public async Task<ActionResult<FindWorkSettingsDto>> GetSettings() => Ok(ToDto(await search.GetSettingsAsync()));
+    public async Task<ActionResult<FindWorkSettingsDto>> GetSettings() => Ok(ToDto(await search.GetSettingsAsync(CurrentUserId)));
 
     [HttpPut("settings")]
     [Authorize(Roles = "Admin,Manager")]
@@ -162,7 +173,7 @@ public class FindWorkController(AppDbContext db, LeadSearchService search, IActi
         if (r.MaxAgeHours is < 1 or > 720) return BadRequest(new { message = "Max age must be between 1 and 720 hours." });
         if (r.NotifyMinScore is < 0 or > 100) return BadRequest(new { message = "Telegram score must be between 0 and 100." });
 
-        var s = await search.GetSettingsAsync();
+        var s = await search.GetSettingsAsync(CurrentUserId);
         s.Enabled = r.Enabled;
         s.Skills = Join(skills, 2000);
         s.Keywords = Join(LeadScorer.Lines(r.Keywords), 2000);
@@ -177,11 +188,89 @@ public class FindWorkController(AppDbContext db, LeadSearchService search, IActi
         return Ok(ToDto(s));
     }
 
-    /// <summary>Runs the search now (even when the automatic search is off).</summary>
+    /// <summary>Runs the user's search now (even when their automatic search is off), their mailbox included.</summary>
     [HttpPost("run")]
     [Authorize(Roles = "Admin,Manager")]
-    public async Task<ActionResult<LeadSearchRunResult>> Run(CancellationToken ct) =>
-        Ok(await search.RunAsync(DateTime.UtcNow, force: true, ct));
+    public async Task<ActionResult<LeadSearchRunResult>> Run(CancellationToken ct)
+    {
+        await search.GetSettingsAsync(CurrentUserId, ct);
+        return Ok(await search.RunAsync(DateTime.UtcNow, force: true, ct, CurrentUserId));
+    }
+
+    // ── The user's job-alert mailbox ─────────────────────────
+
+    [HttpGet("mailbox")]
+    public async Task<ActionResult<JobMailboxDto>> GetMailbox() =>
+        Ok(ToDto(await db.JobMailboxes.AsNoTracking().FirstOrDefaultAsync(b => b.UserId == CurrentUserId)));
+
+    /// <summary>Connects or changes the mailbox. The app password is stored encrypted and never shown again.</summary>
+    [HttpPut("mailbox")]
+    [Authorize(Roles = "Admin,Manager")]
+    public async Task<ActionResult<JobMailboxDto>> SaveMailbox([FromBody] SaveJobMailboxRequest r)
+    {
+        if (!secrets.IsConfigured)
+            return BadRequest(new { message = $"The server has no {SecretBox.KeyVariable} yet, so a mailbox cannot be connected." });
+        var address = (r.Address ?? "").Trim();
+        if (address.Length is < 6 or > 254 || !System.Net.Mail.MailAddress.TryCreate(address, out var parsed) || parsed.Address != address)
+            return BadRequest(new { message = "Enter the mailbox address, e.g. name.jobs@gmail.com." });
+        // Google shows the app password in groups of four: the spaces are not part of it
+        var password = string.Concat((r.AppPassword ?? "").Where(c => !char.IsWhiteSpace(c)));
+        if (password.Length > 200) return BadRequest(new { message = "That app password is too long." });
+
+        var box = await db.JobMailboxes.FirstOrDefaultAsync(b => b.UserId == CurrentUserId);
+        if (box is null)
+        {
+            if (password.Length == 0) return BadRequest(new { message = "Enter the app password of the mailbox." });
+            box = new JobMailbox { UserId = CurrentUserId };
+            db.JobMailboxes.Add(box);
+        }
+        if (!string.Equals(box.Address, address, StringComparison.OrdinalIgnoreCase))
+        {
+            if (password.Length == 0 && box.Address.Length > 0)
+                return BadRequest(new { message = "A new address needs its app password." });
+            // Another mailbox: start reading it from the beginning
+            box.LastUid = null;
+            box.UidValidity = null;
+            box.LastResult = null;
+            box.LastError = null;
+            box.LastCheckedAt = null;
+        }
+        box.Address = address;
+        if (password.Length > 0) box.PasswordCipher = secrets.Encrypt(password);
+        box.Enabled = r.Enabled;
+        box.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+        return Ok(ToDto(box));
+    }
+
+    /// <summary>Reads the mailbox now (with the user's search) and shows what happened.</summary>
+    [HttpPost("mailbox/check")]
+    [Authorize(Roles = "Admin,Manager")]
+    public async Task<ActionResult<JobMailboxDto>> CheckMailbox(CancellationToken ct)
+    {
+        if (!await db.JobMailboxes.AnyAsync(b => b.UserId == CurrentUserId, ct)) return NotFound();
+        await search.GetSettingsAsync(CurrentUserId, ct);
+        await search.RunAsync(DateTime.UtcNow, force: true, ct, CurrentUserId);
+        return Ok(ToDto(await db.JobMailboxes.AsNoTracking().FirstOrDefaultAsync(b => b.UserId == CurrentUserId, ct)));
+    }
+
+    /// <summary>Disconnects the mailbox: the address and the encrypted password are deleted.</summary>
+    [HttpDelete("mailbox")]
+    [Authorize(Roles = "Admin,Manager")]
+    public async Task<IActionResult> DeleteMailbox()
+    {
+        var box = await db.JobMailboxes.FirstOrDefaultAsync(b => b.UserId == CurrentUserId);
+        if (box is null) return NoContent();
+        db.JobMailboxes.Remove(box);
+        await db.SaveChangesAsync();
+        return NoContent();
+    }
+
+    private IQueryable<JobLead> Mine() => db.JobLeads.Where(l => l.UserId == CurrentUserId);
+
+    private JobMailboxDto ToDto(JobMailbox? b) => b is null
+        ? new(false, null, false, false, secrets.IsConfigured, null, null, null)
+        : new(true, b.Address, b.Enabled, b.PasswordCipher.Length > 0, secrets.IsConfigured, b.LastCheckedAt, b.LastResult, b.LastError);
 
     private static string Join(IReadOnlyList<string> items, int max)
     {

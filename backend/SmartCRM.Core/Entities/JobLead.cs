@@ -10,16 +10,21 @@ public enum JobLeadStatus
 }
 
 /// <summary>
-/// A project listing found on a freelance platform by the automatic client search.
+/// A project listing found on a freelance platform by the automatic client search, or read from the
+/// user's own job-alert mailbox. Every user has their own listings (scored by their own settings).
 /// Becomes an order (Project in "Found") only when the user decides so.
 /// </summary>
 public class JobLead
 {
     public Guid Id { get; set; } = Guid.NewGuid();
 
+    /// <summary>Whose listing this is: only this user sees it.</summary>
+    public string UserId { get; set; } = string.Empty;
+    public ApplicationUser? User { get; set; }
+
     /// <summary>Platform name, e.g. "Freelancer.com".</summary>
     public string Source { get; set; } = string.Empty;
-    /// <summary>The listing's id on the platform (unique per source).</summary>
+    /// <summary>The listing's id on the platform (unique per user and source).</summary>
     public string ExternalId { get; set; } = string.Empty;
     public string Url { get; set; } = string.Empty;
 
@@ -58,12 +63,13 @@ public class JobLead
     public Project? Project { get; set; }
 }
 
-/// <summary>Client search settings (a single row). Lists are stored one item per line.</summary>
+/// <summary>One user's client search settings. Lists are stored one item per line.</summary>
 public class LeadSearchSettings
 {
-    public const int SingletonId = 1;
+    /// <summary>Whose settings these are (one row per user, made on the first visit to Find work).</summary>
+    public string UserId { get; set; } = string.Empty;
+    public ApplicationUser? User { get; set; }
 
-    public int Id { get; set; } = SingletonId;
     public bool Enabled { get; set; } = true;
 
     /// <summary>Platform skill names to search in (Freelancer.com names, e.g. "C# Programming").</summary>
@@ -94,4 +100,31 @@ public class LeadSearchSettings
     public DateTime? LastRunAt { get; set; }
     public string? LastRunSummary { get; set; }
     public string? LastError { get; set; }
+}
+
+/// <summary>
+/// The user's own mailbox for job-alert emails from the platforms (Guru, PeoplePerHour, Upwork…).
+/// The app password is stored encrypted with a key that lives only in the server's environment;
+/// it is never sent back to the browser. The mailbox is opened read-only: nothing is marked, moved or deleted.
+/// </summary>
+public class JobMailbox
+{
+    public string UserId { get; set; } = string.Empty;
+    public ApplicationUser? User { get; set; }
+
+    public string Address { get; set; } = string.Empty;
+    /// <summary>The app password, encrypted (nonce + tag + cipher, base64).</summary>
+    public string PasswordCipher { get; set; } = string.Empty;
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>The last message read (IMAP UID) and the folder's UIDVALIDITY it belongs to.</summary>
+    public long? LastUid { get; set; }
+    public long? UidValidity { get; set; }
+
+    public DateTime? LastCheckedAt { get; set; }
+    public string? LastResult { get; set; }
+    public string? LastError { get; set; }
+
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }

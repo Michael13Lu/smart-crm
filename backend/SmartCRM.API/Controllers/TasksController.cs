@@ -29,7 +29,9 @@ public class TasksController(
         [FromQuery] string? assignedTo,
         [FromQuery] Guid? projectId)
     {
-        var all = await tasks.GetAllWithDetailsAsync();
+        // A task tied to another user's order belongs to that order: hidden like the order itself
+        var me = CurrentUserId;
+        var all = (await tasks.GetAllWithDetailsAsync()).Where(t => t.RelatedProject is null || t.RelatedProject.OwnerId == me);
 
         if (projectId.HasValue)
             all = all.Where(t => t.RelatedProjectId == projectId);
@@ -47,14 +49,14 @@ public class TasksController(
     public async Task<ActionResult<TaskDto>> GetById(Guid id)
     {
         var task = await tasks.GetByIdWithDetailsAsync(id);
-        return task is null ? NotFound() : Ok(ToDto(task));
+        return task is null || OthersOrder(task) ? NotFound() : Ok(ToDto(task));
     }
 
     [HttpPost]
     [Authorize(Roles = "Admin,Manager")]
     public async Task<ActionResult<TaskDto>> Create([FromBody] CreateTaskRequest request)
     {
-        if (request.RelatedProjectId is { } pid && !await db.Projects.AnyAsync(p => p.Id == pid))
+        if (request.RelatedProjectId is { } pid && !await db.Projects.AnyAsync(p => p.Id == pid && p.OwnerId == CurrentUserId))
             return BadRequest(new { message = "Order not found." });
 
         var task = new TaskItem
@@ -82,7 +84,7 @@ public class TasksController(
     public async Task<ActionResult<TaskDto>> Update(Guid id, [FromBody] UpdateTaskRequest request)
     {
         var task = await tasks.GetByIdWithDetailsAsync(id);
-        if (task is null) return NotFound();
+        if (task is null || OthersOrder(task)) return NotFound();
 
         if (request.Title is not null) task.Title = request.Title;
         if (request.Description is not null) task.Description = request.Description;
@@ -93,7 +95,7 @@ public class TasksController(
         if (request.ClearProject) task.RelatedProjectId = null;
         else if (request.RelatedProjectId is { } pid)
         {
-            if (!await db.Projects.AnyAsync(p => p.Id == pid))
+            if (!await db.Projects.AnyAsync(p => p.Id == pid && p.OwnerId == CurrentUserId))
                 return BadRequest(new { message = "Order not found." });
             task.RelatedProjectId = pid;
         }
@@ -111,7 +113,7 @@ public class TasksController(
     public async Task<ActionResult<TaskDto>> Complete(Guid id)
     {
         var task = await tasks.GetByIdWithDetailsAsync(id);
-        if (task is null) return NotFound();
+        if (task is null || OthersOrder(task)) return NotFound();
 
         task.Status = TaskStatus.Done;
         task.UpdatedAt = DateTime.UtcNow;
@@ -128,12 +130,15 @@ public class TasksController(
     [Authorize(Roles = "Admin,Manager")]
     public async Task<IActionResult> Delete(Guid id)
     {
-        var task = await tasks.GetByIdAsync(id);
-        if (task is null) return NotFound();
+        var task = await tasks.GetByIdWithDetailsAsync(id);
+        if (task is null || OthersOrder(task)) return NotFound();
         tasks.Remove(task);
         await tasks.SaveChangesAsync();
         return NoContent();
     }
+
+    /// <summary>The task is tied to another user's order, which this user does not see.</summary>
+    private bool OthersOrder(TaskItem t) => t.RelatedProject is not null && t.RelatedProject.OwnerId != CurrentUserId;
 
     private static TaskDto ToDto(TaskItem t) => new(
         Id: t.Id,

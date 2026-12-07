@@ -16,6 +16,7 @@ namespace SmartCRM.API.Controllers;
 /// <summary>
 /// Client orders from the listing to the money: card, questions, estimate, journal,
 /// payments, resources, reminders and the "what to do now" agenda.
+/// Every order belongs to the user who created it; nobody else (an admin included) sees or changes it.
 /// </summary>
 [ApiController]
 [Route("api/projects")]
@@ -29,7 +30,10 @@ public class ProjectsController(AppDbContext db, IActivityLogRepository activity
         ?? User.FindFirstValue(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)
         ?? throw new UnauthorizedAccessException();
 
-    private IQueryable<Project> WithDetails() => db.Projects
+    /// <summary>The signed-in user's orders: every lookup starts here.</summary>
+    private IQueryable<Project> Mine() => db.Projects.Where(p => p.OwnerId == CurrentUserId);
+
+    private IQueryable<Project> WithDetails() => Mine()
         .Include(p => p.Lead)
         .Include(p => p.EstimateItems)
         .Include(p => p.Questions)
@@ -39,7 +43,7 @@ public class ProjectsController(AppDbContext db, IActivityLogRepository activity
         .AsSplitQuery();
 
     /// <summary>Tracked project with what status/reminder rules need.</summary>
-    private Task<Project?> LoadForUpdate(Guid id) => db.Projects
+    private Task<Project?> LoadForUpdate(Guid id) => Mine()
         .Include(p => p.Reminders)
         .Include(p => p.Questions)
         .Include(p => p.EstimateItems)
@@ -123,7 +127,7 @@ public class ProjectsController(AppDbContext db, IActivityLogRepository activity
     public async Task<ActionResult<AgendaDto>> GetAgenda([FromQuery] DateTime? until)
     {
         var now = DateTime.UtcNow;
-        return Ok(await AgendaBuilder.BuildAsync(db, now, ToUtc(until) ?? now.Date.AddDays(1)));
+        return Ok(await AgendaBuilder.BuildAsync(db, CurrentUserId, now, ToUtc(until) ?? now.Date.AddDays(1)));
     }
 
     // ── Create / edit card ───────────────────────────────────
@@ -135,7 +139,7 @@ public class ProjectsController(AppDbContext db, IActivityLogRepository activity
         var error = Validate(r);
         if (error is not null) return BadRequest(error);
 
-        var p = new Project { Status = r.Status ?? ProjectStatus.Found };
+        var p = new Project { OwnerId = CurrentUserId, Status = r.Status ?? ProjectStatus.Found };
         Apply(p, r);
         ProjectWorkflow.ApplyStatus(p, p.Status, DateTime.UtcNow);
         db.Projects.Add(p);
@@ -206,11 +210,12 @@ public class ProjectsController(AppDbContext db, IActivityLogRepository activity
         return Ok(await LoadDetail(id));
     }
 
+    /// <summary>The owner deletes their own order (with its journal, estimate and reminders).</summary>
     [HttpDelete("{id:guid}")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Admin,Manager")]
     public async Task<IActionResult> Delete(Guid id)
     {
-        var p = await db.Projects.FindAsync(id);
+        var p = await Mine().FirstOrDefaultAsync(x => x.Id == id);
         if (p is null) return NotFound();
         db.Projects.Remove(p);
         await db.SaveChangesAsync();
@@ -269,7 +274,7 @@ public class ProjectsController(AppDbContext db, IActivityLogRepository activity
     public async Task<ActionResult<ProjectDetailDto>> AddQuestion(Guid id, [FromBody] QuestionRequest r)
     {
         if (string.IsNullOrWhiteSpace(r.Text)) return BadRequest("Question text is required.");
-        var p = await db.Projects.FindAsync(id);
+        var p = await Mine().FirstOrDefaultAsync(x => x.Id == id);
         if (p is null) return NotFound();
 
         db.ProjectQuestions.Add(new ProjectQuestion { ProjectId = id, Text = r.Text.Trim() });
@@ -284,7 +289,7 @@ public class ProjectsController(AppDbContext db, IActivityLogRepository activity
     public async Task<ActionResult<ProjectDetailDto>> UpdateQuestion(Guid id, Guid questionId, [FromBody] UpdateQuestionRequest r)
     {
         var q = await db.ProjectQuestions.Include(x => x.Project)
-            .FirstOrDefaultAsync(x => x.Id == questionId && x.ProjectId == id);
+            .FirstOrDefaultAsync(x => x.Id == questionId && x.ProjectId == id && x.Project.OwnerId == CurrentUserId);
         if (q is null) return NotFound();
         if (r.Status == QuestionStatus.Answered && string.IsNullOrWhiteSpace(r.Answer ?? q.Answer))
             return BadRequest("Write the client's answer to mark the question as answered.");
@@ -312,7 +317,7 @@ public class ProjectsController(AppDbContext db, IActivityLogRepository activity
     [Authorize(Roles = "Admin,Manager")]
     public async Task<ActionResult<ProjectDetailDto>> DeleteQuestion(Guid id, Guid questionId)
     {
-        var q = await db.ProjectQuestions.FirstOrDefaultAsync(x => x.Id == questionId && x.ProjectId == id);
+        var q = await db.ProjectQuestions.FirstOrDefaultAsync(x => x.Id == questionId && x.ProjectId == id && x.Project.OwnerId == CurrentUserId);
         if (q is null) return NotFound();
         db.ProjectQuestions.Remove(q);
         await db.SaveChangesAsync();
@@ -328,7 +333,7 @@ public class ProjectsController(AppDbContext db, IActivityLogRepository activity
         if (string.IsNullOrWhiteSpace(r.Title)) return BadRequest("Title is required.");
         var secret = SecretGuard.Check(r.Title, r.Url, r.Note);
         if (secret is not null) return BadRequest(secret);
-        if (!await db.Projects.AnyAsync(p => p.Id == id)) return NotFound();
+        if (!await Mine().AnyAsync(p => p.Id == id)) return NotFound();
 
         db.ProjectResources.Add(new ProjectResource
         {
@@ -346,7 +351,7 @@ public class ProjectsController(AppDbContext db, IActivityLogRepository activity
     [Authorize(Roles = "Admin,Manager")]
     public async Task<ActionResult<ProjectDetailDto>> DeleteResource(Guid id, Guid resourceId)
     {
-        var res = await db.ProjectResources.FirstOrDefaultAsync(x => x.Id == resourceId && x.ProjectId == id);
+        var res = await db.ProjectResources.FirstOrDefaultAsync(x => x.Id == resourceId && x.ProjectId == id && x.Project.OwnerId == CurrentUserId);
         if (res is null) return NotFound();
         db.ProjectResources.Remove(res);
         await db.SaveChangesAsync();
@@ -359,7 +364,7 @@ public class ProjectsController(AppDbContext db, IActivityLogRepository activity
     [Authorize(Roles = "Admin,Manager")]
     public async Task<ActionResult<ProjectDetailDto>> AddEstimateItem(Guid id, [FromBody] EstimateItemRequest r)
     {
-        var p = await db.Projects.Include(x => x.EstimateItems).FirstOrDefaultAsync(x => x.Id == id);
+        var p = await Mine().Include(x => x.EstimateItems).FirstOrDefaultAsync(x => x.Id == id);
         if (p is null) return NotFound();
         if (p.IsEstimateLocked) return Conflict(Locked);
         if (string.IsNullOrWhiteSpace(r.Title) || r.Hours < 0 || r.Rate < 0)
@@ -384,7 +389,7 @@ public class ProjectsController(AppDbContext db, IActivityLogRepository activity
     public async Task<ActionResult<ProjectDetailDto>> UpdateEstimateItem(Guid id, Guid itemId, [FromBody] EstimateItemRequest r)
     {
         var item = await db.EstimateItems.Include(i => i.Project)
-            .FirstOrDefaultAsync(i => i.Id == itemId && i.ProjectId == id);
+            .FirstOrDefaultAsync(i => i.Id == itemId && i.ProjectId == id && i.Project.OwnerId == CurrentUserId);
         if (item is null) return NotFound();
         if (item.Project.IsEstimateLocked) return Conflict(Locked);
         if (string.IsNullOrWhiteSpace(r.Title) || r.Hours < 0 || r.Rate < 0)
@@ -405,7 +410,7 @@ public class ProjectsController(AppDbContext db, IActivityLogRepository activity
     public async Task<ActionResult<ProjectDetailDto>> DeleteEstimateItem(Guid id, Guid itemId)
     {
         var item = await db.EstimateItems.Include(i => i.Project)
-            .FirstOrDefaultAsync(i => i.Id == itemId && i.ProjectId == id);
+            .FirstOrDefaultAsync(i => i.Id == itemId && i.ProjectId == id && i.Project.OwnerId == CurrentUserId);
         if (item is null) return NotFound();
         if (item.Project.IsEstimateLocked) return Conflict(Locked);
 
@@ -442,7 +447,7 @@ public class ProjectsController(AppDbContext db, IActivityLogRepository activity
     [Authorize(Roles = "Admin,Manager")]
     public async Task<ActionResult<ProjectDetailDto>> ReopenEstimate(Guid id)
     {
-        var p = await db.Projects.FindAsync(id);
+        var p = await Mine().FirstOrDefaultAsync(x => x.Id == id);
         if (p is null) return NotFound();
         if (p.IsEstimateLocked)
         {
@@ -471,7 +476,7 @@ public class ProjectsController(AppDbContext db, IActivityLogRepository activity
     [Authorize(Roles = "Admin,Manager")]
     public async Task<ActionResult<WorkTimerDto>> StartTimer(Guid id)
     {
-        var project = await db.Projects.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id);
+        var project = await Mine().AsNoTracking().FirstOrDefaultAsync(p => p.Id == id);
         if (project is null) return NotFound();
 
         var running = await db.WorkTimers.FirstOrDefaultAsync(t => t.UserId == CurrentUserId);
@@ -562,7 +567,7 @@ public class ProjectsController(AppDbContext db, IActivityLogRepository activity
     [Authorize(Roles = "Admin,Manager")]
     public async Task<ActionResult<ProjectDetailDto>> DeleteLogEntry(Guid id, Guid entryId)
     {
-        var entry = await db.ProjectLogEntries.FirstOrDefaultAsync(e => e.Id == entryId && e.ProjectId == id);
+        var entry = await db.ProjectLogEntries.FirstOrDefaultAsync(e => e.Id == entryId && e.ProjectId == id && e.Project.OwnerId == CurrentUserId);
         if (entry is null) return NotFound();
         if (entry.Type is LogEntryType.StatusChange or LogEntryType.Payment)
             return BadRequest("History entries cannot be deleted.");

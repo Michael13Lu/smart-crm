@@ -129,7 +129,7 @@ public class ProspectsTests(CrmApp app) : IClassFixture<CrmApp>
         Assert.True(stats.ByStatus["Contacted"] >= 1);
 
         using var scope = app.Services.CreateScope();
-        var digest = await scope.ServiceProvider.GetRequiredService<DigestService>().BuildAsync(DateTime.UtcNow);
+        var digest = await scope.ServiceProvider.GetRequiredService<DigestService>().BuildAsync(await app.UserId(CrmApp.Admin), DateTime.UtcNow);
         Assert.True(digest!.Contains("Follow up with businesses"), digest);
         Assert.True(digest!.Contains(System.Net.WebUtility.HtmlEncode(p.Name)), digest);
     }

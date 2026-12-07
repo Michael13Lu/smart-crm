@@ -52,8 +52,7 @@ public class TasksTests(CrmApp app) : IClassFixture<CrmApp>
         var (client, order) = await NewOrder();
         var task = await (await client.PostJson("/api/tasks", new { title = "Back up the DB", priority = "Medium", relatedProjectId = order.Id })).Read<TaskView>();
 
-        var admin = await app.ClientFor(CrmApp.Admin);
-        Assert.True((await admin.DeleteAsync($"/api/projects/{order.Id}")).IsSuccessStatusCode);
+        Assert.True((await client.DeleteAsync($"/api/projects/{order.Id}")).IsSuccessStatusCode);
 
         var after = await (await client.GetAsync($"/api/tasks/{task.Id}")).Read<TaskView>();
         Assert.Null(after.RelatedProject);
