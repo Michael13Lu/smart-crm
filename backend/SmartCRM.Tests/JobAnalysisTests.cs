@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using System.Net;
 using SmartCRM.API.Services;
 using SmartCRM.Core.Entities;
@@ -479,7 +480,7 @@ public class JobAnalysisTests(CrmApp app) : IClassFixture<CrmApp>
         }
     }
 
-    private record Letter(string Text, string Language, string Model, string? FallbackFrom, List<string>? Warnings);
+    private record Letter(string Text, string Language, string Model, string? FallbackFrom, List<string>? Warnings, List<string>? Questions = null);
     private record Written(Guid Id, Letter? Letter, DateTime? LetterAt);
 
     [Fact]
@@ -565,5 +566,64 @@ public class JobAnalysisTests(CrmApp app) : IClassFixture<CrmApp>
         Assert.Contains("- start with ORANGE", user);
         Assert.Contains("the language the listing is written in", ClientLetterPrompt.System("auto"));
         Assert.Contains("in Hebrew;", ClientLetterPrompt.System("he"));
+    }
+
+    private record Sent(Guid Id, JobLeadStatus Status, Guid? ProjectId, Letter? Letter);
+
+    [Fact]
+    public async Task A_sent_letter_moves_the_order_to_bid_sent_with_its_questions_and_a_reminder()
+    {
+        var manager = await app.ClientFor(CrmApp.Manager);
+        var admin = await app.ClientFor(CrmApp.Admin);
+        var viewer = await app.ClientFor(CrmApp.Viewer);
+        app.Analyzer.Failure = null;
+
+        // Nothing to record before a letter exists; others and viewers cannot
+        var id = await NewLead(CrmApp.Manager);
+        Assert.Equal(HttpStatusCode.BadRequest, (await manager.PostJson($"/api/find-work/{id}/letter/sent", new { text = "" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.PostJson($"/api/find-work/{id}/letter/sent", new { text = "Hi" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PostJson($"/api/find-work/{id}/letter/sent", new { text = "Hi" })).StatusCode);
+
+        string[] questions = ["Сколько персонажей?", "Какие анимации?"];
+        var written = await (await manager.PostJson($"/api/find-work/{id}/letter", new { questions })).Read<Sent>();
+        Assert.Equal(questions, written.Letter!.Questions);
+
+        // The text as the user edited and sent it goes to a new order in "Bid sent"
+        const string sentText = "Hi, I can make your characters. 1. How many? 2. Which animations? Michael";
+        var res = await manager.PostJson($"/api/find-work/{id}/letter/sent", new { text = sentText });
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        var lead = await res.Read<Sent>();
+        Assert.Equal(JobLeadStatus.Applied, lead.Status);
+        var orderId = Assert.IsType<Guid>(lead.ProjectId);
+
+        // Sent twice: the questions are not added again
+        await manager.PostJson($"/api/find-work/{id}/letter/sent", new { text = sentText });
+        await app.WithDb(async db =>
+        {
+            var p = await db.Projects.Include(x => x.Questions).Include(x => x.LogEntries).Include(x => x.Reminders)
+                .SingleAsync(x => x.Id == orderId);
+            Assert.Equal(ProjectStatus.BidSent, p.Status);
+            Assert.NotNull(p.BidSentAt);
+            Assert.Equal(questions.Order(), p.Questions.Select(q => q.Text).Order());
+            Assert.All(p.Questions, q => Assert.Equal(QuestionStatus.Open, q.Status));
+            Assert.Contains(p.LogEntries, e => e.Type == LogEntryType.Note && e.Details == sentText && e.Summary.Contains("PeoplePerHour"));
+            Assert.Contains(p.LogEntries, e => e.Type == LogEntryType.StatusChange && e.Summary.Contains("Bid sent"));
+            var followUp = Assert.Single(p.Reminders, r => r.Kind == ReminderKind.FollowUp);
+            Assert.Equal(p.BidSentAt!.Value + SmartCRM.Core.Domain.ProjectWorkflow.DefaultReplyWait, followUp.DueAt, TimeSpan.FromSeconds(1));
+        });
+
+        // An order created earlier ("Found") moves on; with no text the drafted letter is recorded
+        var other = await NewLead(CrmApp.Manager);
+        await manager.PostJson($"/api/find-work/{other}/letter", new { questions });
+        var created = await (await manager.PostAsync($"/api/find-work/{other}/order", null)).Read<Sent>();
+        var moved = await (await manager.PostJson($"/api/find-work/{other}/letter/sent", new { })).Read<Sent>();
+        Assert.Equal(created.ProjectId, moved.ProjectId);
+        await app.WithDb(async db =>
+        {
+            var p = await db.Projects.Include(x => x.LogEntries).SingleAsync(x => x.Id == moved.ProjectId);
+            Assert.Equal(ProjectStatus.BidSent, p.Status);
+            Assert.Contains(p.LogEntries, e => e.Summary == "Status: Found → Bid sent / awaiting reply");
+            Assert.Contains(p.LogEntries, e => e.Type == LogEntryType.Note && e.Details!.StartsWith("Hi,"));
+        });
     }
 }

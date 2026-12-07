@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, Check, Copy, ExternalLink, Loader2, Mail } from "lucide-react";
+import Link from "next/link";
+import { AlertTriangle, Check, CheckCircle2, Copy, ExternalLink, Loader2, Mail, Plus, Send } from "lucide-react";
 import {
-  findWorkService, MAX_LETTER_NOTE, MAX_LETTER_QUESTIONS, type JobLead, type LetterLanguage,
+  DEFAULT_LETTER_QUESTIONS, findWorkService, MAX_LETTER_NOTE, MAX_LETTER_QUESTIONS, type JobLead, type LetterLanguage,
 } from "@/services/findWork.service";
 import { apiError } from "@/services/projects.service";
 
@@ -25,15 +26,32 @@ export function ClientLetterSection({ lead, questions, onUpdated }: {
 }) {
   const letter = lead.letter;
   const [open, setOpen] = useState(!!letter);
-  const [asks, setAsks] = useState(questions.join("\n"));
+  // The main questions first: a client answers a short list; the rest are one click away
+  const [asks, setAsks] = useState((letter?.questions ?? questions.slice(0, DEFAULT_LETTER_QUESTIONS)).join("\n"));
   const [language, setLanguage] = useState<LetterLanguage>(letter?.language ?? "auto");
   const [note, setNote] = useState("");
   const [text, setText] = useState(letter?.text ?? "");
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
+  const [sending, setSending] = useState(false);
+  const [recorded, setRecorded] = useState(false);
 
   const list = asks.split("\n").map((q) => q.trim()).filter(Boolean);
+  const more = questions.filter((q) => !list.includes(q.trim()));
+
+  async function markSent() {
+    setSending(true);
+    setError("");
+    try {
+      onUpdated(await findWorkService.letterSent(lead.id, text.trim()));
+      setRecorded(true);
+    } catch (e) {
+      setError(apiError(e, "Could not record the letter."));
+    } finally {
+      setSending(false);
+    }
+  }
 
   async function write() {
     setBusy(true);
@@ -83,6 +101,12 @@ export function ClientLetterSection({ lead, questions, onUpdated }: {
           placeholder="Is there a ready design, or should I make it?"
           className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-violet-500" />
         {tooMany && <p className="text-xs text-red-700">{list.length} questions: keep at most {MAX_LETTER_QUESTIONS}.</p>}
+        {more.length > 0 && (
+          <button type="button" onClick={() => setAsks([...list, ...more].join("\n"))}
+            className="inline-flex items-center gap-1 text-xs text-violet-700 hover:underline">
+            <Plus className="w-3 h-3" /> add the other {more.length} question{more.length > 1 ? "s" : ""} from the check
+          </button>
+        )}
       </div>
 
       <div className="grid gap-2 sm:grid-cols-[auto_1fr] sm:items-center">
@@ -131,12 +155,25 @@ export function ClientLetterSection({ lead, questions, onUpdated }: {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50">
               <ExternalLink className="w-3.5 h-3.5" /> Open listing
             </a>
+            <button type="button" onClick={markSent} disabled={sending || !text.trim()}
+              title="You sent it on the platform: the order goes to Orders as “Bid sent” with this letter, its questions and a follow-up reminder"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-60">
+              {sending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+              I sent the letter
+            </button>
           </div>
           <p className="text-xs text-gray-400">
-            The CRM sends nothing: read the letter, fix what is wrong and paste it into your proposal on {lead.source} yourself.
-            Your edits here are not saved.
+            The CRM sends nothing: read the letter, fix what is wrong and paste it into your proposal on {lead.source} yourself,
+            then press “I sent the letter”: the text as it is here goes to the order.
           </p>
         </div>
+      )}
+      {recorded && lead.projectId && (
+        <p className="text-xs text-emerald-800 bg-emerald-50 rounded-lg px-2 py-1.5 flex flex-wrap items-center gap-1">
+          <CheckCircle2 className="w-3.5 h-3.5" /> Recorded: the order is in Orders as “Bid sent”, with the letter in its journal,
+          the questions to mark answered and a reminder to follow up in 3 days.
+          <Link href={`/projects/${lead.projectId}`} className="font-medium underline">Open the order</Link>
+        </p>
       )}
     </div>
   );

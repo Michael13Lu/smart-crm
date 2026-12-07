@@ -12,9 +12,11 @@ namespace SmartCRM.API.Services;
 /// <param name="Language">What was asked: "auto" (the listing's own language), "en", "ru" or "he".</param>
 /// <param name="Model">The model that wrote it.</param>
 /// <param name="Warnings">What the CRM found in the text that platforms forbid (contacts, links): the user removes it.</param>
+/// <param name="Questions">The questions the letter asks, as the user gave them: they go to the order when it is sent.</param>
 public sealed record ClientLetter(
     string Text, string Language, string Model, string? Provider = null,
-    string? FallbackFrom = null, string? FallbackReason = null, IReadOnlyList<string>? Warnings = null);
+    string? FallbackFrom = null, string? FallbackReason = null, IReadOnlyList<string>? Warnings = null,
+    IReadOnlyList<string>? Questions = null);
 
 /// <summary>Everything the model is given to write the letter.</summary>
 /// <param name="Brief">What the job is, from the earlier check (may be in another language).</param>
@@ -55,22 +57,27 @@ public static class ClientLetterPrompt
         Write the message:
         - in {{Languages[language]}};
         - as plain text: no markdown, no headings, no emojis, no placeholders like [Name];
-        - open with a short greeting (use the client's name only if the listing gives it);
-        - then 1-2 sentences, specific to this job, that show you understood what the client needs;
+        - open with a short greeting (use the client's name only if the listing gives it), then at once one concrete
+          sentence on what you will deliver for this job, in its own terms ("I can make your three stylized
+          characters as rigged glTF files ready for Three.js"): the client sees only the first lines in the list of
+          proposals, so never begin with "I understand you need", "I am interested in", "I read your project" or the like;
         - then at most 1 sentence on fitting experience, as plain facts from the developer's skills and notes only
           ("I work with Three.js and Blender"); never grade or inflate it: no "extensive", "deep", "strong",
           "solid", "expert", "seasoned", "proven", "highly experienced", "years of experience" or the like (in any
           language) unless the developer's notes say exactly that; skip the sentence when the skills do not fit the
           job; never invent projects, years, clients, reviews, a portfolio or links;
+        - when the job is large or unclear, one sentence offering a small first step (for example one item or the
+          first milestone, and the rest once the client approves it);
         - then say that a few answers will let you give an exact price and timeline, and ask the given questions as a
           numbered list, one per line: keep the meaning of each, translate it into the message's language, make it
           short and polite; do not add questions of your own;
         - close with one sentence on the next step (for example, that you will send the price and the timeline once
           you have the answers), then the developer's name;
-        - no price, deadline or promise unless the developer's notes give them;
+        - no price, deadline or promise unless the developer's notes give them; never promise methods, tools or
+          results just because the listing asks for them (for example "I will use AI tools to speed it up");
         - never write an email address, a phone number, a messenger (Telegram, WhatsApp, Skype…), a website or any
           link, and never suggest talking or paying outside the platform: platforms ban this before a contract;
-        - about 80-150 words without the questions.
+        - about 60-120 words without the questions.
 
         Answer with one JSON object only, no other text: {"letter": "the message, lines separated by \n"}
         """;

@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using SmartCRM.API.Mapping;
 using SmartCRM.API.Services;
 using SmartCRM.Core.Domain;
 using SmartCRM.Core.Entities;
@@ -28,6 +29,9 @@ public record AnalyzeJobLeadRequest(string? FullText);
 /// <paramref name="Note"/>: what to mention about the user (similar work, availability), optional.
 /// </summary>
 public record WriteLetterRequest(IReadOnlyList<string>? Questions, string? Language, string? Note);
+
+/// <summary><paramref name="Text"/>: the letter as the user sent it (edited on the screen); empty uses the drafted one.</summary>
+public record LetterSentRequest(string? Text);
 
 public record FindWorkSettingsDto(
     bool Enabled, string Skills, string Keywords, string StopWords,
@@ -226,7 +230,8 @@ public class FindWorkController(
         {
             var (text, by, from, reason) = await JobAnalysisModels.AskAsync(
                 m => m.Analyzer.WriteLetterAsync(input, m.Model, ct), main, fallback, log, "Client letter");
-            var letter = new ClientLetter(text, language, by.Model, by.Analyzer.Provider, from, reason, ClientLetterPrompt.Warnings(text, input.Note));
+            var letter = new ClientLetter(text, language, by.Model, by.Analyzer.Provider, from, reason,
+                ClientLetterPrompt.Warnings(text, input.Note), questions);
             lead.Letter = JsonSerializer.Serialize(letter, StoredJson);
             lead.LetterAt = DateTime.UtcNow;
         }
@@ -327,6 +332,74 @@ public class FindWorkController(
             return Ok(ToDto(lead));
 
         var now = DateTime.UtcNow;
+        var p = NewOrder(lead, ProjectStatus.Found, now);
+        var reminders = ProjectWorkflow.SyncReminders(p, p.Reminders);
+        db.Reminders.AddRange(reminders.Added);
+
+        if (lead.Status == JobLeadStatus.New) lead.Status = JobLeadStatus.Interesting;
+        lead.UpdatedAt = now;
+        await db.SaveChangesAsync();
+        await activity.LogAsync("Created project from client search", EntityType.Project, p.Id, p.Title, CurrentUserId);
+        return Ok(ToDto(lead));
+    }
+
+    /// <summary>
+    /// "I sent the letter": the user sent the letter on the platform himself; the CRM only records it. The listing's
+    /// order (created now if there is none) moves to "Bid sent" with a follow-up reminder, the letter goes into its
+    /// journal and its questions into the order's questions; the listing becomes "Applied".
+    /// </summary>
+    [HttpPost("{id:guid}/letter/sent")]
+    [Authorize(Roles = "Admin,Manager")]
+    public async Task<ActionResult<JobLeadDto>> LetterSent(Guid id, [FromBody] LetterSentRequest? r, CancellationToken ct)
+    {
+        var lead = await Mine().FirstOrDefaultAsync(l => l.Id == id, ct);
+        if (lead is null) return NotFound();
+        var letter = ReadLetter(lead.Letter);
+        var text = r?.Text?.Trim() is { Length: > 0 } edited ? edited : letter?.Text;
+        if (string.IsNullOrEmpty(text)) return BadRequest(new { message = "Write the letter first, or paste the text you sent." });
+        if (text.Length > ClientLetterPrompt.MaxLetter)
+            return BadRequest(new { message = $"The letter is longer than {ClientLetterPrompt.MaxLetter:N0} characters." });
+
+        var now = DateTime.UtcNow;
+        var p = lead.ProjectId is { } pid
+            ? await db.Projects.Include(x => x.Reminders).Include(x => x.Questions)
+                .FirstOrDefaultAsync(x => x.Id == pid && x.OwnerId == CurrentUserId, ct)
+            : null;
+        if (p is null) p = NewOrder(lead, ProjectStatus.BidSent, now);
+        else if (p.Status is ProjectStatus.Found or ProjectStatus.Clarifying)
+        {
+            var old = p.Status;
+            ProjectWorkflow.ApplyStatus(p, ProjectStatus.BidSent, now);
+            AddLog(p, LogEntryType.StatusChange, $"Status: {ProjectMapper.StatusLabel(old)} → {ProjectMapper.StatusLabel(p.Status)}", now);
+        }
+        if (p.Status == ProjectStatus.BidSent) p.NextAction = "Wait for the client's answer; follow up if there is none";
+
+        AddLog(p, LogEntryType.Note, $"Letter sent to the client on {lead.Source}", now, text);
+        foreach (var q in letter?.Questions ?? [])
+        {
+            var question = q.Length > 1000 ? q[..999] + "…" : q;
+            if (p.Questions.All(x => x.Text != question))
+            {
+                var added = new ProjectQuestion { ProjectId = p.Id, Text = question, AskedAt = now };
+                p.Questions.Add(added);
+                db.ProjectQuestions.Add(added);
+            }
+        }
+        var reminders = ProjectWorkflow.SyncReminders(p, p.Reminders);
+        db.Reminders.RemoveRange(reminders.Removed);
+        db.Reminders.AddRange(reminders.Added);
+        p.UpdatedAt = now;
+
+        lead.Status = JobLeadStatus.Applied;
+        lead.UpdatedAt = now;
+        await db.SaveChangesAsync(ct);
+        await activity.LogAsync("Sent a letter to the client", EntityType.Project, p.Id, p.Title, CurrentUserId);
+        return Ok(ToDto(lead));
+    }
+
+    /// <summary>A new order from the listing, in <paramref name="status"/>, with the first line of its history.</summary>
+    private Project NewOrder(JobLead lead, ProjectStatus status, DateTime now)
+    {
         var p = new Project
         {
             OwnerId = CurrentUserId,
@@ -340,26 +413,23 @@ public class FindWorkController(
             ClientBudget = lead.BudgetMin ?? lead.BudgetMax,
             ClientBudgetMax = lead.BudgetMin.HasValue ? lead.BudgetMax : null,
         };
-        ProjectWorkflow.ApplyStatus(p, ProjectStatus.Found, now);
+        ProjectWorkflow.ApplyStatus(p, status, now);
         db.Projects.Add(p);
+        AddLog(p, LogEntryType.StatusChange, $"Card created from client search ({lead.Source}) — {ProjectMapper.StatusLabel(status)}", now);
+        lead.ProjectId = p.Id;
+        return p;
+    }
+
+    private void AddLog(Project p, LogEntryType type, string summary, DateTime now, string? details = null) =>
         db.ProjectLogEntries.Add(new ProjectLogEntry
         {
             ProjectId = p.Id,
-            Type = LogEntryType.StatusChange,
+            Type = type,
             Date = now,
-            Summary = $"Card created from client search ({lead.Source}) — Found",
+            Summary = summary.Length > 500 ? summary[..497] + "…" : summary,
+            Details = details,
             CreatedById = CurrentUserId,
         });
-        var reminders = ProjectWorkflow.SyncReminders(p, p.Reminders);
-        db.Reminders.AddRange(reminders.Added);
-
-        lead.ProjectId = p.Id;
-        if (lead.Status == JobLeadStatus.New) lead.Status = JobLeadStatus.Interesting;
-        lead.UpdatedAt = now;
-        await db.SaveChangesAsync();
-        await activity.LogAsync("Created project from client search", EntityType.Project, p.Id, p.Title, CurrentUserId);
-        return Ok(ToDto(lead));
-    }
 
     /// <summary>Platforms that have listings, for the filter.</summary>
     [HttpGet("sources")]

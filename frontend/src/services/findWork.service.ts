@@ -51,9 +51,13 @@ export interface ClientLetter {
   fallbackReason?: string | null;
   /** Contacts or links found in the text: platforms ban them before a contract. */
   warnings?: string[] | null;
+  /** The questions the letter asks: they go to the order when the letter is marked as sent. */
+  questions?: string[] | null;
 }
 
 export const MAX_LETTER_QUESTIONS = 8;
+/** A first letter asks only the main questions; the rest can be added with one click. */
+export const DEFAULT_LETTER_QUESTIONS = 3;
 export const MAX_LETTER_NOTE = 1000;
 
 /** What a similar finished result looks like, and a web search to see real ones. */
@@ -222,6 +226,11 @@ export const findWorkService = {
   /** Asks the model to draft a first message to the client with these questions; nothing is sent. */
   async writeLetter(id: string, request: { questions: string[]; language: LetterLanguage; note?: string | null }): Promise<JobLead> {
     const { data } = await api.post<JobLead>(`/api/find-work/${id}/letter`, request, { timeout: 120000 });
+    return data;
+  },
+  /** Records that the user sent the letter on the platform: the order moves to "Bid sent". text: the letter as sent. */
+  async letterSent(id: string, text: string): Promise<JobLead> {
+    const { data } = await api.post<JobLead>(`/api/find-work/${id}/letter/sent`, { text });
     return data;
   },
   async analysisSettings(): Promise<AnalysisSettings> {
