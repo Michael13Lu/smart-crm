@@ -3,6 +3,7 @@
 import { useAuth } from "@/lib/auth-context";
 import { TelegramCard } from "./TelegramCard";
 import { GoogleUsageCard } from "./GoogleUsageCard";
+import { MailboxCard } from "./MailboxCard";
 
 const ROLE_DESCRIPTIONS: Record<string, string> = {
   Admin: "Full access to all features including user management.",
@@ -75,6 +76,8 @@ export function SettingsPanel() {
       {isManager && <GoogleUsageCard />}
 
       {isManager && <TelegramCard />}
+
+      {isManager && <MailboxCard />}
 
       {/* Demo notice */}
       <div className="bg-indigo-50 rounded-2xl border border-indigo-100 p-5">
