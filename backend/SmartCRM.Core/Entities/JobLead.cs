@@ -58,6 +58,12 @@ public class JobLead
     /// <summary>Set when the Telegram alert went out, so it is never sent twice.</summary>
     public DateTime? NotifiedAt { get; set; }
 
+    /// <summary>The full listing text the user pasted from the platform page (an email has only its start).</summary>
+    public string? FullText { get; set; }
+    /// <summary>The last "check the order" analysis by a language model, as JSON; null until asked.</summary>
+    public string? Analysis { get; set; }
+    public DateTime? AnalyzedAt { get; set; }
+
     /// <summary>The order created from this listing.</summary>
     public Guid? ProjectId { get; set; }
     public Project? Project { get; set; }

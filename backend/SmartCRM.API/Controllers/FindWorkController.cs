@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -14,7 +15,11 @@ public record JobLeadDto(
     Guid Id, string Source, string Url, string Title, string? Description, string? Skills,
     string BudgetType, decimal? BudgetMin, decimal? BudgetMax, string Currency, decimal? BudgetUsd, string BudgetText,
     int? BidCount, decimal? AverageBid, DateTime PostedAt, DateTime FoundAt,
-    int Score, string? ScoreReasons, JobLeadStatus Status, DateTime? NotifiedAt, Guid? ProjectId);
+    int Score, string? ScoreReasons, JobLeadStatus Status, DateTime? NotifiedAt, Guid? ProjectId,
+    string? FullText = null, JobAnalysis? Analysis = null, DateTime? AnalyzedAt = null);
+
+/// <summary><paramref name="FullText"/>: the listing text from the platform page; empty uses the saved one or the alert's text.</summary>
+public record AnalyzeJobLeadRequest(string? FullText);
 
 public record FindWorkSettingsDto(
     bool Enabled, string Skills, string Keywords, string StopWords,
@@ -45,7 +50,8 @@ public record SaveJobMailboxRequest(string Address, string? AppPassword, bool En
 [ApiController]
 [Route("api/find-work")]
 [Authorize]
-public class FindWorkController(AppDbContext db, LeadSearchService search, IActivityLogRepository activity, SecretBox secrets)
+public class FindWorkController(
+    AppDbContext db, LeadSearchService search, IActivityLogRepository activity, SecretBox secrets, IJobAnalyzer analyzer)
     : ControllerBase
 {
     private string CurrentUserId =>
@@ -106,6 +112,44 @@ public class FindWorkController(AppDbContext db, LeadSearchService search, IActi
         lead.Status = r.Status;
         lead.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync();
+        return Ok(ToDto(lead));
+    }
+
+    /// <summary>
+    /// "Check the order": a language model reads the listing (best with the full text pasted from the platform page)
+    /// and says whether the price is real for the work, how likely a dispute is and whether to take it.
+    /// Runs only on this request; the pasted text and the answer are kept on the listing.
+    /// </summary>
+    [HttpPost("{id:guid}/analyze")]
+    [Authorize(Roles = "Admin,Manager")]
+    public async Task<ActionResult<JobLeadDto>> Analyze(Guid id, [FromBody] AnalyzeJobLeadRequest? r, CancellationToken ct)
+    {
+        var lead = await Mine().FirstOrDefaultAsync(l => l.Id == id, ct);
+        if (lead is null) return NotFound();
+        if (!analyzer.IsConfigured)
+            return BadRequest(new { message = $"The order check is not set up on the server yet: an administrator adds {GroqJobAnalyzer.KeyVariable} in the hosting settings." });
+
+        var pasted = r?.FullText?.Trim();
+        if (pasted is { Length: > JobAnalysisPrompt.MaxFullText })
+            return BadRequest(new { message = $"The text is too long (over {JobAnalysisPrompt.MaxFullText:N0} characters): paste only the job description." });
+        if (!string.IsNullOrEmpty(pasted)) lead.FullText = pasted;
+
+        var settings = await search.GetSettingsAsync(CurrentUserId, ct);
+        var input = new JobAnalysisInput(lead.Source, lead.Url, lead.Title, LeadSearchService.Budget(lead), lead.BidCount,
+            lead.PostedAt, lead.Description, lead.FullText, LeadScorer.Lines(settings.Skills), DateTime.UtcNow);
+        try
+        {
+            var result = await analyzer.AnalyzeAsync(input, ct);
+            lead.Analysis = JsonSerializer.Serialize(result, StoredJson);
+            lead.AnalyzedAt = DateTime.UtcNow;
+        }
+        catch (JobAnalysisException ex)
+        {
+            await db.SaveChangesAsync(ct); // the pasted text is kept for the next try
+            return BadRequest(new { message = "Order check failed: " + ex.Message + "." });
+        }
+        lead.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
         return Ok(ToDto(lead));
     }
 
@@ -282,7 +326,19 @@ public class FindWorkController(AppDbContext db, LeadSearchService search, IActi
         l.Id, l.Source, l.Url, l.Title, l.Description, l.Skills,
         l.BudgetType, l.BudgetMin, l.BudgetMax, l.Currency, l.BudgetUsd, LeadSearchService.Budget(l),
         l.BidCount, l.AverageBid, l.PostedAt, l.FoundAt,
-        l.Score, l.ScoreReasons, l.Status, l.NotifiedAt, l.ProjectId);
+        l.Score, l.ScoreReasons, l.Status, l.NotifiedAt, l.ProjectId,
+        l.FullText, ReadAnalysis(l.Analysis), l.AnalyzedAt);
+
+    /// <summary>Russian text kept as it is, not as \u escapes (six times longer).</summary>
+    private static readonly JsonSerializerOptions StoredJson =
+        new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    private static JobAnalysis? ReadAnalysis(string? json)
+    {
+        if (string.IsNullOrEmpty(json)) return null;
+        try { return JsonSerializer.Deserialize<JobAnalysis>(json); }
+        catch (JsonException) { return null; }
+    }
 
     private static FindWorkSettingsDto ToDto(LeadSearchSettings s) => new(
         s.Enabled, s.Skills, s.Keywords, s.StopWords, s.MinBudgetUsd, s.MinHourlyUsd, s.MaxBids, s.MaxAgeHours,

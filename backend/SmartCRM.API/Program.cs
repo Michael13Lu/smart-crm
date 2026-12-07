@@ -62,6 +62,8 @@ builder.Services.AddRepositories();
 
 // ── Telegram: morning digest and linking (off unless TELEGRAM_BOT_TOKEN is set) ──
 builder.Services.AddHttpClient<SmartCRM.API.Services.ITelegramClient, SmartCRM.API.Services.TelegramClient>(c => c.Timeout = TimeSpan.FromSeconds(15));
+// "Check the order": a language model through Groq, only on the user's click (off unless GROQ_API_KEY is set)
+builder.Services.AddHttpClient<SmartCRM.API.Services.IJobAnalyzer, SmartCRM.API.Services.GroqJobAnalyzer>(c => c.Timeout = TimeSpan.FromSeconds(90));
 builder.Services.AddScoped<SmartCRM.API.Services.DigestService>();
 if (!string.Equals(Environment.GetEnvironmentVariable("TELEGRAM_DIGEST_WORKER"), "false", StringComparison.OrdinalIgnoreCase))
     builder.Services.AddHostedService<SmartCRM.API.Services.DigestWorker>();

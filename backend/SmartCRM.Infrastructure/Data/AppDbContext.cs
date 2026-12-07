@@ -301,6 +301,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.Title).HasMaxLength(300).IsRequired();
             e.Property(x => x.Description).HasMaxLength(4000);
             e.Property(x => x.Skills).HasMaxLength(1000);
+            e.Property(x => x.FullText).HasMaxLength(15000);
+            e.Property(x => x.Analysis).HasMaxLength(20000);
             e.Property(x => x.BudgetType).HasMaxLength(10);
             e.Property(x => x.Currency).HasMaxLength(3);
             e.Property(x => x.BudgetMin).HasPrecision(18, 2);

@@ -364,6 +364,13 @@ namespace SmartCRM.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Analysis")
+                        .HasMaxLength(20000)
+                        .HasColumnType("character varying(20000)");
+
+                    b.Property<DateTime?>("AnalyzedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<decimal?>("AverageBid")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
@@ -404,6 +411,10 @@ namespace SmartCRM.Infrastructure.Migrations
 
                     b.Property<DateTime>("FoundAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("FullText")
+                        .HasMaxLength(15000)
+                        .HasColumnType("character varying(15000)");
 
                     b.Property<DateTime?>("NotifiedAt")
                         .HasColumnType("timestamp with time zone");

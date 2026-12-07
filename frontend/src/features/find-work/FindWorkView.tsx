@@ -3,13 +3,14 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  Briefcase, Check, ExternalLink, Loader2, Mail, RefreshCw, Search, Send, Settings2, Star, ThumbsDown, X,
+  Briefcase, Check, ExternalLink, Loader2, Mail, RefreshCw, Search, Send, Settings2, Sparkles, Star, ThumbsDown, X,
 } from "lucide-react";
 import {
   findWorkService, type FindWorkSettings, type JobLead, type JobLeadSort, type JobLeadStatus,
 } from "@/services/findWork.service";
 import { apiError } from "@/services/projects.service";
 import { useAuth } from "@/lib/auth-context";
+import { AnalysisPanel, VERDICT } from "./AnalysisPanel";
 
 type Tab = "active" | JobLeadStatus;
 
@@ -251,7 +252,8 @@ export function FindWorkView() {
           {leads.map((lead) => (
             <LeadCard key={lead.id} lead={lead} now={now} canEdit={isManager} busy={busyId === lead.id}
               onStatus={(s) => act(lead, () => findWorkService.setStatus(lead.id, s))}
-              onOrder={() => act(lead, () => findWorkService.createOrder(lead.id))} />
+              onOrder={() => act(lead, () => findWorkService.createOrder(lead.id))}
+              onUpdated={(u) => setLeads((list) => (list ?? []).map((l) => (l.id === u.id ? u : l)))} />
           ))}
         </div>
       )}
@@ -266,10 +268,12 @@ interface LeadCardProps {
   busy: boolean;
   onStatus: (s: JobLeadStatus) => void;
   onOrder: () => void;
+  onUpdated: (lead: JobLead) => void;
 }
 
-function LeadCard({ lead, now, canEdit, busy, onStatus, onOrder }: LeadCardProps) {
+function LeadCard({ lead, now, canEdit, busy, onStatus, onOrder, onUpdated }: LeadCardProps) {
   const [open, setOpen] = useState(false);
+  const [checking, setChecking] = useState(false); // the "check the order" panel is open
   const description = lead.description ?? "";
   return (
     <div className="bg-white border border-gray-100 rounded-xl p-4 hover:border-indigo-200 transition-colors">
@@ -286,6 +290,13 @@ function LeadCard({ lead, now, canEdit, busy, onStatus, onOrder }: LeadCardProps
             </a>
             <span className={`text-xs px-2 py-0.5 rounded-full ${STATUS_STYLE[lead.status]}`}>{lead.status}</span>
             {lead.notifiedAt && <span title="Sent to Telegram"><Send className="w-3.5 h-3.5 text-sky-500" /></span>}
+            {lead.analysis && (
+              <button onClick={() => setChecking((v) => !v)}
+                title={`Order check: realism ${lead.analysis.realism}/100, conflict risk ${lead.analysis.conflictRisk}/100`}
+                className={`text-xs px-2 py-0.5 rounded-full inline-flex items-center gap-1 ${VERDICT[lead.analysis.verdict].style}`}>
+                <Sparkles className="w-3 h-3" />{VERDICT[lead.analysis.verdict].label}
+              </button>
+            )}
           </div>
           <p className="text-xs text-gray-500 mt-1">
             {lead.source} · {lead.budgetText} ·{" "}
@@ -326,6 +337,12 @@ function LeadCard({ lead, now, canEdit, busy, onStatus, onOrder }: LeadCardProps
                 <Briefcase className="w-3.5 h-3.5" /> Create order
               </button>
             )}
+            {(canEdit || lead.analysis) && (
+              <button onClick={() => setChecking((v) => !v)} aria-expanded={checking}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg border border-violet-200 text-violet-700 hover:bg-violet-50 ${checking ? "bg-violet-50" : ""}`}>
+                <Sparkles className="w-3.5 h-3.5" /> {lead.analysis ? "Order check" : "Check the order"}
+              </button>
+            )}
             {canEdit && lead.status !== "Interesting" && lead.status !== "Applied" && (
               <button onClick={() => onStatus("Interesting")} disabled={busy}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg border border-amber-200 text-amber-700 hover:bg-amber-50 disabled:opacity-60">
@@ -350,6 +367,7 @@ function LeadCard({ lead, now, canEdit, busy, onStatus, onOrder }: LeadCardProps
               </button>
             )}
           </div>
+          {checking && <AnalysisPanel lead={lead} canEdit={canEdit} onUpdated={onUpdated} />}
         </div>
       </div>
     </div>

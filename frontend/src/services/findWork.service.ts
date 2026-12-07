@@ -28,7 +28,31 @@ export interface JobLead {
   status: JobLeadStatus;
   notifiedAt?: string | null;
   projectId?: string | null;
+  /** The full text Michael pasted from the listing's page for the order check. */
+  fullText?: string | null;
+  analysis?: JobAnalysis | null;
+  analyzedAt?: string | null;
 }
+
+/** "Check the order": a language model's reading of the listing (texts in Russian). */
+export interface JobAnalysis {
+  /** take = worth applying, careful = only with conditions, skip = not worth it. */
+  verdict: "take" | "careful" | "skip";
+  /** 0–100: can the work be done well for this budget and time. */
+  realism: number;
+  /** 0–100: how likely a dispute with the client is. */
+  conflictRisk: number;
+  summary: string;
+  fairPrice: string;
+  scope: string[];
+  redFlags: string[];
+  hiddenRequirements: string[];
+  advice: string;
+  model: string;
+}
+
+/** The longest full text the server accepts. */
+export const MAX_FULL_TEXT = 15000;
 
 export interface FindWorkSettings {
   enabled: boolean;
@@ -83,6 +107,11 @@ export const findWorkService = {
   },
   async createOrder(id: string): Promise<JobLead> {
     const { data } = await api.post<JobLead>(`/api/find-work/${id}/order`);
+    return data;
+  },
+  /** Asks the model to read the listing. fullText: the text from the platform page; empty uses the saved one. */
+  async analyze(id: string, fullText: string): Promise<JobLead> {
+    const { data } = await api.post<JobLead>(`/api/find-work/${id}/analyze`, { fullText }, { timeout: 120000 });
     return data;
   },
   async run(): Promise<RunResult> {
