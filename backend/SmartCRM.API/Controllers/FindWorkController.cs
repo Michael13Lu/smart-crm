@@ -16,10 +16,18 @@ public record JobLeadDto(
     string BudgetType, decimal? BudgetMin, decimal? BudgetMax, string Currency, decimal? BudgetUsd, string BudgetText,
     int? BidCount, decimal? AverageBid, DateTime PostedAt, DateTime FoundAt,
     int Score, string? ScoreReasons, JobLeadStatus Status, DateTime? NotifiedAt, Guid? ProjectId,
-    string? FullText = null, JobAnalysis? Analysis = null, DateTime? AnalyzedAt = null, bool DescriptionIsFull = false);
+    string? FullText = null, JobAnalysis? Analysis = null, DateTime? AnalyzedAt = null, bool DescriptionIsFull = false,
+    ClientLetter? Letter = null, DateTime? LetterAt = null);
 
 /// <summary><paramref name="FullText"/>: the listing text from the platform page; empty uses the saved one or the alert's text.</summary>
 public record AnalyzeJobLeadRequest(string? FullText);
+
+/// <summary>
+/// <paramref name="Questions"/>: what to ask, one each (the check's questions, edited by the user);
+/// <paramref name="Language"/>: "auto" (the listing's language), "en", "ru" or "he";
+/// <paramref name="Note"/>: what to mention about the user (similar work, availability), optional.
+/// </summary>
+public record WriteLetterRequest(IReadOnlyList<string>? Questions, string? Language, string? Note);
 
 public record FindWorkSettingsDto(
     bool Enabled, string Skills, string Keywords, string StopWords,
@@ -175,6 +183,56 @@ public class FindWorkController(
         {
             await db.SaveChangesAsync(ct); // the pasted text is kept for the next try
             return BadRequest(new { message = "Order check failed: " + ex.Message + "." });
+        }
+        lead.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+        return Ok(ToDto(lead));
+    }
+
+    /// <summary>
+    /// "Letter to the client": a language model drafts a first message with the user's questions, in the listing's
+    /// language or the one chosen, with the same models as the check. Nothing is sent: the user copies it to the platform.
+    /// </summary>
+    [HttpPost("{id:guid}/letter")]
+    [Authorize(Roles = "Admin,Manager")]
+    public async Task<ActionResult<JobLeadDto>> WriteLetter(Guid id, [FromBody] WriteLetterRequest r, CancellationToken ct)
+    {
+        var lead = await Mine().FirstOrDefaultAsync(l => l.Id == id, ct);
+        if (lead is null) return NotFound();
+        if (!analyzers.All.Any(a => a.IsConfigured))
+            return BadRequest(new { message = $"Letters are not set up on the server yet: an administrator adds {string.Join(" or ", analyzers.All.Select(a => a.KeyVariable))} in the hosting settings." });
+
+        var questions = (r.Questions ?? []).Select(q => q?.Trim() ?? "").Where(q => q.Length > 0).ToList();
+        if (questions.Count == 0) return BadRequest(new { message = "Add at least one question for the client." });
+        if (questions.Count > ClientLetterPrompt.MaxQuestions)
+            return BadRequest(new { message = $"At most {ClientLetterPrompt.MaxQuestions} questions: a client answers a short list." });
+        if (questions.Any(q => q.Length > ClientLetterPrompt.MaxQuestion))
+            return BadRequest(new { message = $"A question is longer than {ClientLetterPrompt.MaxQuestion} characters: make it shorter." });
+        var language = string.IsNullOrWhiteSpace(r.Language) ? ClientLetterPrompt.Auto : r.Language.Trim();
+        if (!ClientLetterPrompt.Languages.ContainsKey(language))
+            return BadRequest(new { message = "Choose the listing's language, English, Russian or Hebrew." });
+        var note = r.Note?.Trim();
+        if (note is { Length: > ClientLetterPrompt.MaxNote })
+            return BadRequest(new { message = $"The note is longer than {ClientLetterPrompt.MaxNote:N0} characters." });
+
+        var settings = await search.GetSettingsAsync(CurrentUserId, ct);
+        var sender = await db.Users.AsNoTracking().Where(u => u.Id == CurrentUserId).Select(u => u.FullName).FirstOrDefaultAsync(ct) ?? "";
+        var analysis = ReadAnalysis(lead.Analysis);
+        var input = new ClientLetterInput(lead.Source, lead.Title, lead.FullText ?? lead.Description, analysis?.Brief ?? analysis?.Summary,
+            questions, analysis?.HiddenRequirements ?? [], LeadScorer.Lines(settings.Skills), sender.Trim(), language,
+            string.IsNullOrEmpty(note) ? null : note);
+        var (main, fallback) = await Models(settings, ct);
+        try
+        {
+            var (text, by, from, reason) = await JobAnalysisModels.AskAsync(
+                m => m.Analyzer.WriteLetterAsync(input, m.Model, ct), main, fallback, log, "Client letter");
+            var letter = new ClientLetter(text, language, by.Model, by.Analyzer.Provider, from, reason, ClientLetterPrompt.Warnings(text));
+            lead.Letter = JsonSerializer.Serialize(letter, StoredJson);
+            lead.LetterAt = DateTime.UtcNow;
+        }
+        catch (JobAnalysisException ex)
+        {
+            return BadRequest(new { message = "The letter could not be written: " + ex.Message + "." });
         }
         lead.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
@@ -432,7 +490,7 @@ public class FindWorkController(
         l.BudgetType, l.BudgetMin, l.BudgetMax, l.Currency, l.BudgetUsd, LeadSearchService.Budget(l),
         l.BidCount, l.AverageBid, l.PostedAt, l.FoundAt,
         l.Score, l.ScoreReasons, l.Status, l.NotifiedAt, l.ProjectId,
-        l.FullText, ReadAnalysis(l.Analysis), l.AnalyzedAt, DescriptionIsFull(l));
+        l.FullText, ReadAnalysis(l.Analysis), l.AnalyzedAt, DescriptionIsFull(l), ReadLetter(l.Letter), l.LetterAt);
 
     /// <summary>
     /// True when the CRM has the listing's whole description: it came from the platform's API or a job board's feed
@@ -444,6 +502,13 @@ public class FindWorkController(
     /// <summary>Russian text kept as it is, not as \u escapes (six times longer).</summary>
     private static readonly JsonSerializerOptions StoredJson =
         new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    private static ClientLetter? ReadLetter(string? json)
+    {
+        if (string.IsNullOrEmpty(json)) return null;
+        try { return JsonSerializer.Deserialize<ClientLetter>(json); }
+        catch (JsonException) { return null; }
+    }
 
     private static JobAnalysis? ReadAnalysis(string? json)
     {

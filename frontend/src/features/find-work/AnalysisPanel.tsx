@@ -4,6 +4,7 @@ import { useState } from "react";
 import { AlertTriangle, Check, Copy, ExternalLink, Loader2, Sparkles, Wrench } from "lucide-react";
 import { findWorkService, MAX_FULL_TEXT, type JobAnalysis, type JobLead } from "@/services/findWork.service";
 import { apiError } from "@/services/projects.service";
+import { ClientLetterSection } from "./ClientLetterSection";
 
 export const VERDICT: Record<JobAnalysis["verdict"], { label: string; style: string }> = {
   take: { label: "Worth applying", style: "bg-emerald-100 text-emerald-800" },
@@ -186,6 +187,10 @@ export function AnalysisPanel({ lead, canEdit, onUpdated }: {
         </div>
       ) : !canEdit && (
         <p className="text-sm text-gray-500">This listing has not been checked yet.</p>
+      )}
+
+      {canEdit && (a || lead.letter) && (
+        <ClientLetterSection lead={lead} questions={a?.questions ?? []} onUpdated={onUpdated} />
       )}
     </div>
   );

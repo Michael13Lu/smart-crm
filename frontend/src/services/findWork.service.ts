@@ -34,7 +34,27 @@ export interface JobLead {
   analyzedAt?: string | null;
   /** True when description is the whole listing text (the platform's API or a feed), false when it is only the start (an email). */
   descriptionIsFull?: boolean;
+  /** The last letter to the client with questions, drafted by a model; the user sends it on the platform. */
+  letter?: ClientLetter | null;
+  letterAt?: string | null;
 }
+
+/** "auto": the language the listing is written in. */
+export type LetterLanguage = "auto" | "en" | "ru" | "he";
+
+export interface ClientLetter {
+  text: string;
+  language: LetterLanguage;
+  model: string;
+  provider?: string | null;
+  fallbackFrom?: string | null;
+  fallbackReason?: string | null;
+  /** Contacts or links found in the text: platforms ban them before a contract. */
+  warnings?: string[] | null;
+}
+
+export const MAX_LETTER_QUESTIONS = 8;
+export const MAX_LETTER_NOTE = 1000;
 
 /** What a similar finished result looks like, and a web search to see real ones. */
 export interface JobExample {
@@ -197,6 +217,11 @@ export const findWorkService = {
   /** Asks the model to read the listing. fullText: the text from the platform page; empty uses the saved one. */
   async analyze(id: string, fullText: string): Promise<JobLead> {
     const { data } = await api.post<JobLead>(`/api/find-work/${id}/analyze`, { fullText }, { timeout: 120000 });
+    return data;
+  },
+  /** Asks the model to draft a first message to the client with these questions; nothing is sent. */
+  async writeLetter(id: string, request: { questions: string[]; language: LetterLanguage; note?: string | null }): Promise<JobLead> {
+    const { data } = await api.post<JobLead>(`/api/find-work/${id}/letter`, request, { timeout: 120000 });
     return data;
   },
   async analysisSettings(): Promise<AnalysisSettings> {

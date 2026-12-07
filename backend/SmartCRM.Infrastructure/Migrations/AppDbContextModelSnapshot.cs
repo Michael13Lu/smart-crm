@@ -416,6 +416,13 @@ namespace SmartCRM.Infrastructure.Migrations
                         .HasMaxLength(15000)
                         .HasColumnType("character varying(15000)");
 
+                    b.Property<string>("Letter")
+                        .HasMaxLength(10000)
+                        .HasColumnType("character varying(10000)");
+
+                    b.Property<DateTime?>("LetterAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTime?>("NotifiedAt")
                         .HasColumnType("timestamp with time zone");
 

@@ -100,6 +100,8 @@ public interface IJobAnalyzer
     /// <summary>The automatic fallback: the first of these the key can use (and not the main model).</summary>
     IReadOnlyList<string> FallbackPreference { get; }
     Task<JobAnalysis> AnalyzeAsync(JobAnalysisInput input, string model, CancellationToken ct = default);
+    /// <summary>A first message to the client with the user's questions (plain text).</summary>
+    Task<string> WriteLetterAsync(ClientLetterInput input, string model, CancellationToken ct = default);
     /// <summary>The chat models the key can use now, by id; empty when they could not be read.</summary>
     Task<IReadOnlyList<string>> ModelsAsync(CancellationToken ct = default);
 }
@@ -162,24 +164,29 @@ public static class JobAnalysisModels
     public static async Task<JobAnalysis> RunAsync(
         JobAnalysisInput input, ModelChoice main, ModelChoice? fallback, ILogger log, CancellationToken ct)
     {
+        var (answer, by, from, reason) = await AskAsync(m => m.Analyzer.AnalyzeAsync(input, m.Model, ct), main, fallback, log, "Order check");
+        return answer with { Provider = by.Analyzer.Provider, FallbackFrom = from, FallbackReason = reason };
+    }
+
+    /// <summary>
+    /// The same order for any request (the check, the letter): <paramref name="main"/> first, then once the fallback.
+    /// <c>FallbackFrom</c> names the main model when the fallback answered (with its provider when that is another one).
+    /// </summary>
+    public static async Task<(T Answer, ModelChoice By, string? FallbackFrom, string? FallbackReason)> AskAsync<T>(
+        Func<ModelChoice, Task<T>> ask, ModelChoice main, ModelChoice? fallback, ILogger log, string task)
+    {
         try
         {
-            return (await main.Analyzer.AnalyzeAsync(input, main.Model, ct)) with { Provider = main.Analyzer.Provider };
+            return (await ask(main), main, null, null);
         }
         catch (JobAnalysisException first) when (fallback is not null && fallback != main
             && (first.TryAnotherModel || fallback.Analyzer.Provider != main.Analyzer.Provider))
         {
-            log.LogInformation("Order check: {Main} did not answer, asking {Fallback}", main.ToString(), fallback.ToString());
+            log.LogInformation("{Task}: {Main} did not answer, asking {Fallback}", task, main.ToString(), fallback.ToString());
             var sameProvider = fallback.Analyzer.Provider == main.Analyzer.Provider;
             try
             {
-                var answer = await fallback.Analyzer.AnalyzeAsync(input, fallback.Model, ct);
-                return answer with
-                {
-                    Provider = fallback.Analyzer.Provider,
-                    FallbackFrom = sameProvider ? main.Model : main.ToString(),
-                    FallbackReason = first.Message,
-                };
+                return (await ask(fallback), fallback, sameProvider ? main.Model : main.ToString(), first.Message);
             }
             catch (JobAnalysisException second)
             {

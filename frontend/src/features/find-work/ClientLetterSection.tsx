@@ -1,0 +1,143 @@
+"use client";
+
+import { useState } from "react";
+import { AlertTriangle, Check, Copy, ExternalLink, Loader2, Mail } from "lucide-react";
+import {
+  findWorkService, MAX_LETTER_NOTE, MAX_LETTER_QUESTIONS, type JobLead, type LetterLanguage,
+} from "@/services/findWork.service";
+import { apiError } from "@/services/projects.service";
+
+const LANGUAGES: { value: LetterLanguage; label: string }[] = [
+  { value: "auto", label: "The listing's language" },
+  { value: "en", label: "English" },
+  { value: "ru", label: "Русский" },
+  { value: "he", label: "עברית" },
+];
+
+/**
+ * "Letter to the client": the check's questions (edited by the user) go into a first message to the client, written by
+ * a model in the listing's language. The CRM sends nothing: the user reads it, fixes it and pastes it on the platform.
+ */
+export function ClientLetterSection({ lead, questions, onUpdated }: {
+  lead: JobLead;
+  questions: string[];
+  onUpdated: (lead: JobLead) => void;
+}) {
+  const letter = lead.letter;
+  const [open, setOpen] = useState(!!letter);
+  const [asks, setAsks] = useState(questions.join("\n"));
+  const [language, setLanguage] = useState<LetterLanguage>(letter?.language ?? "auto");
+  const [note, setNote] = useState("");
+  const [text, setText] = useState(letter?.text ?? "");
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState("");
+
+  const list = asks.split("\n").map((q) => q.trim()).filter(Boolean);
+
+  async function write() {
+    setBusy(true);
+    setError("");
+    try {
+      const updated = await findWorkService.writeLetter(lead.id, { questions: list, language, note: note.trim() || null });
+      setText(updated.letter?.text ?? "");
+      onUpdated(updated);
+    } catch (e) {
+      setError(apiError(e, "The letter could not be written."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setError("Could not copy: select the text and copy it by hand.");
+    }
+  }
+
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)}
+        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border border-violet-200 text-violet-700 hover:bg-violet-50">
+        <Mail className="w-3.5 h-3.5" /> Write a letter to the client with these questions
+      </button>
+    );
+  }
+
+  const tooMany = list.length > MAX_LETTER_QUESTIONS;
+  return (
+    <div className="bg-white border border-violet-200 rounded-lg p-3 space-y-3">
+      <p className="text-xs font-semibold text-gray-700 flex items-center gap-1">
+        <Mail className="w-3.5 h-3.5 text-violet-500" /> Letter to the client
+      </p>
+
+      <div className="space-y-1">
+        <label className="block text-xs font-medium text-gray-600" htmlFor={`asks-${lead.id}`}>
+          Questions, one per line: edit, remove or add your own (at most {MAX_LETTER_QUESTIONS})
+        </label>
+        <textarea id={`asks-${lead.id}`} rows={4} value={asks} onChange={(e) => setAsks(e.target.value)} dir="auto"
+          placeholder="Is there a ready design, or should I make it?"
+          className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-violet-500" />
+        {tooMany && <p className="text-xs text-red-700">{list.length} questions: keep at most {MAX_LETTER_QUESTIONS}.</p>}
+      </div>
+
+      <div className="grid gap-2 sm:grid-cols-[auto_1fr] sm:items-center">
+        <label className="text-xs font-medium text-gray-600" htmlFor={`lang-${lead.id}`}>Language</label>
+        <select id={`lang-${lead.id}`} value={language} onChange={(e) => setLanguage(e.target.value as LetterLanguage)}
+          className="px-2 py-1.5 text-sm border border-gray-200 rounded-lg bg-white sm:max-w-xs">
+          {LANGUAGES.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
+        </select>
+        <label className="text-xs font-medium text-gray-600" htmlFor={`note-${lead.id}`}>About you (optional)</label>
+        <input id={`note-${lead.id}`} value={note} maxLength={MAX_LETTER_NOTE} onChange={(e) => setNote(e.target.value)} dir="auto"
+          placeholder="e.g. I made three similar portfolio sites; can start tomorrow"
+          className="px-3 py-1.5 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-violet-500" />
+      </div>
+
+      <button onClick={write} disabled={busy || list.length === 0 || tooMany}
+        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-violet-600 text-white hover:bg-violet-700 disabled:opacity-60">
+        {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5" />}
+        {busy ? "Writing… (up to a minute)" : letter ? "Write again" : "Write the letter"}
+      </button>
+      {error && <p className="text-sm text-red-700 bg-red-50 rounded-lg px-3 py-2">{error}</p>}
+
+      {letter && (
+        <div className="space-y-2">
+          <p className="text-xs text-gray-400">
+            written {lead.letterAt ? new Date(lead.letterAt).toLocaleString() : ""} · {letter.model}
+          </p>
+          {letter.fallbackFrom && (
+            <p className="text-xs text-amber-700">
+              Written by the fallback model: {letter.fallbackFrom} did not answer{letter.fallbackReason ? ` (${letter.fallbackReason})` : ""}.
+            </p>
+          )}
+          {letter.warnings?.map((w, i) => (
+            <p key={i} className="text-xs text-red-700 bg-red-50 rounded-lg px-2 py-1 flex items-center gap-1">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> {w}
+            </p>
+          ))}
+          <textarea rows={12} value={text} onChange={(e) => setText(e.target.value)} dir="auto" aria-label="The letter"
+            className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-violet-500" />
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={copy} disabled={!text}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50 disabled:opacity-50">
+              {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+              {copied ? "Copied" : "Copy letter"}
+            </button>
+            <a href={lead.url} target="_blank" rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50">
+              <ExternalLink className="w-3.5 h-3.5" /> Open listing
+            </a>
+          </div>
+          <p className="text-xs text-gray-400">
+            The CRM sends nothing: read the letter, fix what is wrong and paste it into your proposal on {lead.source} yourself.
+            Your edits here are not saved.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}

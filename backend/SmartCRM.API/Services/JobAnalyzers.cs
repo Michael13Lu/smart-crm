@@ -91,6 +91,19 @@ public abstract class OpenAiCompatibleAnalyzer(HttpClient http, ILogger log) : I
         return analysis with { Provider = Provider, Language = input.Language };
     }
 
+    public async Task<string> WriteLetterAsync(ClientLetterInput input, string model, CancellationToken ct = default)
+    {
+        if (!IsConfigured) throw new JobAnalysisException($"the server has no {KeyVariable}: {Name} is not set up", tryAnotherModel: false);
+        var messages = new object[]
+        {
+            new { role = "system", content = ClientLetterPrompt.System(input.Language) },
+            new { role = "user", content = ClientLetterPrompt.User(input) },
+        };
+        var text = await Ask(model, messages, jsonMode: true, ct) ?? await Ask(model, messages, jsonMode: false, ct)
+                   ?? throw new JobAnalysisException("the model did not answer, try again");
+        return ClientLetterPrompt.Parse(text) ?? throw new JobAnalysisException("the model's answer could not be read, try again");
+    }
+
     /// <summary>The answer's text; null when the request was refused for its JSON mode (then asked again without it).</summary>
     private async Task<string?> Ask(string model, object[] messages, bool jsonMode, CancellationToken ct)
     {

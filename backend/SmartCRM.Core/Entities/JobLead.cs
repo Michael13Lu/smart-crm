@@ -63,6 +63,9 @@ public class JobLead
     /// <summary>The last "check the order" analysis by a language model, as JSON; null until asked.</summary>
     public string? Analysis { get; set; }
     public DateTime? AnalyzedAt { get; set; }
+    /// <summary>The last letter to the client with questions, drafted by a language model on the user's click, as JSON.</summary>
+    public string? Letter { get; set; }
+    public DateTime? LetterAt { get; set; }
 
     /// <summary>The order created from this listing.</summary>
     public Guid? ProjectId { get; set; }

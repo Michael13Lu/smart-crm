@@ -478,4 +478,82 @@ public class JobAnalysisTests(CrmApp app) : IClassFixture<CrmApp>
             Environment.SetEnvironmentVariable(GroqJobAnalyzer.Key, null);
         }
     }
+
+    private record Letter(string Text, string Language, string Model, string? FallbackFrom, List<string>? Warnings);
+    private record Written(Guid Id, Letter? Letter, DateTime? LetterAt);
+
+    [Fact]
+    public async Task The_owner_gets_a_letter_to_the_client_with_the_questions()
+    {
+        var manager = await app.ClientFor(CrmApp.Manager);
+        var admin = await app.ClientFor(CrmApp.Admin);
+        var viewer = await app.ClientFor(CrmApp.Viewer);
+        var id = await NewLead(CrmApp.Manager);
+        app.Analyzer.Failure = null;
+        // The check first: its brief and the listing's conditions (ORANGE) go to the letter
+        await manager.PostJson($"/api/find-work/{id}/analyze", new { fullText = "Portfolio site. Start your proposal with ORANGE." });
+
+        string[] questions = ["Есть ли готовый макет?", "  ", "Какой хостинг?"];
+        var res = await manager.PostJson($"/api/find-work/{id}/letter", new { questions, language = "auto", note = "Делал три похожих сайта" });
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        var lead = await res.Read<Written>();
+        Assert.Contains("1. Есть ли готовый макет?\n2. Какой хостинг?", lead.Letter!.Text);
+        Assert.Equal(("auto", "openai/gpt-oss-120b"), (lead.Letter.Language, lead.Letter.Model));
+        Assert.NotNull(lead.LetterAt);
+        var given = app.Analyzer.Letters[^1];
+        Assert.Equal(["Есть ли готовый макет?", "Какой хостинг?"], given.Questions);
+        Assert.Contains("начать заявку со слова ORANGE", given.HiddenRequirements);
+        Assert.Equal("Делал три похожих сайта", given.Note);
+        Assert.Equal("Portfolio site. Start your proposal with ORANGE.", given.ListingText);
+        Assert.False(string.IsNullOrEmpty(given.SenderName));
+
+        // Kept on the listing
+        var list = await (await manager.GetAsync("/api/find-work?search=Portfolio")).Read<List<Written>>();
+        Assert.Equal(lead.Letter.Text, list.Single(l => l.Id == id).Letter!.Text);
+
+        // The main model's limit is used up: the fallback writes it and says so
+        app.Analyzer.OutOfLimit.Add("openai/gpt-oss-120b");
+        try
+        {
+            var fallback = (await (await manager.PostJson($"/api/find-work/{id}/letter", new { questions, language = "he" })).Read<Written>()).Letter!;
+            Assert.Equal(("openai/gpt-oss-20b", "openai/gpt-oss-120b", "he"), (fallback.Model, fallback.FallbackFrom, fallback.Language));
+        }
+        finally { app.Analyzer.OutOfLimit.Clear(); }
+
+        // Refused before the model is asked: no questions, too many, an unknown language; others and viewers
+        var calls = app.Analyzer.Letters.Count;
+        foreach (var bad in new object[]
+        {
+            new { questions = new[] { " " }, language = "auto" },
+            new { questions = Enumerable.Range(1, ClientLetterPrompt.MaxQuestions + 1).Select(n => $"Q{n}?").ToArray() },
+            new { questions, language = "fr" },
+            new { questions = new[] { new string('x', ClientLetterPrompt.MaxQuestion + 1) } },
+        })
+            Assert.Equal(HttpStatusCode.BadRequest, (await manager.PostJson($"/api/find-work/{id}/letter", bad)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.PostJson($"/api/find-work/{id}/letter", new { questions })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PostJson($"/api/find-work/{id}/letter", new { questions })).StatusCode);
+        Assert.Equal(calls, app.Analyzer.Letters.Count);
+    }
+
+    [Fact]
+    public void The_letter_is_read_from_the_answer_and_checked_for_contacts()
+    {
+        Assert.Equal("Hi!\n\n1. A?", ClientLetterPrompt.Parse("```json\n{\"letter\": \"Hi!\\r\\n\\r\\n1. A?\"}\n```"));
+        Assert.Equal("Plain text letter", ClientLetterPrompt.Parse("  Plain text letter "));
+        Assert.Null(ClientLetterPrompt.Parse("{\"other\": 1}"));
+        Assert.Null(ClientLetterPrompt.Parse(" "));
+
+        Assert.Empty(ClientLetterPrompt.Warnings("About 10–25 hours, in 2024-2025, Node.js and React 19. Budget $400."));
+        Assert.Contains("an email address", ClientLetterPrompt.Warnings("Write to me at dev.mike@mail.com")[0]);
+        Assert.Contains("a phone number", ClientLetterPrompt.Warnings("Call +972 54-123-4567")[0]);
+        Assert.Contains("a link", ClientLetterPrompt.Warnings("See www.example.com")[0]);
+        Assert.Contains("a messenger", ClientLetterPrompt.Warnings("Let's talk on WhatsApp")[0]);
+
+        var input = new ClientLetterInput("Freelancer.com", "Portfolio", "text", "brief", ["A?", "B?"], ["start with ORANGE"], ["React"], "Michael", "auto", null);
+        var user = ClientLetterPrompt.User(input);
+        Assert.Contains("1. A?\n2. B?", user.Replace("\r\n", "\n"));
+        Assert.Contains("- start with ORANGE", user);
+        Assert.Contains("the language the listing is written in", ClientLetterPrompt.System("auto"));
+        Assert.Contains("in Hebrew;", ClientLetterPrompt.System("he"));
+    }
 }
