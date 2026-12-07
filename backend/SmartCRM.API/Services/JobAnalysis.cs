@@ -45,11 +45,14 @@ public sealed record JobAnalysis(
 public sealed record JobExample(string Title, string Search);
 
 /// <summary>Everything the model is given about one listing.</summary>
+/// <param name="ShortText">The listing's text as the CRM got it (from the platform's API or feed, or from an email).</param>
+/// <param name="ShortTextIsFull">True when <paramref name="ShortText"/> is the whole description (an API or a feed), false
+/// when it is only the start of it (an email alert).</param>
 /// <param name="Language">The language to answer in: a key of <see cref="JobAnalysisLanguages.Names"/>.</param>
 public sealed record JobAnalysisInput(
     string Source, string Url, string Title, string BudgetText, int? BidCount, DateTime PostedAt,
     string? ShortText, string? FullText, IReadOnlyList<string> UserSkills, DateTime NowUtc, JobBudget? Budget = null,
-    string Language = JobAnalysisLanguages.Default);
+    string Language = JobAnalysisLanguages.Default, bool ShortTextIsFull = false);
 
 /// <summary>The listing's budget as numbers, for counting dollars and comparing with the fair price in code.</summary>
 /// <param name="Type">"fixed", "hourly" or "monthly".</param>

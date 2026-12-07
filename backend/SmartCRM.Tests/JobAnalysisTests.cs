@@ -406,4 +406,38 @@ public class JobAnalysisTests(CrmApp app) : IClassFixture<CrmApp>
             app.Gemini.OutOfLimit.Clear();
         }
     }
+
+    private record LeadText(Guid Id, string? Description, bool DescriptionIsFull);
+
+    [Fact]
+    public async Task The_CRM_says_whether_it_has_the_whole_listing_text()
+    {
+        var manager = await app.ClientFor(CrmApp.Manager);
+        app.Analyzer.Failure = null;
+        var userId = await app.UserId(CrmApp.Manager);
+        JobLead Lead(string source, string description) => new()
+        {
+            UserId = userId, Source = source, ExternalId = Guid.NewGuid().ToString("N")[..12], Url = "https://example.com/job",
+            Title = "Whole text " + source, Description = description, BudgetType = "fixed", BudgetMax = 300, Currency = "USD",
+            BudgetUsd = 300, PostedAt = DateTime.UtcNow,
+        };
+        var api = Lead("Freelancer.com", "The whole description from the API.");
+        var mail = Lead("PeoplePerHour", "Only the start of the text from the email…");
+        var cut = Lead("Himalayas", new string('x', LeadSearchService.MaxDescription - 1) + "…");
+        await app.WithDb(async db => { db.JobLeads.AddRange(api, mail, cut); await db.SaveChangesAsync(); });
+
+        // The platform's API or a feed gives the whole text; an email only its start; a cut text is not whole
+        var list = await (await manager.GetAsync("/api/find-work?search=Whole text")).Read<List<LeadText>>();
+        Assert.True(list.Single(l => l.Id == api.Id).DescriptionIsFull);
+        Assert.False(list.Single(l => l.Id == mail.Id).DescriptionIsFull);
+        Assert.False(list.Single(l => l.Id == cut.Id).DescriptionIsFull);
+
+        // Checked without pasting: the model is told the text is the whole listing, or only the start of it
+        await manager.PostJson($"/api/find-work/{api.Id}/analyze", new { fullText = "" });
+        Assert.True(app.Analyzer.Calls[^1].ShortTextIsFull);
+        Assert.Contains("The full listing text, from the platform's own feed", JobAnalysisPrompt.User(app.Analyzer.Calls[^1]));
+        await manager.PostJson($"/api/find-work/{mail.Id}/analyze", new { fullText = "" });
+        Assert.False(app.Analyzer.Calls[^1].ShortTextIsFull);
+        Assert.Contains("Only the short text from the alert", JobAnalysisPrompt.User(app.Analyzer.Calls[^1]));
+    }
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, ExternalLink, Loader2, Sparkles, Wrench } from "lucide-react";
+import { AlertTriangle, Check, Copy, ExternalLink, Loader2, Sparkles, Wrench } from "lucide-react";
 import { findWorkService, MAX_FULL_TEXT, type JobAnalysis, type JobLead } from "@/services/findWork.service";
 import { apiError } from "@/services/projects.service";
 
@@ -59,24 +59,29 @@ function List({ title, items, tone }: { title: string; items?: string[] | null; 
 }
 
 /**
- * "Check the order": the full listing text is pasted from the platform page (we do not read the pages),
- * then a language model judges how realistic the order is and how likely a conflict is.
+ * "Check the order": the text the CRM already has is in the field at once (the whole description from a platform's API
+ * or feed, or only its start from an email); for an email the user pastes the full text from the page, which the CRM
+ * does not read itself. The text can be copied with one click. Then a language model reads it.
  */
 export function AnalysisPanel({ lead, canEdit, onUpdated }: {
   lead: JobLead;
   canEdit: boolean;
   onUpdated: (lead: JobLead) => void;
 }) {
-  const [text, setText] = useState(lead.fullText ?? "");
+  const known = (lead.description ?? "").trim();
+  const [text, setText] = useState(lead.fullText ?? known);
   const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
   const a = lead.analysis;
+  // The field still holds the CRM's own text: the server is told so (and whether it is whole), nothing is saved as pasted
+  const unchanged = !lead.fullText && text.trim() === known;
 
   async function analyze() {
     setBusy(true);
     setError("");
     try {
-      onUpdated(await findWorkService.analyze(lead.id, text.trim()));
+      onUpdated(await findWorkService.analyze(lead.id, unchanged ? "" : text.trim()));
     } catch (e) {
       setError(apiError(e, "The order check failed."));
     } finally {
@@ -84,24 +89,49 @@ export function AnalysisPanel({ lead, canEdit, onUpdated }: {
     }
   }
 
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setError("Could not copy: select the text and copy it by hand.");
+    }
+  }
+
+  const source = lead.fullText
+    ? { text: "The text you pasted from the listing's page.", tone: "text-gray-500" }
+    : !known
+      ? { text: "The CRM has no text of this listing: open the listing, copy everything from the title to the end and paste it here.", tone: "text-amber-700" }
+      : lead.descriptionIsFull
+        ? { text: `The whole description from ${lead.source}'s own feed: nothing to paste. Add anything the page shows besides it (client, proposals) if you like.`, tone: "text-emerald-700" }
+        : { text: `Only the start of the listing, from the ${lead.source} email. For a sure check open the listing, copy everything from the title to the end and paste it here instead.`, tone: "text-amber-700" };
+
   return (
     <div className="mt-3 border-t border-gray-100 pt-3 space-y-3">
       {canEdit && (
         <div className="space-y-2">
-          <label className="block text-xs font-medium text-gray-600" htmlFor={`full-${lead.id}`}>
-            Full listing text — open the listing, copy everything from the title to the end (budget, client, proposals count)
-            and paste it here. Without it only the start of the text from the alert is checked.
-          </label>
+          <label className="block text-xs font-medium text-gray-600" htmlFor={`full-${lead.id}`}>Listing text</label>
+          <p className={`text-xs ${source.tone}`}>{source.text}</p>
           <textarea id={`full-${lead.id}`} rows={6} value={text} maxLength={MAX_FULL_TEXT}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => setText(e.target.value)} dir="auto"
             placeholder="Paste the full job text from the platform page…"
             className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500" />
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2">
             <button onClick={analyze} disabled={busy}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-violet-600 text-white hover:bg-violet-700 disabled:opacity-60">
               {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
               {busy ? "Checking… (up to a minute)" : a ? "Check again" : "Analyze"}
             </button>
+            <button type="button" onClick={copy} disabled={!text}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50 disabled:opacity-50">
+              {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+              {copied ? "Copied" : "Copy text"}
+            </button>
+            <a href={lead.url} target="_blank" rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50">
+              <ExternalLink className="w-3.5 h-3.5" /> Open listing
+            </a>
             <span className="text-xs text-gray-400">{text.length.toLocaleString()} / {MAX_FULL_TEXT.toLocaleString()}</span>
           </div>
           {error && <p className="text-sm text-red-700 bg-red-50 rounded-lg px-3 py-2">{error}</p>}

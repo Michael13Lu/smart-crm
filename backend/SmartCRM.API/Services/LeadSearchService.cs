@@ -20,6 +20,8 @@ public sealed class LeadSearchService(
     /// <summary>New and skipped listings older than this are removed, so the table stays small.</summary>
     public static readonly TimeSpan KeepFor = TimeSpan.FromDays(30);
     private const int MaxAlertsPerRun = 5;
+    /// <summary>The longest description kept (the column's size); a longer one is cut and ends with "…".</summary>
+    public const int MaxDescription = 4000;
     private static readonly SemaphoreSlim RunLock = new(1, 1);
     /// <summary>When each platform was last asked, so one with <see cref="IJobFeed.Every"/> is not asked too often.</summary>
     private static readonly Dictionary<string, DateTime> LastFetched = [];
@@ -173,7 +175,7 @@ public sealed class LeadSearchService(
         ExternalId = p.ExternalId,
         Url = Cut(p.Url, 1000)!,
         Title = Cut(p.Title.Trim(), 300)!,
-        Description = Cut(p.Description.Trim(), 4000),
+        Description = Cut(p.Description.Trim(), MaxDescription),
         Skills = Cut(string.Join(", ", p.Skills), 1000),
         BudgetType = BudgetType(p),
         BudgetMin = p.BudgetMin,

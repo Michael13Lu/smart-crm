@@ -28,10 +28,12 @@ export interface JobLead {
   status: JobLeadStatus;
   notifiedAt?: string | null;
   projectId?: string | null;
-  /** The full text Michael pasted from the listing's page for the order check. */
+  /** The full text the user pasted from the listing's page for the order check. */
   fullText?: string | null;
   analysis?: JobAnalysis | null;
   analyzedAt?: string | null;
+  /** True when description is the whole listing text (the platform's API or a feed), false when it is only the start (an email). */
+  descriptionIsFull?: boolean;
 }
 
 /** What a similar finished result looks like, and a web search to see real ones. */

@@ -16,7 +16,7 @@ public record JobLeadDto(
     string BudgetType, decimal? BudgetMin, decimal? BudgetMax, string Currency, decimal? BudgetUsd, string BudgetText,
     int? BidCount, decimal? AverageBid, DateTime PostedAt, DateTime FoundAt,
     int Score, string? ScoreReasons, JobLeadStatus Status, DateTime? NotifiedAt, Guid? ProjectId,
-    string? FullText = null, JobAnalysis? Analysis = null, DateTime? AnalyzedAt = null);
+    string? FullText = null, JobAnalysis? Analysis = null, DateTime? AnalyzedAt = null, bool DescriptionIsFull = false);
 
 /// <summary><paramref name="FullText"/>: the listing text from the platform page; empty uses the saved one or the alert's text.</summary>
 public record AnalyzeJobLeadRequest(string? FullText);
@@ -163,7 +163,7 @@ public class FindWorkController(
             new JobBudget(lead.BudgetType, lead.BudgetMin, lead.BudgetMax, lead.Currency,
                 // The platform's rate, as it converted the upper budget; job boards: the CRM's rough rates
                 lead.BudgetUsd is { } usd && (lead.BudgetMax ?? lead.BudgetMin) is { } top and > 0 ? usd / top : JobBoards.UsdRate(lead.Currency)),
-            JobAnalysisLanguages.Of(settings.AnalysisLanguage));
+            JobAnalysisLanguages.Of(settings.AnalysisLanguage), DescriptionIsFull(lead));
         var (main, fallback) = await Models(settings, ct);
         try
         {
@@ -432,7 +432,14 @@ public class FindWorkController(
         l.BudgetType, l.BudgetMin, l.BudgetMax, l.Currency, l.BudgetUsd, LeadSearchService.Budget(l),
         l.BidCount, l.AverageBid, l.PostedAt, l.FoundAt,
         l.Score, l.ScoreReasons, l.Status, l.NotifiedAt, l.ProjectId,
-        l.FullText, ReadAnalysis(l.Analysis), l.AnalyzedAt);
+        l.FullText, ReadAnalysis(l.Analysis), l.AnalyzedAt, DescriptionIsFull(l));
+
+    /// <summary>
+    /// True when the CRM has the listing's whole description: it came from the platform's API or a job board's feed
+    /// and was not cut. Listings from emails have only the start of the text (the rest is on the page, which we do not read).
+    /// </summary>
+    private static bool DescriptionIsFull(JobLead l) =>
+        !JobMailParser.IsMailSource(l.Source) && l.Description is { Length: > 0 and < LeadSearchService.MaxDescription };
 
     /// <summary>Russian text kept as it is, not as \u escapes (six times longer).</summary>
     private static readonly JsonSerializerOptions StoredJson =

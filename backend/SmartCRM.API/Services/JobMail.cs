@@ -140,6 +140,9 @@ public static class JobMailParser
         @"(?<cur>US\$|\$|USD|€|EUR|£|GBP)\s?(?<a>\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)(?<ak>k\b)?(?:\s?(?:-|–|to)\s?(?:US\$|\$|USD|€|EUR|£|GBP)?\s?(?<b>\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)(?<bk>k\b)?)?",
         Opts);
 
+    /// <summary>True for a platform whose listings come only from its emails (so only the start of each text is known).</summary>
+    public static bool IsMailSource(string source) => Platforms.Any(p => p.Source == source);
+
     /// <summary>The platform an email comes from, by the sender's domain; null for anyone else.</summary>
     public static string? SourceOf(string from)
     {
