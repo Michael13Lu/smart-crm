@@ -118,13 +118,24 @@ public static class JobMailParser
         "view all jobs", "see all jobs", "read more",
     };
 
+    /// <summary>
+    /// A tracking redirect carries the real link URL-encoded inside its own, e.g. PeoplePerHour's
+    /// mailtrack.peopleperhour.com/CL0/https:%2F%2Fwww.peopleperhour.com%2Ffreelance-jobs%2F…/1/…
+    /// or a "?url=https%3A%2F%2F…" parameter. The encoded part has no plain "/" or "&amp;".
+    /// </summary>
+    private static readonly Regex Wrapped = new(@"https?(?::|%3A)%2F%2F[^/&\s""'<>]+", Opts);
+    /// <summary>Button texts left in a listing's description.</summary>
+    private static readonly Regex Buttons = new(@"\b(?:send proposal|submit a proposal|apply now|bid now|view job)\b", Opts);
+    /// <summary>"(#4533827)" after a PeoplePerHour title.</summary>
+    private static readonly Regex TitleId = new(@"\s*\(#\d+\)\s*$", Opts);
+
     private static readonly Regex Anchor = new(@"<a\b[^>]*?href\s*=\s*[""'](?<href>[^""']+)[""'][^>]*>(?<text>.*?)</a>",
         Opts | RegexOptions.Singleline);
     private static readonly Regex PlainUrl = new(@"https?://[^\s<>""')\]]+", Opts);
     private static readonly Regex Tags = new(@"<(?:style|script)\b.*?</(?:style|script)>|<[^>]+>", Opts | RegexOptions.Singleline);
     private static readonly Regex Spaces = new(@"\s+");
     private static readonly Regex Fixed = new(
-        @"(?<cur>US\$|\$|USD|€|EUR|£|GBP)\s?(?<a>\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)(?:\s?(?:-|–|to)\s?(?:US\$|\$|USD|€|EUR|£|GBP)?\s?(?<b>\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?))?",
+        @"(?<cur>US\$|\$|USD|€|EUR|£|GBP)\s?(?<a>\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)(?<ak>k\b)?(?:\s?(?:-|–|to)\s?(?:US\$|\$|USD|€|EUR|£|GBP)?\s?(?<b>\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)(?<bk>k\b)?)?",
         Opts);
 
     /// <summary>The platform an email comes from, by the sender's domain; null for anyone else.</summary>
@@ -143,6 +154,8 @@ public static class JobMailParser
 
         // (position in the text, url, title) of every job link, from the HTML or, without it, from the plain text
         var links = new List<(int At, int End, string Url, string Title)>();
+        // Where every other link starts: the last listing's text ends at the next one (footer links)
+        var others = new List<int>();
         string body;
         if (!string.IsNullOrWhiteSpace(mail.Html))
         {
@@ -150,7 +163,7 @@ public static class JobMailParser
             foreach (Match m in Anchor.Matches(body))
             {
                 var url = Clean(WebUtility.HtmlDecode(m.Groups["href"].Value));
-                if (url is null || !platform.JobLink.IsMatch(url)) continue;
+                if (url is null || !platform.JobLink.IsMatch(url)) { others.Add(m.Index); continue; }
                 links.Add((m.Index, m.Index + m.Length, url, Text(m.Groups["text"].Value)));
             }
         }
@@ -160,7 +173,7 @@ public static class JobMailParser
             foreach (Match m in PlainUrl.Matches(body))
             {
                 var url = Clean(m.Value);
-                if (url is null || !platform.JobLink.IsMatch(url)) continue;
+                if (url is null || !platform.JobLink.IsMatch(url)) { others.Add(m.Index); continue; }
                 // The title is the line above the link
                 var before = body[..m.Index].TrimEnd().Split('\n');
                 var title = before.Length > 0 ? before[^1].Trim() : "";
@@ -175,12 +188,18 @@ public static class JobMailParser
         {
             var first = g.OrderBy(l => l.At).First();
             var url = first.Url;
-            var title = g.Select(l => l.Title).Where(t => t.Length >= 6 && !Generic.Contains(t))
+            var title = g.Select(l => TitleId.Replace(l.Title, "")).Where(t => t.Length >= 6 && !Generic.Contains(t))
                             .OrderByDescending(t => t.Length).FirstOrDefault()
                         ?? FromSlug(url);
+            // The listing's text runs from its first link to the next listing, or after its last link to the next other link
+            var last = g.Max(l => l.End);
             var next = starts.FirstOrDefault(s => s > first.At);
-            var block = Text(body[first.End..(next > first.End ? next : body.Length)]);
+            var end = next > first.End ? next : body.Length;
+            var footer = others.FirstOrDefault(s => s >= last);
+            if (footer >= last && footer > 0 && footer < end) end = footer;
+            var block = Text(body[first.End..end]);
             if (block.StartsWith(title, StringComparison.OrdinalIgnoreCase)) block = block[title.Length..].TrimStart(' ', '-', '–', '·', '|');
+            block = Spaces.Replace(Buttons.Replace(block, " "), " ").Trim();
             if (block.Length > 1500) block = block[..1499] + "…";
             result.Add(Listing(platform.Source, url, title, block, mail.Date));
         }
@@ -198,7 +217,10 @@ public static class JobMailParser
         if (Fixed.Match(text) is { Success: true } m)
         {
             currency = m.Groups["cur"].Value.ToUpperInvariant() switch { "€" or "EUR" => "EUR", "£" or "GBP" => "GBP", _ => "USD" };
-            var a = Number(m.Groups["a"].Value); var b = m.Groups["b"].Success ? Number(m.Groups["b"].Value) : null;
+            var a = Number(m.Groups["a"].Value) * (m.Groups["ak"].Success ? 1000 : 1);
+            var b = m.Groups["b"].Success ? Number(m.Groups["b"].Value) * (m.Groups["bk"].Success ? 1000 : 1) : null;
+            // "$5-10k" means both are thousands
+            if (b is not null && m.Groups["bk"].Success && !m.Groups["ak"].Success && a < 1000) a *= 1000;
             (min, max) = b is null ? (null, a) : (a, b);
         }
         return new(source, ExternalId(url), title, description, url, [], "fixed", min, max, currency,
@@ -222,9 +244,12 @@ public static class JobMailParser
         return slug.Length == 0 ? "Job from email" : char.ToUpperInvariant(slug[0]) + slug[1..];
     }
 
-    /// <summary>The link without its tracking query; null for anything that is not http(s).</summary>
+    /// <summary>
+    /// The link without its tracking query, taken out of a tracking redirect first; null for anything that is not http(s).
+    /// </summary>
     private static string? Clean(string href)
     {
+        if (Wrapped.Match(href) is { Success: true } inner) href = Uri.UnescapeDataString(inner.Value);
         if (!Uri.TryCreate(href.Trim(), UriKind.Absolute, out var uri) || (uri.Scheme != "https" && uri.Scheme != "http")) return null;
         var url = uri.GetLeftPart(UriPartial.Path);
         return url.Length <= 1000 ? url : null;

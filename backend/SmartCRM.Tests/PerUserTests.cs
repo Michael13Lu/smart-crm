@@ -233,6 +233,31 @@ public class PerUserTests(CrmApp app) : IClassFixture<CrmApp>
             "Google Sheets automation script\nhttps://www.peopleperhour.com/freelance-jobs/sheets-script-4400001\n")));
         Assert.Equal(("4400001", "Google Sheets automation script"), (text.ExternalId, text.Title));
 
+        // PeoplePerHour's real alert: links go through its tracking redirect, the budget follows the button, a footer follows
+        const string track = "https://mailtrack.peopleperhour.com/CL0/";
+        const string tail = "/1/010001a24ef2cd5c-971f2528-000000/vCAB0gYjepqR6Kg=452";
+        string Job(string slug, string anchor = "") =>
+            $"{track}https:%2F%2Fwww.peopleperhour.com%2Ffreelance-jobs%2Ftechnology-programming%2F{slug}%3Futm_source=Jobs%252BSaved%26ref=email{anchor}{tail}";
+        var pph = JobMailParser.Parse(new MailItem(5, "info@peopleperhour.com", "Michael 2 New projects match your search results", DateTime.UtcNow,
+            $"""
+            <p>2 projects matching your saved searches</p>
+            <a href="{track}https:%2F%2Fwww.peopleperhour.com%2Ffreelance-web-jobs%23sid=1152687{tail}">Edit</a>
+            <a href="{Job("website-development%2Fportofolio-tracking-website-4533827")}">Portofolio tracking website (#4533827)</a>
+            <p>I need someone that is able to develop a platform tracking passive income.</p>
+            <a href="{Job("website-development%2Fportofolio-tracking-website-4533827", "%23send-proposal")}">SEND PROPOSAL</a> BUDGET: &euro;100
+            <a href="{Job("erp-crm-development%2Fgohighlevel-expert-real-estate-crm-4533806")}">GoHighLevel expert: real estate CRM (#4533806)</a>
+            <p>Real estate developer needs a CRM with the WhatsApp API.</p>
+            <a href="{Job("erp-crm-development%2Fgohighlevel-expert-real-estate-crm-4533806")}">SEND PROPOSAL</a> BUDGET: $1.0k
+            <a href="{track}https:%2F%2Fwww.peopleperhour.com%2Fsaved-search%2Fsearch%3Fid=1152687{tail}">Check out the rest »</a>
+            <p>Privacy Policy © 2007 - 2026 PeoplePerHour All rights reserved</p>
+            """, null));
+        Assert.Equal(2, pph.Count);
+        Assert.Equal(("4533827", "Portofolio tracking website", 100m, "EUR"), (pph[0].ExternalId, pph[0].Title, pph[0].BudgetMax, pph[0].Currency));
+        Assert.Equal("https://www.peopleperhour.com/freelance-jobs/technology-programming/website-development/portofolio-tracking-website-4533827", pph[0].Url);
+        Assert.Equal(("4533806", "GoHighLevel expert: real estate CRM", 1000m, "USD"), (pph[1].ExternalId, pph[1].Title, pph[1].BudgetMax, pph[1].Currency));
+        Assert.DoesNotContain("Privacy", pph[1].Description);
+        Assert.DoesNotContain("SEND PROPOSAL", pph[1].Description);
+
         // Account notices and other senders give nothing
         Assert.Empty(JobMailParser.Parse(new MailItem(4, "noreply@peopleperhour.com", "Activate your account", DateTime.UtcNow,
             """<a href="https://www.peopleperhour.com/site/activate?code=1">Activate</a>""", null)));
