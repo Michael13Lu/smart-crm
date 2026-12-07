@@ -199,8 +199,8 @@ public class JobAnalysisTests(CrmApp app) : IClassFixture<CrmApp>
     public void The_automatic_fallback_is_one_the_key_can_use()
     {
         Assert.Equal("openai/gpt-oss-20b", JobAnalysisModels.DefaultFallback("openai/gpt-oss-120b", [], GroqJobAnalyzer.Preference));
-        Assert.Equal("llama-3.3-70b-versatile", JobAnalysisModels.DefaultFallback("openai/gpt-oss-20b", [], GroqJobAnalyzer.Preference));
-        Assert.Equal("llama-3.1-8b-instant", JobAnalysisModels.DefaultFallback("openai/gpt-oss-120b", ["llama-3.1-8b-instant", "openai/gpt-oss-120b"], GroqJobAnalyzer.Preference));
+        Assert.Equal("qwen/qwen3.8-27b", JobAnalysisModels.DefaultFallback("openai/gpt-oss-20b", [], GroqJobAnalyzer.Preference));
+        Assert.Equal("qwen/qwen3.8-27b", JobAnalysisModels.DefaultFallback("openai/gpt-oss-120b", ["qwen/qwen3.8-27b", "openai/gpt-oss-120b"], GroqJobAnalyzer.Preference));
         Assert.Null(JobAnalysisModels.DefaultFallback("openai/gpt-oss-120b", ["openai/gpt-oss-120b", "qwen/qwen3-32b"], GroqJobAnalyzer.Preference));
         Assert.True(JobAnalysisModels.IsValidId("meta-llama/llama-4-scout-17b-16e-instruct"));
         Assert.False(JobAnalysisModels.IsValidId("a b"));
@@ -439,5 +439,43 @@ public class JobAnalysisTests(CrmApp app) : IClassFixture<CrmApp>
         await manager.PostJson($"/api/find-work/{mail.Id}/analyze", new { fullText = "" });
         Assert.False(app.Analyzer.Calls[^1].ShortTextIsFull);
         Assert.Contains("Only the short text from the alert", JobAnalysisPrompt.User(app.Analyzer.Calls[^1]));
+    }
+
+    private sealed class ListHandler(string json) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json") });
+    }
+
+    private static string ModelList(params string[] ids) =>
+        System.Text.Json.JsonSerializer.Serialize(new { data = ids.Select(id => new { id }) });
+
+    [Fact]
+    public async Task Only_the_models_that_suit_the_task_are_offered()
+    {
+        Environment.SetEnvironmentVariable(GeminiJobAnalyzer.Key, "test-key");
+        Environment.SetEnvironmentVariable(GroqJobAnalyzer.Key, "test-key");
+        try
+        {
+            // What the Gemini key listed on 2026-12-07: paid, deprecated, preview, alias and non-text models among them
+            var gemini = new GeminiJobAnalyzer(new HttpClient(new ListHandler(ModelList(
+                "models/gemini-2.5-flash", "models/gemini-2.5-pro", "models/gemini-3-flash-preview", "models/gemini-3.1-flash-lite",
+                "models/gemini-3.1-pro-preview-customtools", "models/gemini-3.5-flash-lite", "models/gemini-3.5-transcribe",
+                "models/gemini-3.6-flash", "models/gemini-3.8-flash", "models/gemini-4-carbon", "models/gemini-4-hydrogen",
+                "models/gemini-decision-1", "models/gemini-flash-latest", "models/gemini-nano-banana-2.1", "models/gemini-omni-1.2-flash"))),
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<GeminiJobAnalyzer>.Instance);
+            Assert.Equal(["gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3.8-flash", "gemini-4-hydrogen"],
+                await gemini.ModelsAsync());
+
+            var groq = new GroqJobAnalyzer(new HttpClient(new ListHandler(ModelList(
+                "allam-2-7b", "openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b", "whisper-large-v3", "groq/compound"))),
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<GroqJobAnalyzer>.Instance);
+            Assert.Equal(["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"], await groq.ModelsAsync());
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(GeminiJobAnalyzer.Key, null);
+            Environment.SetEnvironmentVariable(GroqJobAnalyzer.Key, null);
+        }
     }
 }

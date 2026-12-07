@@ -151,10 +151,13 @@ public sealed class GroqJobAnalyzer(HttpClient http, ILogger<GroqJobAnalyzer> lo
     public const string Id = "groq";
     public const string Key = "GROQ_API_KEY";
     public const string BuiltIn = "openai/gpt-oss-120b";
-    public static readonly string[] Preference = ["openai/gpt-oss-20b", "llama-3.3-70b-versatile", "llama-3.1-8b-instant"];
+    public static readonly string[] Preference = ["openai/gpt-oss-20b", "qwen/qwen3.8-27b", "llama-3.3-70b-versatile"];
 
-    /// <summary>Not chat models: speech, text-to-speech, safety classifiers, and "compound" (it searches the web itself).</summary>
-    private static readonly string[] NotForChat = ["whisper", "tts", "guard", "compound", "orpheus", "playai", "distil"];
+    /// <summary>
+    /// Not for this task: speech, text-to-speech, safety classifiers, "compound" (it searches the web itself), and allam
+    /// (a small 7B model with a 4K context, too short for the prompt and a listing).
+    /// </summary>
+    private static readonly string[] NotForChat = ["whisper", "tts", "guard", "compound", "orpheus", "playai", "distil", "allam"];
 
     public override string Provider => Id;
     public override string Name => "Groq";
@@ -183,11 +186,16 @@ public sealed class GeminiJobAnalyzer(HttpClient http, ILogger<GeminiJobAnalyzer
     public const string Id = "gemini";
     public const string Key = "GEMINI_API_KEY";
     public const string BuiltIn = "gemini-3.5-flash-lite";
-    public static readonly string[] Preference = ["gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-2.5-flash-lite", "gemini-2.5-flash"];
+    public static readonly string[] Preference = ["gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.1-flash-lite"];
 
-    /// <summary>Not text models: images, video, speech, live audio, embeddings, robotics and computer use.</summary>
-    private static readonly string[] NotForChat =
-        ["image", "imagen", "veo", "tts", "audio", "live", "embedding", "aqa", "robotics", "computer-use", "learnlm"];
+    /// <summary>
+    /// The only Gemini models offered: general text models that Google's pricing page lists as free (checked
+    /// 2026-12-07). The key's list also has paid ones (pro, gemini-4 carbon/neon/argon), deprecated ones that Google
+    /// reroutes (2.5), previews, "-latest" aliases, and models for other jobs (transcribe, image, video, decisions).
+    /// A model missing from the key's list is not offered even if it is here.
+    /// </summary>
+    public static readonly string[] Free =
+        ["gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.1-flash-lite", "gemini-4-hydrogen"];
 
     public override string Provider => Id;
     public override string Name => "Gemini";
@@ -200,8 +208,7 @@ public sealed class GeminiJobAnalyzer(HttpClient http, ILogger<GeminiJobAnalyzer
     // The list may name models "models/gemini-…"; the chat API takes the bare id
     protected override string ModelId(string listed) => listed.StartsWith("models/", StringComparison.Ordinal) ? listed[7..] : listed;
 
-    protected override bool IsChatModel(string id) =>
-        id.StartsWith("gemini", StringComparison.OrdinalIgnoreCase) && !NotForChat.Any(x => id.Contains(x, StringComparison.OrdinalIgnoreCase));
+    protected override bool IsChatModel(string id) => Free.Contains(id, StringComparer.OrdinalIgnoreCase) || id == DefaultModel;
 
     protected override void Tune(Dictionary<string, object> body, string model)
     {
