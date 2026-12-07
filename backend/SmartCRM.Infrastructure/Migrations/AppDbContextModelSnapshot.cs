@@ -499,6 +499,9 @@ namespace SmartCRM.Infrastructure.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<int>("ReaderVersion")
+                        .HasColumnType("integer");
+
                     b.Property<long?>("UidValidity")
                         .HasColumnType("bigint");
 

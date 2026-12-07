@@ -188,6 +188,22 @@ public class PerUserTests(CrmApp app) : IClassFixture<CrmApp>
         Assert.Equal(11, app.Mailbox.Calls[^1].AfterUid);
         Assert.Single(await (await manager.GetAsync($"/api/find-work?search={id}")).Read<List<Lead>>());
 
+        // A mailbox last read by an older reader is read again from the date — even if an older server moved
+        // LastUid on meanwhile — and the listing is not doubled
+        await app.WithDb(async db =>
+        {
+            var box = await db.JobMailboxes.SingleAsync(b => b.UserId == managerId);
+            Assert.Equal(JobMailService.ReaderVersion, box.ReaderVersion);
+            box.ReaderVersion = 1;
+            await db.SaveChangesAsync();
+        });
+        var reread = await (await manager.PostAsync("/api/find-work/mailbox/check", null)).Read<Mailbox>();
+        Assert.Null(app.Mailbox.Calls[^1].AfterUid);
+        Assert.Equal("1 new emails from platforms, 1 listings read", reread.LastResult);
+        Assert.Single(await (await manager.GetAsync($"/api/find-work?search={id}")).Read<List<Lead>>());
+        await manager.PostAsync("/api/find-work/mailbox/check", null);
+        Assert.Equal(11, app.Mailbox.Calls[^1].AfterUid);
+
         // A refused password is shown, not thrown
         app.Mailbox.Password = "changed-on-google";
         var refused = await (await manager.PostAsync("/api/find-work/mailbox/check", null)).Read<Mailbox>();

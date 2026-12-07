@@ -272,6 +272,13 @@ public sealed class JobMailService(AppDbContext db, IMailboxReader reader, Secre
     /// <summary>The first look goes this far back.</summary>
     public static readonly TimeSpan FirstLookBack = TimeSpan.FromDays(3);
 
+    /// <summary>
+    /// Raise when <see cref="JobMailParser"/> reads emails differently: every mailbox then reads the last
+    /// <see cref="FirstLookBack"/> again. Listings already found are not doubled (matched by platform and job id).
+    /// 1: first reader. 2: links inside tracking redirects (PeoplePerHour), "$1.0k" budgets.
+    /// </summary>
+    public const int ReaderVersion = 2;
+
     /// <summary>Null when the user has no mailbox or it is switched off. The caller saves.</summary>
     public async Task<MailRead?> ReadAsync(string userId, DateTime nowUtc, CancellationToken ct = default)
     {
@@ -290,10 +297,14 @@ public sealed class JobMailService(AppDbContext db, IMailboxReader reader, Secre
 
         try
         {
-            var fetch = await reader.FetchAsync(box.Address, password, box.LastUid, box.UidValidity, nowUtc - FirstLookBack, ct);
+            // A newer reader starts again from the date, as on the first look
+            var again = box.ReaderVersion < ReaderVersion;
+            var fetch = await reader.FetchAsync(box.Address, password, again ? null : box.LastUid, again ? null : box.UidValidity,
+                nowUtc - FirstLookBack, ct);
             var projects = fetch.Items.SelectMany(JobMailParser.Parse).ToList();
             box.UidValidity = fetch.UidValidity;
             box.LastUid = fetch.LastUid ?? box.LastUid;
+            box.ReaderVersion = ReaderVersion;
             box.LastError = null;
             box.LastResult = $"{fetch.Items.Count} new emails from platforms, {projects.Count} listings read";
             return new(projects, fetch.Items.Count, null);

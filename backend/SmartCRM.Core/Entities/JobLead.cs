@@ -120,6 +120,12 @@ public class JobMailbox
     /// <summary>The last message read (IMAP UID) and the folder's UIDVALIDITY it belongs to.</summary>
     public long? LastUid { get; set; }
     public long? UidValidity { get; set; }
+    /// <summary>
+    /// The version of the email reader that last read this mailbox. A newer reader reads the recent emails again,
+    /// so a fix reaches alerts already read. Kept apart from LastUid: an older server still running during a
+    /// deploy moves LastUid on but never this, so the new one still reads them again.
+    /// </summary>
+    public int ReaderVersion { get; set; }
 
     public DateTime? LastCheckedAt { get; set; }
     public string? LastResult { get; set; }
