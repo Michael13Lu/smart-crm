@@ -2,20 +2,32 @@ using SmartCRM.API.Services;
 
 namespace SmartCRM.Tests;
 
-/// <summary>A language model in memory instead of Groq: records what it was given and answers as told.</summary>
+/// <summary>A provider's language model in memory instead of Groq or Gemini: records what it was given and answers as told.</summary>
 public sealed class FakeJobAnalyzer : IJobAnalyzer
 {
+    public string Provider { get; init; } = GroqJobAnalyzer.Id;
+    public string Name { get; init; } = "Groq";
+    public string KeyVariable { get; init; } = GroqJobAnalyzer.Key;
     public bool IsConfigured { get; set; } = true;
-    public string DefaultModel => "openai/gpt-oss-120b";
-    /// <summary>What Groq's model list returns.</summary>
+    public string DefaultModel { get; init; } = GroqJobAnalyzer.BuiltIn;
+    public IReadOnlyList<string> FallbackPreference { get; init; } = GroqJobAnalyzer.Preference;
+    /// <summary>What the provider's model list returns.</summary>
     public List<string> Models { get; set; } = ["llama-3.1-8b-instant", "openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3-32b"];
     public List<JobAnalysisInput> Calls { get; } = [];
     /// <summary>The model of each call, in order.</summary>
     public List<string> AskedModels { get; } = [];
-    /// <summary>Thrown by every model instead of answering, when set (and no other model may answer).</summary>
+    /// <summary>Thrown by every model instead of answering, when set (and no other model of this provider may answer).</summary>
     public string? Failure { get; set; }
     /// <summary>These models answer "limit used up" (another model may answer).</summary>
     public HashSet<string> OutOfLimit { get; } = [];
+
+    /// <summary>A second provider, set up, with its own models.</summary>
+    public static FakeJobAnalyzer ForGemini() => new()
+    {
+        Provider = GeminiJobAnalyzer.Id, Name = "Gemini", KeyVariable = GeminiJobAnalyzer.Key,
+        DefaultModel = GeminiJobAnalyzer.BuiltIn, FallbackPreference = GeminiJobAnalyzer.Preference,
+        Models = [GeminiJobAnalyzer.BuiltIn, "gemini-3.6-flash"],
+    };
 
     public Task<IReadOnlyList<string>> ModelsAsync(CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<string>>(IsConfigured ? Models : []);
@@ -24,13 +36,15 @@ public sealed class FakeJobAnalyzer : IJobAnalyzer
     {
         Calls.Add(input);
         AskedModels.Add(model);
+        if (!IsConfigured) throw new JobAnalysisException($"the server has no {KeyVariable}: {Name} is not set up", tryAnotherModel: false);
         if (Failure is { } f) throw new JobAnalysisException(f, tryAnotherModel: false);
-        if (OutOfLimit.Contains(model)) throw new JobAnalysisException("Groq's free limit is used up for now");
+        if (OutOfLimit.Contains(model)) throw new JobAnalysisException($"{Name}'s free limit is used up for now");
         var full = !string.IsNullOrEmpty(input.FullText);
         return Task.FromResult(new JobAnalysis(
             full ? "skip" : "careful", full ? 5 : 50, full ? 90 : 50,
             full ? "Объём SaaS за €100: цена занижена в 20–50 раз." : "Известно только начало текста.",
             "$3,000–5,000, 1–2 месяца", ["календарь выплат", "платные тарифы"], ["торга не будет"],
-            full ? ["начать заявку со слова ORANGE"] : [], "Предложить только первый этап.", model));
+            full ? ["начать заявку со слова ORANGE"] : [], "Предложить только первый этап.", model,
+            Language: input.Language));
     }
 }

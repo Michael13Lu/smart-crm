@@ -34,16 +34,27 @@ public record SaveFindWorkSettingsRequest(
 
 public record UpdateJobLeadRequest(JobLeadStatus Status);
 
+/// <summary>A provider of models for "Check the order". <paramref name="Models"/>: what its key can use now (empty without a key).</summary>
+public record AnalysisProviderDto(string Id, string Name, bool Configured, string KeyVariable, string DefaultModel, IReadOnlyList<string> Models);
+
 /// <summary>
 /// The user's models for "Check the order". <paramref name="Model"/> / <paramref name="FallbackModel"/>: null = the default.
-/// <paramref name="Models"/>: the models the server's key can use now (empty without a key or when Groq did not answer).
+/// <paramref name="Configured"/>, <paramref name="DefaultModel"/> and <paramref name="Models"/> are those of the chosen
+/// <paramref name="Provider"/>; <paramref name="Language"/> is "ru", "en" or "he".
 /// </summary>
 public record AnalysisSettingsDto(
     bool Configured, string? Model, bool UseFallback, string? FallbackModel,
-    string DefaultModel, string? DefaultFallbackModel, IReadOnlyList<string> Models);
+    string DefaultModel, string? DefaultFallbackModel, IReadOnlyList<string> Models,
+    string Provider, string? FallbackProvider, string? DefaultFallbackProvider, string Language,
+    IReadOnlyList<AnalysisProviderDto> Providers);
 
-/// <summary>Empty model or fallback model: the default.</summary>
-public record SaveAnalysisSettingsRequest(string? Model, bool UseFallback, string? FallbackModel);
+/// <summary>
+/// Empty model or fallback model: the default. Empty <paramref name="Provider"/>: Groq; empty <paramref name="FallbackProvider"/>:
+/// the main model's provider; empty <paramref name="Language"/>: keeps the saved one.
+/// </summary>
+public record SaveAnalysisSettingsRequest(
+    string? Model, bool UseFallback, string? FallbackModel,
+    string? Provider = null, string? FallbackProvider = null, string? Language = null);
 
 /// <summary>The user's job-alert mailbox. The password is never sent back: only whether one is saved.</summary>
 public record JobMailboxDto(
@@ -62,7 +73,7 @@ public record SaveJobMailboxRequest(string Address, string? AppPassword, bool En
 [Route("api/find-work")]
 [Authorize]
 public class FindWorkController(
-    AppDbContext db, LeadSearchService search, IActivityLogRepository activity, SecretBox secrets, IJobAnalyzer analyzer,
+    AppDbContext db, LeadSearchService search, IActivityLogRepository activity, SecretBox secrets, JobAnalyzers analyzers,
     ILogger<FindWorkController> log)
     : ControllerBase
 {
@@ -138,8 +149,8 @@ public class FindWorkController(
     {
         var lead = await Mine().FirstOrDefaultAsync(l => l.Id == id, ct);
         if (lead is null) return NotFound();
-        if (!analyzer.IsConfigured)
-            return BadRequest(new { message = $"The order check is not set up on the server yet: an administrator adds {GroqJobAnalyzer.KeyVariable} in the hosting settings." });
+        if (!analyzers.All.Any(a => a.IsConfigured))
+            return BadRequest(new { message = $"The order check is not set up on the server yet: an administrator adds {string.Join(" or ", analyzers.All.Select(a => a.KeyVariable))} in the hosting settings." });
 
         var pasted = r?.FullText?.Trim();
         if (pasted is { Length: > JobAnalysisPrompt.MaxFullText })
@@ -151,13 +162,12 @@ public class FindWorkController(
             lead.PostedAt, lead.Description, lead.FullText, LeadScorer.Lines(settings.Skills), DateTime.UtcNow,
             new JobBudget(lead.BudgetType, lead.BudgetMin, lead.BudgetMax, lead.Currency,
                 // The platform's rate, as it converted the upper budget; job boards: the CRM's rough rates
-                lead.BudgetUsd is { } usd && (lead.BudgetMax ?? lead.BudgetMin) is { } top and > 0 ? usd / top : JobBoards.UsdRate(lead.Currency)));
-        var main = settings.AnalysisModel ?? analyzer.DefaultModel;
-        var fallback = !settings.AnalysisUseFallback ? null
-            : settings.AnalysisFallbackModel ?? JobAnalysisModels.DefaultFallback(main, await analyzer.ModelsAsync(ct));
+                lead.BudgetUsd is { } usd && (lead.BudgetMax ?? lead.BudgetMin) is { } top and > 0 ? usd / top : JobBoards.UsdRate(lead.Currency)),
+            JobAnalysisLanguages.Of(settings.AnalysisLanguage));
+        var (main, fallback) = await Models(settings, ct);
         try
         {
-            var result = await JobAnalysisModels.RunAsync(analyzer, input, main, fallback, log, ct);
+            var result = await JobAnalysisModels.RunAsync(input, main, fallback, log, ct);
             lead.Analysis = JsonSerializer.Serialize(result, StoredJson);
             lead.AnalyzedAt = DateTime.UtcNow;
         }
@@ -177,38 +187,75 @@ public class FindWorkController(
     public async Task<ActionResult<AnalysisSettingsDto>> GetAnalysisSettings(CancellationToken ct) =>
         Ok(await AnalysisSettings(await search.GetSettingsAsync(CurrentUserId, ct), ct));
 
-    /// <summary>Chooses the model and the fallback. A model the key cannot use is refused (when the list is known).</summary>
+    /// <summary>
+    /// Chooses the provider, the model, the fallback and the language. A provider without its key, or a model its key
+    /// cannot use (when the list is known), is refused.
+    /// </summary>
     [HttpPut("analysis-settings")]
     [Authorize(Roles = "Admin,Manager")]
     public async Task<ActionResult<AnalysisSettingsDto>> SaveAnalysisSettings([FromBody] SaveAnalysisSettingsRequest r, CancellationToken ct)
     {
-        var model = string.IsNullOrWhiteSpace(r.Model) ? null : r.Model.Trim();
-        var fallback = string.IsNullOrWhiteSpace(r.FallbackModel) ? null : r.FallbackModel.Trim();
-        var available = await analyzer.ModelsAsync(ct);
-        foreach (var m in new[] { model, fallback }.OfType<string>())
+        static string? Clean(string? x) => string.IsNullOrWhiteSpace(x) ? null : x.Trim();
+        var model = Clean(r.Model);
+        var fallback = Clean(r.FallbackModel);
+        var language = Clean(r.Language);
+        if (language is not null && !JobAnalysisLanguages.Names.ContainsKey(language))
+            return BadRequest(new { message = "Choose Russian, English or Hebrew." });
+
+        var provider = analyzers.Find(Clean(r.Provider));
+        if (provider is null) return BadRequest(new { message = "Unknown provider: choose one from the list." });
+        var fallbackProvider = fallback is null ? null : analyzers.Find(Clean(r.FallbackProvider) ?? provider.Provider);
+        if (fallback is not null && fallbackProvider is null) return BadRequest(new { message = "Unknown provider of the fallback model." });
+
+        foreach (var (p, m) in new[] { (provider, model), (fallbackProvider, fallback) })
         {
+            if (p is null) continue;
+            if (!p.IsConfigured && (m is not null || p == provider))
+                return BadRequest(new { message = $"{p.Name} is not set up on the server yet: an administrator adds {p.KeyVariable} in the hosting settings." });
+            if (m is null) continue;
             if (!JobAnalysisModels.IsValidId(m))
                 return BadRequest(new { message = $"“{(m.Length > 40 ? m[..40] + "…" : m)}” is not a model name." });
+            var available = await p.ModelsAsync(ct);
             if (available.Count > 0 && !available.Contains(m))
-                return BadRequest(new { message = $"Groq does not offer the model {m} now: choose one from the list." });
+                return BadRequest(new { message = $"{p.Name} does not offer the model {m} now: choose one from the list." });
         }
-        if (fallback is not null && fallback == (model ?? analyzer.DefaultModel))
+        if (fallback is not null && fallbackProvider == provider && fallback == (model ?? provider.DefaultModel))
             return BadRequest(new { message = "The fallback model must differ from the main one." });
 
         var s = await search.GetSettingsAsync(CurrentUserId, ct);
+        s.AnalysisProvider = provider.Provider == JobAnalyzers.DefaultProvider ? null : provider.Provider;
         s.AnalysisModel = model;
         s.AnalysisUseFallback = r.UseFallback;
+        s.AnalysisFallbackProvider = fallbackProvider?.Provider;
         s.AnalysisFallbackModel = fallback;
+        if (language is not null) s.AnalysisLanguage = language == JobAnalysisLanguages.Default ? null : language;
         await db.SaveChangesAsync(ct);
         return Ok(await AnalysisSettings(s, ct));
     }
 
+    /// <summary>The user's main model and the fallback one (null when the fallback is off or there is none).</summary>
+    private async Task<(ModelChoice Main, ModelChoice? Fallback)> Models(LeadSearchSettings s, CancellationToken ct)
+    {
+        var provider = analyzers.Find(s.AnalysisProvider) ?? analyzers.Default;
+        var main = new ModelChoice(provider, s.AnalysisModel ?? provider.DefaultModel);
+        if (!s.AnalysisUseFallback) return (main, null);
+        if (s.AnalysisFallbackModel is { } model && analyzers.Find(s.AnalysisFallbackProvider ?? provider.Provider) is { } fallbackProvider)
+            return (main, new ModelChoice(fallbackProvider, model));
+        return (main, await JobAnalysisModels.AutomaticFallback(analyzers, main, ct));
+    }
+
     private async Task<AnalysisSettingsDto> AnalysisSettings(LeadSearchSettings s, CancellationToken ct)
     {
-        var models = await analyzer.ModelsAsync(ct);
-        var main = s.AnalysisModel ?? analyzer.DefaultModel;
-        return new(analyzer.IsConfigured, s.AnalysisModel, s.AnalysisUseFallback, s.AnalysisFallbackModel,
-            analyzer.DefaultModel, JobAnalysisModels.DefaultFallback(main, models), models);
+        var providers = new List<AnalysisProviderDto>();
+        foreach (var a in analyzers.All)
+            providers.Add(new(a.Provider, a.Name, a.IsConfigured, a.KeyVariable, a.DefaultModel, await a.ModelsAsync(ct)));
+        var main = analyzers.Find(s.AnalysisProvider) ?? analyzers.Default;
+        var mainDto = providers.Single(p => p.Id == main.Provider);
+        var automatic = await JobAnalysisModels.AutomaticFallback(analyzers, new ModelChoice(main, s.AnalysisModel ?? main.DefaultModel), ct);
+        return new(main.IsConfigured, s.AnalysisModel, s.AnalysisUseFallback, s.AnalysisFallbackModel,
+            main.DefaultModel, automatic?.Model, mainDto.Models,
+            main.Provider, s.AnalysisFallbackModel is null ? null : s.AnalysisFallbackProvider ?? main.Provider,
+            automatic?.Analyzer.Provider, JobAnalysisLanguages.Of(s.AnalysisLanguage), providers);
     }
 
     /// <summary>Creates an order in "Found" from the listing (once) and returns its id.</summary>

@@ -34,7 +34,16 @@ export interface JobLead {
   analyzedAt?: string | null;
 }
 
-/** "Check the order": a language model's reading of the listing (texts in Russian). */
+/** What a similar finished result looks like, and a web search to see real ones. */
+export interface JobExample {
+  title: string;
+  search: string;
+}
+
+/**
+ * "Check the order": a language model's reading of the listing (texts in the user's chosen language). The model gives
+ * the facts; the scores and the verdict are counted by the CRM from them.
+ */
 export interface JobAnalysis {
   /** take = worth applying, careful = only with conditions, skip = not worth it. */
   verdict: "take" | "careful" | "skip";
@@ -57,11 +66,43 @@ export interface JobAnalysis {
   budgetFit?: "within" | "above" | "below" | null;
   /** By how many percent the fair price is above or below the budget. */
   budgetGap?: number | null;
+  /** "groq" or "gemini". */
+  provider?: string | null;
+  /** "ru", "en" or "he". */
+  language?: string | null;
+  /** The task explained for the developer. */
+  brief?: string | null;
+  stack?: string[] | null;
+  level?: "junior" | "middle" | "senior" | null;
+  levelReason?: string | null;
+  hoursMin?: number | null;
+  hoursMax?: number | null;
+  /** What a fixed budget pays per hour at the estimate, counted by the CRM. */
+  effectiveRate?: string | null;
+  examples?: JobExample[] | null;
+  /** What to ask the client before bidding. */
+  questions?: string[] | null;
+  /** The risks that make up the conflict risk, each with its points. */
+  riskFactors?: string[] | null;
 }
+
+/** A provider of models for the order check. */
+export interface AnalysisProvider {
+  id: string;
+  name: string;
+  /** The server has this provider's key. */
+  configured: boolean;
+  keyVariable: string;
+  defaultModel: string;
+  /** The models the key can use now; empty without a key or when the provider did not answer. */
+  models: string[];
+}
+
+export type AnalysisLanguage = "ru" | "en" | "he";
 
 /** The user's models for the order check. null model / fallbackModel = the default. */
 export interface AnalysisSettings {
-  /** The server has its Groq key. */
+  /** The chosen provider has its key on the server. */
   configured: boolean;
   model?: string | null;
   useFallback: boolean;
@@ -69,8 +110,28 @@ export interface AnalysisSettings {
   defaultModel: string;
   /** The automatic fallback for the chosen model; null when the key has no other model. */
   defaultFallbackModel?: string | null;
-  /** The models the key can use now; empty without a key or when Groq did not answer. */
+  /** The models the key can use now; empty without a key or when the provider did not answer. */
   models: string[];
+  /** The main model's provider. */
+  provider: string;
+  /** The fallback model's provider (when a fallback model is chosen). */
+  fallbackProvider?: string | null;
+  /** The automatic fallback's provider. */
+  defaultFallbackProvider?: string | null;
+  language: AnalysisLanguage;
+  providers: AnalysisProvider[];
+}
+
+export interface SaveAnalysisSettings {
+  provider: string;
+  /** Empty: the provider's default. */
+  model: string;
+  useFallback: boolean;
+  /** Empty: the main model's provider. */
+  fallbackProvider: string;
+  /** Empty: chosen automatically. */
+  fallbackModel: string;
+  language: AnalysisLanguage;
 }
 
 /** The longest full text the server accepts. */
@@ -140,9 +201,8 @@ export const findWorkService = {
     const { data } = await api.get<AnalysisSettings>("/api/find-work/analysis-settings");
     return data;
   },
-  /** Empty model or fallbackModel: the default. */
-  async saveAnalysisSettings(model: string, useFallback: boolean, fallbackModel: string): Promise<AnalysisSettings> {
-    const { data } = await api.put<AnalysisSettings>("/api/find-work/analysis-settings", { model, useFallback, fallbackModel });
+  async saveAnalysisSettings(settings: SaveAnalysisSettings): Promise<AnalysisSettings> {
+    const { data } = await api.put<AnalysisSettings>("/api/find-work/analysis-settings", settings);
     return data;
   },
   async run(): Promise<RunResult> {

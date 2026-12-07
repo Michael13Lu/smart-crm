@@ -66,8 +66,11 @@ public sealed class CrmApp : WebApplicationFactory<Program>, IAsyncLifetime
     /// <summary>Businesses a Google Places search "finds" instead of calling Google.</summary>
     public FakePlaces Places { get; } = new();
 
-    /// <summary>The "check the order" model instead of Groq.</summary>
+    /// <summary>The "check the order" models instead of Groq (the default provider)…</summary>
     public FakeJobAnalyzer Analyzer { get; } = new();
+
+    /// <summary>…and instead of Gemini.</summary>
+    public FakeJobAnalyzer Gemini { get; } = FakeJobAnalyzer.ForGemini();
 
     /// <summary>The register of cities and streets instead of data.gov.il.</summary>
     public FakeAddressSource Addresses { get; } = new();
@@ -88,6 +91,7 @@ public sealed class CrmApp : WebApplicationFactory<Program>, IAsyncLifetime
             services.AddSingleton<IAddressSource>(Addresses);
             services.RemoveAll<IJobAnalyzer>();
             services.AddSingleton<IJobAnalyzer>(Analyzer);
+            services.AddSingleton<IJobAnalyzer>(Gemini);
         });
 
     /// <summary>Starts the app: migrations and demo seed run on start.</summary>

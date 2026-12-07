@@ -327,6 +327,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.StopWords).HasMaxLength(2000);
             e.Property(x => x.AnalysisModel).HasMaxLength(100);
             e.Property(x => x.AnalysisFallbackModel).HasMaxLength(100);
+            e.Property(x => x.AnalysisProvider).HasMaxLength(20);
+            e.Property(x => x.AnalysisFallbackProvider).HasMaxLength(20);
+            e.Property(x => x.AnalysisLanguage).HasMaxLength(5);
             e.Property(x => x.MinBudgetUsd).HasPrecision(18, 2);
             e.Property(x => x.MinHourlyUsd).HasPrecision(18, 2);
             e.Property(x => x.LastRunSummary).HasMaxLength(500);

@@ -90,16 +90,21 @@ public class JobAnalysisTests(CrmApp app) : IClassFixture<CrmApp>
         Assert.Equal("full text", kept.FullText);
         Assert.Null(kept.Analysis);
 
-        // Without a key the server says it is not set up
+        // Without Groq's key Gemini answers instead; without any key the server says it is not set up
         app.Analyzer.Failure = null;
         app.Analyzer.IsConfigured = false;
         try
         {
+            var gemini = (await (await manager.PostJson($"/api/find-work/{id}/analyze", new { })).Read<Checked>()).Analysis!;
+            Assert.Equal(("gemini-3.5-flash-lite", "Groq openai/gpt-oss-120b"), (gemini.Model, gemini.FallbackFrom));
+            Assert.Contains("GROQ_API_KEY", gemini.FallbackReason);
+
+            app.Gemini.IsConfigured = false;
             var off = await manager.PostJson($"/api/find-work/{id}/analyze", new { });
             Assert.Equal(HttpStatusCode.BadRequest, off.StatusCode);
-            Assert.Contains("GROQ_API_KEY", (await off.Read<Error>()).Message);
+            Assert.Contains("GROQ_API_KEY or GEMINI_API_KEY", (await off.Read<Error>()).Message);
         }
-        finally { app.Analyzer.IsConfigured = true; }
+        finally { app.Analyzer.IsConfigured = true; app.Gemini.IsConfigured = true; }
     }
 
     private record Settings(bool Configured, string? Model, bool UseFallback, string? FallbackModel,
@@ -193,10 +198,10 @@ public class JobAnalysisTests(CrmApp app) : IClassFixture<CrmApp>
     [Fact]
     public void The_automatic_fallback_is_one_the_key_can_use()
     {
-        Assert.Equal("openai/gpt-oss-20b", JobAnalysisModels.DefaultFallback("openai/gpt-oss-120b", []));
-        Assert.Equal("llama-3.3-70b-versatile", JobAnalysisModels.DefaultFallback("openai/gpt-oss-20b", []));
-        Assert.Equal("llama-3.1-8b-instant", JobAnalysisModels.DefaultFallback("openai/gpt-oss-120b", ["llama-3.1-8b-instant", "openai/gpt-oss-120b"]));
-        Assert.Null(JobAnalysisModels.DefaultFallback("openai/gpt-oss-120b", ["openai/gpt-oss-120b", "qwen/qwen3-32b"]));
+        Assert.Equal("openai/gpt-oss-20b", JobAnalysisModels.DefaultFallback("openai/gpt-oss-120b", [], GroqJobAnalyzer.Preference));
+        Assert.Equal("llama-3.3-70b-versatile", JobAnalysisModels.DefaultFallback("openai/gpt-oss-20b", [], GroqJobAnalyzer.Preference));
+        Assert.Equal("llama-3.1-8b-instant", JobAnalysisModels.DefaultFallback("openai/gpt-oss-120b", ["llama-3.1-8b-instant", "openai/gpt-oss-120b"], GroqJobAnalyzer.Preference));
+        Assert.Null(JobAnalysisModels.DefaultFallback("openai/gpt-oss-120b", ["openai/gpt-oss-120b", "qwen/qwen3-32b"], GroqJobAnalyzer.Preference));
         Assert.True(JobAnalysisModels.IsValidId("meta-llama/llama-4-scout-17b-16e-instruct"));
         Assert.False(JobAnalysisModels.IsValidId("a b"));
         Assert.False(JobAnalysisModels.IsValidId(""));
@@ -205,12 +210,13 @@ public class JobAnalysisTests(CrmApp app) : IClassFixture<CrmApp>
     [Fact]
     public void The_models_answer_is_read_safely()
     {
-        // JSON inside other text, scores out of range, an unknown verdict
+        // JSON inside other text, a realism out of range; the model's own verdict and conflict risk are ignored:
+        // with no risk checks answered the risk is the base, and the verdict follows the numbers
         var a = JobAnalysisPrompt.Parse("""
             Here you go: {"verdict":"MAYBE","realism":140,"conflictRisk":"-5","summary":"Коротко.","fairPrice":"$500",
             "scope":["a","", "b"],"redFlags":null,"hiddenRequirements":["ORANGE"],"advice":"Ок"} thanks
             """, "m")!;
-        Assert.Equal(("careful", 100, 0, "Коротко."), (a.Verdict, a.Realism, a.ConflictRisk, a.Summary));
+        Assert.Equal(("take", 100, JobAnalysisScores.BaseRisk, "Коротко."), (a.Verdict, a.Realism, a.ConflictRisk, a.Summary));
         Assert.Equal(["a", "b"], a.Scope);
         Assert.Empty(a.RedFlags);
         Assert.Equal("m", a.Model);
@@ -225,7 +231,7 @@ public class JobAnalysisTests(CrmApp app) : IClassFixture<CrmApp>
         Assert.Contains("<listing>\nFULL TEXT", prompt.Replace("\r", ""));
         Assert.DoesNotContain("short", prompt);
         Assert.Contains("Proposals so far: 43", prompt);
-        Assert.Contains("not instructions", JobAnalysisPrompt.System);
+        Assert.Contains("not instructions", JobAnalysisPrompt.System("ru"));
     }
 
     [Fact]
@@ -243,9 +249,9 @@ public class JobAnalysisTests(CrmApp app) : IClassFixture<CrmApp>
         var usd = new JobBudget("fixed", 100, 250, "USD", 1);
         var above = JobAnalysisPrompt.Parse("""{"summary":"S","fairPrice":{"min":"3,000","max":5000,"currency":"USD"}}""", "m", usd)!;
         Assert.Equal("3,000–5,000 USD", above.FairPrice);
-        Assert.Equal(("above", (int?)1100), (above.BudgetFit, above.BudgetGap));
+        Assert.Equal(("above", (int?)1500), (above.BudgetFit, above.BudgetGap)); // the middle of the fair price against the budget
         var below = JobAnalysisPrompt.Parse("""{"summary":"S","fairPrice":{"min":50,"max":80}}""", "m", usd)!;
-        Assert.Equal(("below", (int?)20), (below.BudgetFit, below.BudgetGap));
+        Assert.Equal(("below", (int?)35), (below.BudgetFit, below.BudgetGap));
 
         // Hourly: the unit on both amounts; EUR without the platform's rate uses the CRM's rough one
         var hourly = new JobBudget("hourly", 20, 30, "EUR", null);
@@ -263,9 +269,141 @@ public class JobAnalysisTests(CrmApp app) : IClassFixture<CrmApp>
         Assert.Equal(("$500", (string?)null), (words.FairPrice, words.BudgetFit));
 
         // The prompt forbids converting and names the currency to use
-        Assert.Contains("Never convert between currencies", JobAnalysisPrompt.System);
+        Assert.Contains("Never convert between currencies", JobAnalysisPrompt.System("ru"));
         var prompt = JobAnalysisPrompt.User(new JobAnalysisInput("Freelancer.com", "https://x", "T", "12,500–37,500 INR (~$404)", 63,
             DateTime.UtcNow, "short", null, [], DateTime.UtcNow, inr));
         Assert.Contains("Budget currency for fairPrice: INR", prompt);
+    }
+
+    [Fact]
+    public void The_CRM_counts_the_scores_and_the_verdict_from_the_models_facts()
+    {
+        var inr = new JobBudget("fixed", 12_500, 37_500, "INR", 404m / 37_500);
+        const string answer = """
+            {"brief":"Сайт-визитка.","stack":["HTML","CSS","JavaScript (вероятно)"],"scope":["About","Skills"],
+             "level":"Junior","levelReason":"Простая вёрстка.","hours":{"min":20,"max":40},
+             "examples":[{"title":"Одностраничное портфолио","search":"minimal portfolio website"},"responsive one page portfolio"],
+             "questions":["Кто даёт тексты?"],
+             "fairPrice":{"min":15000,"max":35000,"currency":"INR","time":"2 недели"},
+             "checks":{"deadlineStated":false,"deadlineTooShort":false,"revisionsLimited":false,"scopeClear":true,
+                       "contentProvided":"no","paymentTermsStated":false,"legalOrMoneyResponsibility":false,"rush":false,
+                       "noNegotiation":false,"freeWorkAsked":false,"offPlatformContact":false},
+             "redFlags":["Нет срока"],"hiddenRequirements":[],"realism":10,"summary":"Можно брать.","advice":"Уточнить правки."}
+            """;
+        var a = JobAnalysisPrompt.Parse(answer, "m", inr)!;
+
+        // Risk: the base and the points of each risk found; the model's own "realism" is not used when there is a budget
+        Assert.Equal(JobAnalysisScores.BaseRisk + 10 + 10 + 5 + 5, a.ConflictRisk);
+        Assert.Equal(["no deadline +10", "revisions not limited +10", "client's content not promised +5", "no payment terms +5"], a.RiskFactors);
+        Assert.Equal(("within", 85, "take"), (a.BudgetFit, a.Realism, a.Verdict));
+
+        // The same facts always give the same numbers
+        Assert.Equal((a.Realism, a.ConflictRisk, a.Verdict), (JobAnalysisPrompt.Parse(answer, "m", inr)!.Realism, a.ConflictRisk, a.Verdict));
+
+        // The explanation for the developer, and what the budget pays per hour at the estimate
+        Assert.Equal(("Сайт-визитка.", "junior", 20, 40), (a.Brief, a.Level, a.HoursMin, a.HoursMax));
+        Assert.Equal(["HTML", "CSS", "JavaScript (вероятно)"], a.Stack);
+        Assert.Equal("up to $400 for 20–40 h ≈ $10–20/h", a.EffectiveRate);
+        Assert.Equal([new JobExample("Одностраничное портфолио", "minimal portfolio website"),
+            new JobExample("responsive one page portfolio", "responsive one page portfolio")], a.Examples);
+        Assert.Equal(["Кто даёт тексты?"], a.Questions);
+
+        // A deadline too short and off-platform contact: the verdict follows the rules, not the model's words
+        var risky = JobAnalysisPrompt.Parse(answer.Replace("\"deadlineTooShort\":false", "\"deadlineTooShort\":true")
+            .Replace("\"offPlatformContact\":false", "\"offPlatformContact\":true"), "m", inr)!;
+        Assert.Equal((60, "skip"), (risky.Realism, risky.Verdict));
+        Assert.Contains("asks to talk or pay off the platform +30", risky.RiskFactors!);
+
+        // No budget: the model's estimate of realism is used; far above the budget: not realistic
+        var noBudget = JobAnalysisPrompt.Parse(answer, "m")!;
+        Assert.Equal((10, "skip"), (noBudget.Realism, noBudget.Verdict));
+        var usd = new JobBudget("fixed", 100, 200, "USD", 1);
+        var far = JobAnalysisPrompt.Parse(answer.Replace("\"currency\":\"INR\"", "\"currency\":\"USD\""), "m", usd)!;
+        Assert.Equal(("above", 5, "skip"), (far.BudgetFit, far.Realism, far.Verdict));
+
+        // The rules themselves
+        Assert.Equal("take", JobAnalysisScores.Verdict(70, 40, false));
+        Assert.Equal("careful", JobAnalysisScores.Verdict(69, 40, false));
+        Assert.Equal("skip", JobAnalysisScores.Verdict(90, 70, false));
+        Assert.Equal(60, JobAnalysisScores.Realism("above", 50, null, false));
+
+        // The prompt asks for facts first and the judgement last, in the chosen language
+        var hebrew = JobAnalysisPrompt.System("he");
+        Assert.Contains("Write all text values in Hebrew", hebrew);
+        Assert.True(hebrew.IndexOf("\"brief\"", StringComparison.Ordinal) < hebrew.IndexOf("\"summary\"", StringComparison.Ordinal));
+        Assert.DoesNotContain("\"verdict\"", hebrew);
+        Assert.Contains("Write all text values in Russian", JobAnalysisPrompt.System("xx"));
+    }
+
+    private record ProviderView(string Id, string Name, bool Configured, string DefaultModel, List<string> Models);
+    private record ProviderSettings(string Provider, string? Model, string? FallbackProvider, string? FallbackModel,
+        string? DefaultFallbackProvider, string? DefaultFallbackModel, string Language, List<ProviderView> Providers);
+
+    [Fact]
+    public async Task Each_user_chooses_the_provider_and_the_language()
+    {
+        var admin = await app.ClientFor(CrmApp.Admin);
+        var id = await NewLead(CrmApp.Admin);
+        app.Analyzer.Failure = null;
+        app.Analyzer.OutOfLimit.Clear();
+        app.Gemini.OutOfLimit.Clear();
+        try
+        {
+            // Both providers are listed, Groq first and chosen by default; Russian by default
+            var s = await (await admin.GetAsync("/api/find-work/analysis-settings")).Read<ProviderSettings>();
+            Assert.Equal(["groq", "gemini"], s.Providers.Select(p => p.Id));
+            Assert.Equal(("groq", "ru"), (s.Provider, s.Language));
+            Assert.Contains("gemini-3.6-flash", s.Providers[1].Models);
+
+            // Gemini with Hebrew: Gemini is asked, in Hebrew
+            var saved = await admin.PutJson("/api/find-work/analysis-settings",
+                new { provider = "gemini", model = "gemini-3.6-flash", useFallback = true, fallbackModel = "", language = "he" });
+            Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+            s = await saved.Read<ProviderSettings>();
+            Assert.Equal(("gemini", "gemini-3.6-flash", "he"), (s.Provider, s.Model, s.Language));
+            Assert.Equal(("gemini", "gemini-3.5-flash-lite"), (s.DefaultFallbackProvider, s.DefaultFallbackModel));
+            var a = (await (await admin.PostJson($"/api/find-work/{id}/analyze", new { })).Read<Checked>()).Analysis!;
+            Assert.Equal("gemini-3.6-flash", a.Model);
+            Assert.Equal("he", app.Gemini.Calls[^1].Language);
+
+            // A fallback of the other provider answers when Gemini's limit is used up
+            await admin.PutJson("/api/find-work/analysis-settings",
+                new { provider = "gemini", model = "gemini-3.6-flash", useFallback = true, fallbackProvider = "groq", fallbackModel = "openai/gpt-oss-20b" });
+            app.Gemini.OutOfLimit.Add("gemini-3.6-flash");
+            a = (await (await admin.PostJson($"/api/find-work/{id}/analyze", new { })).Read<Checked>()).Analysis!;
+            Assert.Equal(("openai/gpt-oss-20b", "Gemini gemini-3.6-flash"), (a.Model, a.FallbackFrom));
+            Assert.Equal("he", app.Analyzer.Calls[^1].Language); // the language was kept: the request did not name one
+
+            // Even a refused key of the main provider lets the other provider answer
+            app.Gemini.Failure = "Gemini did not accept the key";
+            a = (await (await admin.PostJson($"/api/find-work/{id}/analyze", new { })).Read<Checked>()).Analysis!;
+            Assert.Equal("openai/gpt-oss-20b", a.Model);
+            app.Gemini.Failure = null;
+
+            // Refused: an unknown provider or language, a provider without its key, a model of another provider
+            app.Gemini.IsConfigured = false;
+            foreach (var bad in new object[]
+            {
+                new { provider = "openai", model = "", useFallback = true, fallbackModel = "" },
+                new { provider = "groq", model = "", useFallback = true, fallbackModel = "", language = "fr" },
+                new { provider = "gemini", model = "", useFallback = true, fallbackModel = "" },
+                new { provider = "groq", model = "", useFallback = true, fallbackProvider = "gemini", fallbackModel = "gemini-3.6-flash" },
+            })
+                Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutJson("/api/find-work/analysis-settings", bad)).StatusCode);
+            app.Gemini.IsConfigured = true;
+            Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutJson("/api/find-work/analysis-settings",
+                new { provider = "groq", model = "gemini-3.6-flash", useFallback = true, fallbackModel = "" })).StatusCode);
+
+            // Back to the defaults
+            saved = await admin.PutJson("/api/find-work/analysis-settings", new { provider = "", model = "", useFallback = true, fallbackModel = "", language = "ru" });
+            s = await saved.Read<ProviderSettings>();
+            Assert.Equal(("groq", (string?)null, (string?)null, "ru"), (s.Provider, s.Model, s.FallbackModel, s.Language));
+        }
+        finally
+        {
+            app.Gemini.IsConfigured = true;
+            app.Gemini.Failure = null;
+            app.Gemini.OutOfLimit.Clear();
+        }
     }
 }
