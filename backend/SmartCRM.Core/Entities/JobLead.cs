@@ -103,6 +103,13 @@ public class LeadSearchSettings
     /// <summary>A Telegram alert goes out for new listings scoring at least this.</summary>
     public int NotifyMinScore { get; set; } = 60;
 
+    /// <summary>"Check the order": the model asked first (a Groq model id); null = the server's default.</summary>
+    public string? AnalysisModel { get; set; }
+    /// <summary>When the first model is out of its free limit or fails, ask another one.</summary>
+    public bool AnalysisUseFallback { get; set; } = true;
+    /// <summary>The model asked then; null = chosen automatically.</summary>
+    public string? AnalysisFallbackModel { get; set; }
+
     public DateTime? LastRunAt { get; set; }
     public string? LastRunSummary { get; set; }
     public string? LastError { get; set; }

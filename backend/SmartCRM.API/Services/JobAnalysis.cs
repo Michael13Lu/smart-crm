@@ -19,10 +19,13 @@ namespace SmartCRM.API.Services;
 /// <param name="RedFlags">Why it is risky: no negotiation, open-ended changes, legal or money responsibility…</param>
 /// <param name="HiddenRequirements">Conditions easy to miss, e.g. "start the proposal with the word ORANGE".</param>
 /// <param name="Advice">How to reply if the user still bids (e.g. offer only the first stage).</param>
+/// <param name="Model">The model that answered.</param>
+/// <param name="FallbackFrom">The user's chosen model when it could not answer and the fallback model did.</param>
+/// <param name="FallbackReason">Why the chosen model did not answer (e.g. its free limit was used up).</param>
 public sealed record JobAnalysis(
     string Verdict, int Realism, int ConflictRisk, string Summary, string FairPrice,
     IReadOnlyList<string> Scope, IReadOnlyList<string> RedFlags, IReadOnlyList<string> HiddenRequirements,
-    string Advice, string Model);
+    string Advice, string Model, string? FallbackFrom = null, string? FallbackReason = null);
 
 /// <summary>Everything the model is given about one listing.</summary>
 public sealed record JobAnalysisInput(
@@ -30,35 +33,133 @@ public sealed record JobAnalysisInput(
     string? ShortText, string? FullText, IReadOnlyList<string> UserSkills, DateTime NowUtc);
 
 /// <summary>A failure shown to the user as it is (no key, limit reached, the model did not answer).</summary>
-public sealed class JobAnalysisException(string message, Exception? inner = null) : Exception(message, inner);
+/// <param name="TryAnotherModel">Another model may still answer (limit of this model, model unavailable, unreadable
+/// answer); false when no model can (the key is refused, the server cannot be reached).</param>
+public sealed class JobAnalysisException(string message, bool tryAnotherModel = true, Exception? inner = null)
+    : Exception(message, inner)
+{
+    public bool TryAnotherModel { get; } = tryAnotherModel;
+}
 
 /// <summary>Reads a listing with a language model. Swapped for a fake in tests.</summary>
 public interface IJobAnalyzer
 {
     /// <summary>False without GROQ_API_KEY: the button then says the server is not set up.</summary>
     bool IsConfigured { get; }
-    Task<JobAnalysis> AnalyzeAsync(JobAnalysisInput input, CancellationToken ct = default);
+    /// <summary>The model used when the user has not chosen one (GROQ_MODEL, else gpt-oss-120b).</summary>
+    string DefaultModel { get; }
+    Task<JobAnalysis> AnalyzeAsync(JobAnalysisInput input, string model, CancellationToken ct = default);
+    /// <summary>The chat models the key can use now, by id; empty when they could not be read.</summary>
+    Task<IReadOnlyList<string>> ModelsAsync(CancellationToken ct = default);
+}
+
+/// <summary>
+/// The user's choice of model and the fallback: when the chosen model is out of its free limit or fails,
+/// the fallback model is asked once, and the answer says so.
+/// </summary>
+public static class JobAnalysisModels
+{
+    /// <summary>The fallback when the user has not chosen one: the first of these the key can use (and not the main model).</summary>
+    public static readonly string[] FallbackPreference =
+        ["openai/gpt-oss-20b", "llama-3.3-70b-versatile", "llama-3.1-8b-instant"];
+
+    public const int MaxModelId = 100;
+
+    /// <summary>A model id as Groq writes them ("openai/gpt-oss-120b", "llama-3.1-8b-instant").</summary>
+    public static bool IsValidId(string id) =>
+        id.Length is > 0 and <= MaxModelId && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or '/' or ':');
+
+    /// <summary>The automatic fallback for <paramref name="main"/>; with no model list, the first preference that is not the main.</summary>
+    public static string? DefaultFallback(string main, IReadOnlyList<string> available) =>
+        FallbackPreference.FirstOrDefault(m => m != main && (available.Count == 0 || available.Contains(m)));
+
+    /// <summary>Asks <paramref name="main"/>, then once <paramref name="fallback"/> if the main one could not answer.</summary>
+    public static async Task<JobAnalysis> RunAsync(
+        IJobAnalyzer analyzer, JobAnalysisInput input, string main, string? fallback, ILogger log, CancellationToken ct)
+    {
+        try
+        {
+            return await analyzer.AnalyzeAsync(input, main, ct);
+        }
+        catch (JobAnalysisException first) when (first.TryAnotherModel && !string.IsNullOrEmpty(fallback) && fallback != main)
+        {
+            log.LogInformation("Order check: {Main} did not answer, asking {Fallback}", main, fallback);
+            try
+            {
+                var answer = await analyzer.AnalyzeAsync(input, fallback, ct);
+                return answer with { FallbackFrom = main, FallbackReason = first.Message };
+            }
+            catch (JobAnalysisException second)
+            {
+                throw new JobAnalysisException($"{main}: {first.Message}; the fallback {fallback}: {second.Message}", second.TryAnotherModel, second);
+            }
+        }
+    }
 }
 
 /// <summary>
 /// The analysis through Groq (OpenAI-compatible chat API) with an open model, free within Groq's free-tier limits.
 /// Runs only when the user presses the button: nothing is sent automatically. The key is GROQ_API_KEY
-/// (Render env only); the model can be changed with GROQ_MODEL.
+/// (Render env only); each user picks the model in Settings, GROQ_MODEL sets the default.
 /// </summary>
 public sealed class GroqJobAnalyzer(HttpClient http, ILogger<GroqJobAnalyzer> log) : IJobAnalyzer
 {
     public const string KeyVariable = "GROQ_API_KEY";
-    public const string DefaultModel = "openai/gpt-oss-120b";
+    public const string BuiltInModel = "openai/gpt-oss-120b";
     private const string Endpoint = "https://api.groq.com/openai/v1/chat/completions";
+    private const string ModelsEndpoint = "https://api.groq.com/openai/v1/models";
 
     private readonly string? _key = Environment.GetEnvironmentVariable(KeyVariable)?.Trim();
-    private readonly string _model = Environment.GetEnvironmentVariable("GROQ_MODEL")?.Trim() is { Length: > 0 } m ? m : DefaultModel;
 
     public bool IsConfigured => !string.IsNullOrEmpty(_key);
+    public string DefaultModel { get; } = Environment.GetEnvironmentVariable("GROQ_MODEL")?.Trim() is { Length: > 0 } m ? m : BuiltInModel;
 
-    public async Task<JobAnalysis> AnalyzeAsync(JobAnalysisInput input, CancellationToken ct = default)
+    // Groq's model list changes rarely: read at most once an hour
+    private static readonly SemaphoreSlim ModelsLock = new(1, 1);
+    private static IReadOnlyList<string> _models = [];
+    private static DateTime _modelsReadAt;
+
+    /// <summary>Not chat models: speech, text-to-speech, safety classifiers, and "compound" (it searches the web itself).</summary>
+    private static readonly string[] NotForChat = ["whisper", "tts", "guard", "compound", "orpheus", "playai", "distil"];
+
+    public async Task<IReadOnlyList<string>> ModelsAsync(CancellationToken ct = default)
     {
-        if (!IsConfigured) throw new JobAnalysisException($"the server has no {KeyVariable}: the analysis is not set up");
+        if (!IsConfigured) return [];
+        await ModelsLock.WaitAsync(ct);
+        try
+        {
+            if (_models.Count > 0 && DateTime.UtcNow - _modelsReadAt < TimeSpan.FromHours(1)) return _models;
+            using var request = new HttpRequestMessage(HttpMethod.Get, ModelsEndpoint);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _key);
+            using var res = await http.SendAsync(request, ct);
+            if (!res.IsSuccessStatusCode)
+            {
+                log.LogWarning("Groq model list returned {Status}", (int)res.StatusCode);
+                return _models;
+            }
+            var json = await res.Content.ReadFromJsonAsync<JsonElement>(ct);
+            _models = json.GetProperty("data").EnumerateArray()
+                .Where(m => !(m.TryGetProperty("active", out var a) && a.ValueKind == JsonValueKind.False))
+                .Select(m => m.GetProperty("id").GetString() ?? "")
+                .Where(id => JobAnalysisModels.IsValidId(id) && !NotForChat.Any(x => id.Contains(x, StringComparison.OrdinalIgnoreCase)))
+                .Order(StringComparer.Ordinal).ToList();
+            _modelsReadAt = DateTime.UtcNow;
+            return _models;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            log.LogWarning("Groq model list failed: {Error}", ex.GetType().Name);
+            return _models;
+        }
+        finally
+        {
+            ModelsLock.Release();
+        }
+    }
+
+    public async Task<JobAnalysis> AnalyzeAsync(JobAnalysisInput input, string model, CancellationToken ct = default)
+    {
+        if (!IsConfigured) throw new JobAnalysisException($"the server has no {KeyVariable}: the analysis is not set up", tryAnotherModel: false);
         var messages = new object[]
         {
             new { role = "system", content = JobAnalysisPrompt.System },
@@ -66,24 +167,24 @@ public sealed class GroqJobAnalyzer(HttpClient http, ILogger<GroqJobAnalyzer> lo
         };
 
         // JSON mode first; a model that does not offer it gets the same request without it (the prompt asks for JSON anyway)
-        var text = await Ask(messages, jsonMode: true, ct) ?? await Ask(messages, jsonMode: false, ct)
+        var text = await Ask(model, messages, jsonMode: true, ct) ?? await Ask(model, messages, jsonMode: false, ct)
                    ?? throw new JobAnalysisException("the model did not answer, try again");
-        return JobAnalysisPrompt.Parse(text, _model)
+        return JobAnalysisPrompt.Parse(text, model)
                ?? throw new JobAnalysisException("the model's answer could not be read, try again");
     }
 
     /// <summary>The answer's text; null when the request was refused for its JSON mode (then asked again without it).</summary>
-    private async Task<string?> Ask(object[] messages, bool jsonMode, CancellationToken ct)
+    private async Task<string?> Ask(string model, object[] messages, bool jsonMode, CancellationToken ct)
     {
         var body = new Dictionary<string, object>
         {
-            ["model"] = _model,
+            ["model"] = model,
             ["messages"] = messages,
             ["temperature"] = 0.2,
             ["max_completion_tokens"] = 3000,
         };
         if (jsonMode) body["response_format"] = new { type = "json_object" };
-        if (_model.StartsWith("openai/gpt-oss", StringComparison.OrdinalIgnoreCase)) body["reasoning_effort"] = "medium";
+        if (model.StartsWith("openai/gpt-oss", StringComparison.OrdinalIgnoreCase)) body["reasoning_effort"] = "medium";
 
         using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint) { Content = JsonContent.Create(body) };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _key);
@@ -95,7 +196,7 @@ public sealed class GroqJobAnalyzer(HttpClient http, ILogger<GroqJobAnalyzer> lo
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
             log.LogWarning("Groq request failed: {Error}", ex.GetType().Name);
-            throw new JobAnalysisException("could not reach Groq, try again", ex);
+            throw new JobAnalysisException("could not reach Groq, try again", tryAnotherModel: false, ex);
         }
 
         using (res)
@@ -111,8 +212,10 @@ public sealed class GroqJobAnalyzer(HttpClient http, ILogger<GroqJobAnalyzer> lo
             log.LogWarning("Groq returned {Status}", status);
             if (res.StatusCode == HttpStatusCode.TooManyRequests)
                 throw new JobAnalysisException("Groq's free limit is used up for now: try again in a minute (or tomorrow if the daily limit is reached)");
-            if (res.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-                throw new JobAnalysisException($"Groq did not accept the key: check {KeyVariable}");
+            if (res.StatusCode is HttpStatusCode.Unauthorized)
+                throw new JobAnalysisException($"Groq did not accept the key: check {KeyVariable}", tryAnotherModel: false);
+            if (res.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden)
+                throw new JobAnalysisException($"the model {model} is not available on Groq: choose another in Settings");
             if (res.StatusCode == HttpStatusCode.BadRequest && jsonMode) return null;
             if (res.StatusCode == HttpStatusCode.RequestEntityTooLarge)
                 throw new JobAnalysisException("the text is too long for the model: paste only the job description");

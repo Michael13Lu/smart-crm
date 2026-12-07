@@ -102,6 +102,106 @@ public class JobAnalysisTests(CrmApp app) : IClassFixture<CrmApp>
         finally { app.Analyzer.IsConfigured = true; }
     }
 
+    private record Settings(bool Configured, string? Model, bool UseFallback, string? FallbackModel,
+        string DefaultModel, string? DefaultFallbackModel, List<string> Models);
+    private record Checked(Guid Id, CheckedAnalysis? Analysis);
+    private record CheckedAnalysis(string Model, string? FallbackFrom, string? FallbackReason);
+
+    [Fact]
+    public async Task Each_user_chooses_the_model_and_a_fallback_answers_when_it_cannot()
+    {
+        // The admin has their own settings and listing: the manager's choice does not touch them
+        var admin = await app.ClientFor(CrmApp.Admin);
+        var viewer = await app.ClientFor(CrmApp.Viewer);
+        var id = await NewLead(CrmApp.Admin);
+        app.Analyzer.Failure = null;
+        app.Analyzer.OutOfLimit.Clear();
+        try
+        {
+            // Defaults: the server's model, the fallback on and picked from what the key can use
+            var s = await (await admin.GetAsync("/api/find-work/analysis-settings")).Read<Settings>();
+            Assert.True(s.Configured);
+            Assert.Null(s.Model);
+            Assert.True(s.UseFallback);
+            Assert.Equal("openai/gpt-oss-120b", s.DefaultModel);
+            Assert.Equal("openai/gpt-oss-20b", s.DefaultFallbackModel);
+            Assert.Contains("qwen/qwen3-32b", s.Models);
+            Assert.Equal(HttpStatusCode.Forbidden, (await viewer.GetAsync("/api/find-work/analysis-settings")).StatusCode);
+
+            // The chosen model answers
+            var saved = await admin.PutJson("/api/find-work/analysis-settings", new { model = "qwen/qwen3-32b", useFallback = true, fallbackModel = "" });
+            Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+            Assert.Equal("qwen/qwen3-32b", (await saved.Read<Settings>()).Model);
+            var a = (await (await admin.PostJson($"/api/find-work/{id}/analyze", new { })).Read<Checked>()).Analysis!;
+            Assert.Equal(("qwen/qwen3-32b", (string?)null), (a.Model, a.FallbackFrom));
+
+            // Its free limit is used up: the automatic fallback answers, and the answer says why
+            app.Analyzer.OutOfLimit.Add("qwen/qwen3-32b");
+            a = (await (await admin.PostJson($"/api/find-work/{id}/analyze", new { })).Read<Checked>()).Analysis!;
+            Assert.Equal(("openai/gpt-oss-20b", "qwen/qwen3-32b"), (a.Model, a.FallbackFrom));
+            Assert.Contains("free limit", a.FallbackReason);
+            Assert.Equal(["qwen/qwen3-32b", "openai/gpt-oss-20b"], app.Analyzer.AskedModels[^2..]);
+
+            // A fallback of the user's choice
+            await admin.PutJson("/api/find-work/analysis-settings", new { model = "qwen/qwen3-32b", useFallback = true, fallbackModel = "llama-3.1-8b-instant" });
+            a = (await (await admin.PostJson($"/api/find-work/{id}/analyze", new { })).Read<Checked>()).Analysis!;
+            Assert.Equal("llama-3.1-8b-instant", a.Model);
+
+            // Both out of their limits: one message with both reasons
+            app.Analyzer.OutOfLimit.Add("llama-3.1-8b-instant");
+            var both = await admin.PostJson($"/api/find-work/{id}/analyze", new { });
+            Assert.Equal(HttpStatusCode.BadRequest, both.StatusCode);
+            var message = (await both.Read<Error>()).Message;
+            Assert.Contains("qwen/qwen3-32b", message);
+            Assert.Contains("llama-3.1-8b-instant", message);
+
+            // Fallback off: only the chosen model is asked
+            await admin.PutJson("/api/find-work/analysis-settings", new { model = "qwen/qwen3-32b", useFallback = false, fallbackModel = "" });
+            var asked = app.Analyzer.AskedModels.Count;
+            Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostJson($"/api/find-work/{id}/analyze", new { })).StatusCode);
+            Assert.Equal(asked + 1, app.Analyzer.AskedModels.Count);
+
+            // A failure no model can fix (the key is refused) does not ask the fallback
+            await admin.PutJson("/api/find-work/analysis-settings", new { model = "", useFallback = true, fallbackModel = "" });
+            app.Analyzer.Failure = "Groq did not accept the key";
+            asked = app.Analyzer.AskedModels.Count;
+            Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostJson($"/api/find-work/{id}/analyze", new { })).StatusCode);
+            Assert.Equal(asked + 1, app.Analyzer.AskedModels.Count);
+            app.Analyzer.Failure = null;
+
+            // Back to the default model
+            app.Analyzer.OutOfLimit.Clear();
+            a = (await (await admin.PostJson($"/api/find-work/{id}/analyze", new { })).Read<Checked>()).Analysis!;
+            Assert.Equal("openai/gpt-oss-120b", a.Model);
+
+            // Refused: a model Groq does not offer, a name that is not a model id, the same model twice
+            foreach (var bad in new object[]
+            {
+                new { model = "gpt-9-ultra", useFallback = true, fallbackModel = "" },
+                new { model = "qwen/qwen3-32b; drop table", useFallback = true, fallbackModel = "" },
+                new { model = "qwen/qwen3-32b", useFallback = true, fallbackModel = "qwen/qwen3-32b" },
+            })
+                Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutJson("/api/find-work/analysis-settings", bad)).StatusCode);
+        }
+        finally
+        {
+            app.Analyzer.Failure = null;
+            app.Analyzer.OutOfLimit.Clear();
+        }
+    }
+
+    [Fact]
+    public void The_automatic_fallback_is_one_the_key_can_use()
+    {
+        Assert.Equal("openai/gpt-oss-20b", JobAnalysisModels.DefaultFallback("openai/gpt-oss-120b", []));
+        Assert.Equal("llama-3.3-70b-versatile", JobAnalysisModels.DefaultFallback("openai/gpt-oss-20b", []));
+        Assert.Equal("llama-3.1-8b-instant", JobAnalysisModels.DefaultFallback("openai/gpt-oss-120b", ["llama-3.1-8b-instant", "openai/gpt-oss-120b"]));
+        Assert.Null(JobAnalysisModels.DefaultFallback("openai/gpt-oss-120b", ["openai/gpt-oss-120b", "qwen/qwen3-32b"]));
+        Assert.True(JobAnalysisModels.IsValidId("meta-llama/llama-4-scout-17b-16e-instruct"));
+        Assert.False(JobAnalysisModels.IsValidId("a b"));
+        Assert.False(JobAnalysisModels.IsValidId(""));
+    }
+
     [Fact]
     public void The_models_answer_is_read_safely()
     {

@@ -102,6 +102,11 @@ export function AnalysisPanel({ lead, canEdit, onUpdated }: {
               <span className="text-xs text-gray-400">checked {new Date(lead.analyzedAt).toLocaleString()} · {a.model}</span>
             )}
           </div>
+          {a.fallbackFrom && (
+            <p className="text-xs text-amber-700">
+              Answered by the fallback model: {a.fallbackFrom} did not answer{a.fallbackReason ? ` (${a.fallbackReason})` : ""}.
+            </p>
+          )}
           <div className="grid gap-3 sm:grid-cols-2">
             <Meter label="Realism" value={a.realism} goodWhenHigh hint="Can the work be done well for this budget and time" />
             <Meter label="Conflict risk" value={a.conflictRisk} goodWhenHigh={false} hint="How likely a dispute with the client is" />

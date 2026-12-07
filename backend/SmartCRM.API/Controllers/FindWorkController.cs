@@ -34,6 +34,17 @@ public record SaveFindWorkSettingsRequest(
 
 public record UpdateJobLeadRequest(JobLeadStatus Status);
 
+/// <summary>
+/// The user's models for "Check the order". <paramref name="Model"/> / <paramref name="FallbackModel"/>: null = the default.
+/// <paramref name="Models"/>: the models the server's key can use now (empty without a key or when Groq did not answer).
+/// </summary>
+public record AnalysisSettingsDto(
+    bool Configured, string? Model, bool UseFallback, string? FallbackModel,
+    string DefaultModel, string? DefaultFallbackModel, IReadOnlyList<string> Models);
+
+/// <summary>Empty model or fallback model: the default.</summary>
+public record SaveAnalysisSettingsRequest(string? Model, bool UseFallback, string? FallbackModel);
+
 /// <summary>The user's job-alert mailbox. The password is never sent back: only whether one is saved.</summary>
 public record JobMailboxDto(
     bool Connected, string? Address, bool Enabled, bool HasPassword, bool ServerReady,
@@ -51,7 +62,8 @@ public record SaveJobMailboxRequest(string Address, string? AppPassword, bool En
 [Route("api/find-work")]
 [Authorize]
 public class FindWorkController(
-    AppDbContext db, LeadSearchService search, IActivityLogRepository activity, SecretBox secrets, IJobAnalyzer analyzer)
+    AppDbContext db, LeadSearchService search, IActivityLogRepository activity, SecretBox secrets, IJobAnalyzer analyzer,
+    ILogger<FindWorkController> log)
     : ControllerBase
 {
     private string CurrentUserId =>
@@ -137,9 +149,12 @@ public class FindWorkController(
         var settings = await search.GetSettingsAsync(CurrentUserId, ct);
         var input = new JobAnalysisInput(lead.Source, lead.Url, lead.Title, LeadSearchService.Budget(lead), lead.BidCount,
             lead.PostedAt, lead.Description, lead.FullText, LeadScorer.Lines(settings.Skills), DateTime.UtcNow);
+        var main = settings.AnalysisModel ?? analyzer.DefaultModel;
+        var fallback = !settings.AnalysisUseFallback ? null
+            : settings.AnalysisFallbackModel ?? JobAnalysisModels.DefaultFallback(main, await analyzer.ModelsAsync(ct));
         try
         {
-            var result = await analyzer.AnalyzeAsync(input, ct);
+            var result = await JobAnalysisModels.RunAsync(analyzer, input, main, fallback, log, ct);
             lead.Analysis = JsonSerializer.Serialize(result, StoredJson);
             lead.AnalyzedAt = DateTime.UtcNow;
         }
@@ -151,6 +166,46 @@ public class FindWorkController(
         lead.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
         return Ok(ToDto(lead));
+    }
+
+    /// <summary>The user's models for "Check the order" and the models the server's key can use.</summary>
+    [HttpGet("analysis-settings")]
+    [Authorize(Roles = "Admin,Manager")]
+    public async Task<ActionResult<AnalysisSettingsDto>> GetAnalysisSettings(CancellationToken ct) =>
+        Ok(await AnalysisSettings(await search.GetSettingsAsync(CurrentUserId, ct), ct));
+
+    /// <summary>Chooses the model and the fallback. A model the key cannot use is refused (when the list is known).</summary>
+    [HttpPut("analysis-settings")]
+    [Authorize(Roles = "Admin,Manager")]
+    public async Task<ActionResult<AnalysisSettingsDto>> SaveAnalysisSettings([FromBody] SaveAnalysisSettingsRequest r, CancellationToken ct)
+    {
+        var model = string.IsNullOrWhiteSpace(r.Model) ? null : r.Model.Trim();
+        var fallback = string.IsNullOrWhiteSpace(r.FallbackModel) ? null : r.FallbackModel.Trim();
+        var available = await analyzer.ModelsAsync(ct);
+        foreach (var m in new[] { model, fallback }.OfType<string>())
+        {
+            if (!JobAnalysisModels.IsValidId(m))
+                return BadRequest(new { message = $"“{(m.Length > 40 ? m[..40] + "…" : m)}” is not a model name." });
+            if (available.Count > 0 && !available.Contains(m))
+                return BadRequest(new { message = $"Groq does not offer the model {m} now: choose one from the list." });
+        }
+        if (fallback is not null && fallback == (model ?? analyzer.DefaultModel))
+            return BadRequest(new { message = "The fallback model must differ from the main one." });
+
+        var s = await search.GetSettingsAsync(CurrentUserId, ct);
+        s.AnalysisModel = model;
+        s.AnalysisUseFallback = r.UseFallback;
+        s.AnalysisFallbackModel = fallback;
+        await db.SaveChangesAsync(ct);
+        return Ok(await AnalysisSettings(s, ct));
+    }
+
+    private async Task<AnalysisSettingsDto> AnalysisSettings(LeadSearchSettings s, CancellationToken ct)
+    {
+        var models = await analyzer.ModelsAsync(ct);
+        var main = s.AnalysisModel ?? analyzer.DefaultModel;
+        return new(analyzer.IsConfigured, s.AnalysisModel, s.AnalysisUseFallback, s.AnalysisFallbackModel,
+            analyzer.DefaultModel, JobAnalysisModels.DefaultFallback(main, models), models);
     }
 
     /// <summary>Creates an order in "Found" from the listing (once) and returns its id.</summary>

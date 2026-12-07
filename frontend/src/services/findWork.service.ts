@@ -48,7 +48,25 @@ export interface JobAnalysis {
   redFlags: string[];
   hiddenRequirements: string[];
   advice: string;
+  /** The model that answered. */
   model: string;
+  /** The chosen model, when it could not answer and the fallback did. */
+  fallbackFrom?: string | null;
+  fallbackReason?: string | null;
+}
+
+/** The user's models for the order check. null model / fallbackModel = the default. */
+export interface AnalysisSettings {
+  /** The server has its Groq key. */
+  configured: boolean;
+  model?: string | null;
+  useFallback: boolean;
+  fallbackModel?: string | null;
+  defaultModel: string;
+  /** The automatic fallback for the chosen model; null when the key has no other model. */
+  defaultFallbackModel?: string | null;
+  /** The models the key can use now; empty without a key or when Groq did not answer. */
+  models: string[];
 }
 
 /** The longest full text the server accepts. */
@@ -112,6 +130,15 @@ export const findWorkService = {
   /** Asks the model to read the listing. fullText: the text from the platform page; empty uses the saved one. */
   async analyze(id: string, fullText: string): Promise<JobLead> {
     const { data } = await api.post<JobLead>(`/api/find-work/${id}/analyze`, { fullText }, { timeout: 120000 });
+    return data;
+  },
+  async analysisSettings(): Promise<AnalysisSettings> {
+    const { data } = await api.get<AnalysisSettings>("/api/find-work/analysis-settings");
+    return data;
+  },
+  /** Empty model or fallbackModel: the default. */
+  async saveAnalysisSettings(model: string, useFallback: boolean, fallbackModel: string): Promise<AnalysisSettings> {
+    const { data } = await api.put<AnalysisSettings>("/api/find-work/analysis-settings", { model, useFallback, fallbackModel });
     return data;
   },
   async run(): Promise<RunResult> {
