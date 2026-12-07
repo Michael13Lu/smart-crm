@@ -549,6 +549,16 @@ public class JobAnalysisTests(CrmApp app) : IClassFixture<CrmApp>
         Assert.Contains("a link", ClientLetterPrompt.Warnings("See www.example.com")[0]);
         Assert.Contains("a messenger", ClientLetterPrompt.Warnings("Let's talk on WhatsApp")[0]);
 
+        // Graded experience is flagged, unless the user's own note says it; plain facts are not
+        const string boast = "I have extensive experience integrating 3D models into web applications using Three.js.";
+        Assert.Contains("“extensive”", Assert.Single(ClientLetterPrompt.Warnings(boast)));
+        Assert.Empty(ClientLetterPrompt.Warnings(boast, note: "Extensive Three.js work for two studios"));
+        Assert.Empty(ClientLetterPrompt.Warnings("I work with Three.js and Blender and export models to glTF."));
+        Assert.Contains("“10+ years”", ClientLetterPrompt.Warnings("10+ years of web development.")[0]);
+        Assert.Contains("“большой опыт”", ClientLetterPrompt.Warnings("У меня большой опыт с React.")[0]);
+        Assert.Contains("“מומחה”", ClientLetterPrompt.Warnings("אני מומחה ב-React.")[0]);
+        Assert.Contains("never grade or inflate it", ClientLetterPrompt.System("en"));
+
         var input = new ClientLetterInput("Freelancer.com", "Portfolio", "text", "brief", ["A?", "B?"], ["start with ORANGE"], ["React"], "Michael", "auto", null);
         var user = ClientLetterPrompt.User(input);
         Assert.Contains("1. A?\n2. B?", user.Replace("\r\n", "\n"));

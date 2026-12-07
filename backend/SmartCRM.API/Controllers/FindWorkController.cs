@@ -226,7 +226,7 @@ public class FindWorkController(
         {
             var (text, by, from, reason) = await JobAnalysisModels.AskAsync(
                 m => m.Analyzer.WriteLetterAsync(input, m.Model, ct), main, fallback, log, "Client letter");
-            var letter = new ClientLetter(text, language, by.Model, by.Analyzer.Provider, from, reason, ClientLetterPrompt.Warnings(text));
+            var letter = new ClientLetter(text, language, by.Model, by.Analyzer.Provider, from, reason, ClientLetterPrompt.Warnings(text, input.Note));
             lead.Letter = JsonSerializer.Serialize(letter, StoredJson);
             lead.LetterAt = DateTime.UtcNow;
         }

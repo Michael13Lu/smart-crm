@@ -57,8 +57,11 @@ public static class ClientLetterPrompt
         - as plain text: no markdown, no headings, no emojis, no placeholders like [Name];
         - open with a short greeting (use the client's name only if the listing gives it);
         - then 1-2 sentences, specific to this job, that show you understood what the client needs;
-        - then at most 1 sentence on fitting experience, only from the developer's skills and notes; never invent
-          projects, years, clients, reviews, a portfolio or links;
+        - then at most 1 sentence on fitting experience, as plain facts from the developer's skills and notes only
+          ("I work with Three.js and Blender"); never grade or inflate it: no "extensive", "deep", "strong",
+          "solid", "expert", "seasoned", "proven", "highly experienced", "years of experience" or the like (in any
+          language) unless the developer's notes say exactly that; skip the sentence when the skills do not fit the
+          job; never invent projects, years, clients, reviews, a portfolio or links;
         - then say that a few answers will let you give an exact price and timeline, and ask the given questions as a
           numbered list, one per line: keep the meaning of each, translate it into the message's language, make it
           short and polite; do not add questions of your own;
@@ -123,16 +126,34 @@ public static class ClientLetterPrompt
     private static readonly Regex Messenger = new(@"\b(telegram|whats\s?app|skype|viber|discord|signal|телеграм|ватсап|вотсап)\b",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
+    /// <summary>Words that grade the developer's experience, in English, Russian and Hebrew.</summary>
+    private static readonly Regex Praise = new(
+        @"\b(extensive(ly)?|expert(ise|s)?|seasoned|proven|highly (experienced|skilled)|vast|(deep|strong|solid|rich|broad) (experience|knowledge|expertise|background|skills)"
+        + @"|\d+\+? years|many years|years of experience|specialist"
+        + @"|(больш|богат|огромн|глубок|солидн)\w* (опыт|знани)\w*|многолетн\w*|эксперт\w*|профессионал\w*|специалист\w*"
+        + @"|ניסיון (רב|עשיר)|מומח\w*|שנות ניסיון)\b",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
     /// <summary>
-    /// What platforms forbid before a contract, found in the text: the model is told not to write it, the CRM checks anyway.
+    /// What the user should look at before sending: contacts and links that platforms forbid before a contract, and words
+    /// that grade the user's experience beyond what <paramref name="note"/> says. The model is told to write neither;
+    /// the CRM checks anyway.
     /// </summary>
-    public static IReadOnlyList<string> Warnings(string text)
+    public static IReadOnlyList<string> Warnings(string text, string? note = null)
     {
+        var result = new List<string>();
         var w = new List<string>();
         if (Email.IsMatch(text)) w.Add("an email address");
         if (Link.IsMatch(text)) w.Add("a link");
         if (Phone.Matches(text).Any(m => m.Value.Count(char.IsAsciiDigit) >= 9)) w.Add("a phone number");
         if (Messenger.IsMatch(text)) w.Add("a messenger");
-        return w.Count == 0 ? [] : [$"The letter has {string.Join(", ", w)}: platforms ban contacts outside them before a contract, remove it."];
+        if (w.Count > 0) result.Add($"The letter has {string.Join(", ", w)}: platforms ban contacts outside them before a contract, remove it.");
+
+        var praise = Praise.Matches(text).Select(m => m.Value)
+            .Where(x => note is null || !note.Contains(x, StringComparison.OrdinalIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (praise.Count > 0)
+            result.Add($"The letter grades your experience ({string.Join(", ", praise.Select(x => $"“{x}”"))}): keep it only if it is true, or say it in “About you” and write again.");
+        return result;
     }
 }
