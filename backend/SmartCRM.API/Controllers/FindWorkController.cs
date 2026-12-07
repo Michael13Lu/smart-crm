@@ -148,7 +148,10 @@ public class FindWorkController(
 
         var settings = await search.GetSettingsAsync(CurrentUserId, ct);
         var input = new JobAnalysisInput(lead.Source, lead.Url, lead.Title, LeadSearchService.Budget(lead), lead.BidCount,
-            lead.PostedAt, lead.Description, lead.FullText, LeadScorer.Lines(settings.Skills), DateTime.UtcNow);
+            lead.PostedAt, lead.Description, lead.FullText, LeadScorer.Lines(settings.Skills), DateTime.UtcNow,
+            new JobBudget(lead.BudgetType, lead.BudgetMin, lead.BudgetMax, lead.Currency,
+                // The platform's rate, as it converted the upper budget; job boards: the CRM's rough rates
+                lead.BudgetUsd is { } usd && (lead.BudgetMax ?? lead.BudgetMin) is { } top and > 0 ? usd / top : JobBoards.UsdRate(lead.Currency)));
         var main = settings.AnalysisModel ?? analyzer.DefaultModel;
         var fallback = !settings.AnalysisUseFallback ? null
             : settings.AnalysisFallbackModel ?? JobAnalysisModels.DefaultFallback(main, await analyzer.ModelsAsync(ct));

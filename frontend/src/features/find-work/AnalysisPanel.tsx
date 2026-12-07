@@ -11,6 +11,13 @@ export const VERDICT: Record<JobAnalysis["verdict"], { label: string; style: str
   skip: { label: "Better skip", style: "bg-red-100 text-red-700" },
 };
 
+/** The fair price against the client's budget, as the CRM compared them (not the model). */
+const BUDGET_FIT: Record<NonNullable<JobAnalysis["budgetFit"]>, { label: (gap: number | null) => string; style: string }> = {
+  within: { label: () => "within the client's budget", style: "bg-emerald-50 text-emerald-700" },
+  above: { label: (gap) => `above the client's budget${gap ? ` by ${gap}%` : ""}`, style: "bg-red-50 text-red-700" },
+  below: { label: (gap) => `below the client's budget${gap ? ` by ${gap}%` : ""}`, style: "bg-sky-50 text-sky-700" },
+};
+
 /** Higher is better for realism, worse for conflict risk. */
 function meterStyle(value: number, goodWhenHigh: boolean) {
   const good = goodWhenHigh ? value : 100 - value;
@@ -112,7 +119,16 @@ export function AnalysisPanel({ lead, canEdit, onUpdated }: {
             <Meter label="Conflict risk" value={a.conflictRisk} goodWhenHigh={false} hint="How likely a dispute with the client is" />
           </div>
           <p className="text-sm text-gray-900">{a.summary}</p>
-          {a.fairPrice && <p className="text-sm text-gray-700"><span className="text-xs font-medium text-gray-600">Fair price: </span>{a.fairPrice}</p>}
+          {a.fairPrice && (
+            <p className="text-sm text-gray-700">
+              <span className="text-xs font-medium text-gray-600">Fair price: </span>{a.fairPrice}
+              {a.budgetFit && (
+                <span className={`ml-2 px-1.5 py-0.5 rounded text-xs font-medium ${BUDGET_FIT[a.budgetFit].style}`}>
+                  {BUDGET_FIT[a.budgetFit].label(a.budgetGap ?? null)}
+                </span>
+              )}
+            </p>
+          )}
           <List title="What the work really includes" items={a.scope} />
           <List title="Red flags" items={a.redFlags} tone="warn" />
           {a.hiddenRequirements.length > 0 && (

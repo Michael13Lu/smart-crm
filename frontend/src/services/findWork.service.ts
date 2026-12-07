@@ -53,6 +53,10 @@ export interface JobAnalysis {
   /** The chosen model, when it could not answer and the fallback did. */
   fallbackFrom?: string | null;
   fallbackReason?: string | null;
+  /** The fair price against the client's budget, compared by the CRM (null: unknown or other currency). */
+  budgetFit?: "within" | "above" | "below" | null;
+  /** By how many percent the fair price is above or below the budget. */
+  budgetGap?: number | null;
 }
 
 /** The user's models for the order check. null model / fallbackModel = the default. */

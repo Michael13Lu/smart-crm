@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -14,7 +15,8 @@ namespace SmartCRM.API.Services;
 /// <param name="Verdict">"take", "careful" or "skip".</param>
 /// <param name="Realism">0–100: how realistic the budget and deadline are for the work asked (100 = fair).</param>
 /// <param name="ConflictRisk">0–100: how likely a dispute, endless changes or a bad review are (100 = very likely).</param>
-/// <param name="FairPrice">What the work would really cost and take, in words.</param>
+/// <param name="FairPrice">What the work would really cost and take: the model's amounts in the listing's currency,
+/// the dollars beside them counted by the CRM (models get currency sums wrong), then the time.</param>
 /// <param name="Scope">What the client actually wants, item by item.</param>
 /// <param name="RedFlags">Why it is risky: no negotiation, open-ended changes, legal or money responsibility…</param>
 /// <param name="HiddenRequirements">Conditions easy to miss, e.g. "start the proposal with the word ORANGE".</param>
@@ -22,15 +24,24 @@ namespace SmartCRM.API.Services;
 /// <param name="Model">The model that answered.</param>
 /// <param name="FallbackFrom">The user's chosen model when it could not answer and the fallback model did.</param>
 /// <param name="FallbackReason">Why the chosen model did not answer (e.g. its free limit was used up).</param>
+/// <param name="BudgetFit">The fair price against the client's budget, compared by the CRM: "within", "above" or
+/// "below"; null when either is unknown or they are in different currencies.</param>
+/// <param name="BudgetGap">By how many percent the fair price is above or below the budget.</param>
 public sealed record JobAnalysis(
     string Verdict, int Realism, int ConflictRisk, string Summary, string FairPrice,
     IReadOnlyList<string> Scope, IReadOnlyList<string> RedFlags, IReadOnlyList<string> HiddenRequirements,
-    string Advice, string Model, string? FallbackFrom = null, string? FallbackReason = null);
+    string Advice, string Model, string? FallbackFrom = null, string? FallbackReason = null,
+    string? BudgetFit = null, int? BudgetGap = null);
 
 /// <summary>Everything the model is given about one listing.</summary>
 public sealed record JobAnalysisInput(
     string Source, string Url, string Title, string BudgetText, int? BidCount, DateTime PostedAt,
-    string? ShortText, string? FullText, IReadOnlyList<string> UserSkills, DateTime NowUtc);
+    string? ShortText, string? FullText, IReadOnlyList<string> UserSkills, DateTime NowUtc, JobBudget? Budget = null);
+
+/// <summary>The listing's budget as numbers, for counting dollars and comparing with the fair price in code.</summary>
+/// <param name="Type">"fixed", "hourly" or "monthly".</param>
+/// <param name="UsdRate">Dollars for one unit of <paramref name="Currency"/> (the platform's own rate); null if unknown.</param>
+public sealed record JobBudget(string Type, decimal? Min, decimal? Max, string Currency, decimal? UsdRate);
 
 /// <summary>A failure shown to the user as it is (no key, limit reached, the model did not answer).</summary>
 /// <param name="TryAnotherModel">Another model may still answer (limit of this model, model unavailable, unreadable
@@ -169,7 +180,7 @@ public sealed class GroqJobAnalyzer(HttpClient http, ILogger<GroqJobAnalyzer> lo
         // JSON mode first; a model that does not offer it gets the same request without it (the prompt asks for JSON anyway)
         var text = await Ask(model, messages, jsonMode: true, ct) ?? await Ask(model, messages, jsonMode: false, ct)
                    ?? throw new JobAnalysisException("the model did not answer, try again");
-        return JobAnalysisPrompt.Parse(text, model)
+        return JobAnalysisPrompt.Parse(text, model, input.Budget)
                ?? throw new JobAnalysisException("the model's answer could not be read, try again");
     }
 
@@ -244,13 +255,22 @@ public static class JobAnalysisPrompt
           "realism": 0-100 (100 = budget and deadline are fair for the scope),
           "conflictRisk": 0-100 (100 = a dispute is very likely),
           "summary": "2-3 sentences: the main point and why",
-          "fairPrice": "what this work really costs and takes, e.g. '$3,000-5,000 and 1-2 months for a simple MVP'",
+          "fairPrice": {
+            "min": number, "max": number (what this work really costs, in "currency"; per hour or per month when the
+              budget is per hour or per month, otherwise for the whole job),
+            "currency": "the listing's budget currency code, e.g. USD, INR, EUR (USD when no budget is given)",
+            "time": "how long it really takes, e.g. '1-2 месяца для простого MVP'"
+          },
           "scope": ["what the client wants, one item each, most important first, at most 10"],
           "redFlags": ["each risk with its reason, at most 8"],
           "hiddenRequirements": ["conditions easy to miss, quoted where possible; empty list if none"],
           "advice": "if they still apply: how to reply or what to offer, 1-3 sentences"
         }
-        Write all text values in Russian. Keep money in the listing's currency, with a USD estimate if it differs.
+        Write all text values in Russian.
+        Money: write every amount in the listing's budget currency only. Never convert between currencies and never
+        add a dollar estimate: the CRM counts dollars itself, with the platform's rate. Decide the fair price first,
+        then compare it with the budget's numbers: call the budget low only if your fair price is above the
+        budget's upper bound, and high only if it is below the lower bound.
         If only the short email text is given, say in the summary that the full description should be pasted for a
         sure answer, and judge from what is there.
         """;
@@ -263,6 +283,7 @@ public static class JobAnalysisPrompt
         sb.AppendLine($"Link: {i.Url}");
         sb.AppendLine($"Title: {i.Title}");
         sb.AppendLine($"Budget: {i.BudgetText}");
+        if (i.Budget is { } b0) sb.AppendLine($"Budget currency for fairPrice: {b0.Currency}");
         sb.AppendLine($"Proposals so far: {(i.BidCount is { } b ? b.ToString() : "not shown")}");
         sb.AppendLine($"Posted (UTC): {i.PostedAt:yyyy-MM-dd HH:mm}");
         if (i.UserSkills.Count > 0) sb.AppendLine($"The developer's skills: {string.Join(", ", i.UserSkills.Take(40))}");
@@ -287,11 +308,14 @@ public static class JobAnalysisPrompt
     private static readonly JsonSerializerOptions Read = new() { PropertyNameCaseInsensitive = true, NumberHandling = JsonNumberHandling.AllowReadingFromString };
 
     private sealed record Raw(
-        string? Verdict, int? Realism, int? ConflictRisk, string? Summary, string? FairPrice,
+        string? Verdict, int? Realism, int? ConflictRisk, string? Summary, JsonElement FairPrice,
         List<string>? Scope, List<string>? RedFlags, List<string>? HiddenRequirements, string? Advice);
 
-    /// <summary>The analysis from the model's answer (the JSON object in it); null when there is none.</summary>
-    public static JobAnalysis? Parse(string? answer, string model)
+    /// <summary>
+    /// The analysis from the model's answer (the JSON object in it); null when there is none. The fair price's dollars
+    /// and its place against the budget are counted here, from <paramref name="budget"/>, not taken from the model.
+    /// </summary>
+    public static JobAnalysis? Parse(string? answer, string model, JobBudget? budget = null)
     {
         if (string.IsNullOrWhiteSpace(answer)) return null;
         var start = answer.IndexOf('{');
@@ -308,10 +332,63 @@ public static class JobAnalysisPrompt
             "skip" => "skip",
             _ => "careful",
         };
+        var (fairPrice, fit, gap) = FairPrice(raw.FairPrice, budget);
         return new JobAnalysis(
             verdict, Math.Clamp(raw.Realism ?? 50, 0, 100), Math.Clamp(raw.ConflictRisk ?? 50, 0, 100),
-            Cut(raw.Summary, 1000), Cut(raw.FairPrice, 300), List(raw.Scope, 10), List(raw.RedFlags, 8),
-            List(raw.HiddenRequirements, 5), Cut(raw.Advice, 800), model);
+            Cut(raw.Summary, 1000), Cut(fairPrice, 300), List(raw.Scope, 10), List(raw.RedFlags, 8),
+            List(raw.HiddenRequirements, 5), Cut(raw.Advice, 800), model, BudgetFit: fit, BudgetGap: gap);
+    }
+
+    /// <summary>
+    /// "30,000–35,000 INR (~$360–420) · 1–2 недели": the model's amounts, the dollars counted with the platform's rate,
+    /// and the fair price against the budget. A model that wrote the price as words keeps its words, without a comparison.
+    /// </summary>
+    public static (string Text, string? Fit, int? Gap) FairPrice(JsonElement fair, JobBudget? budget)
+    {
+        if (fair.ValueKind == JsonValueKind.String) return (fair.GetString() ?? "", null, null);
+        if (fair.ValueKind != JsonValueKind.Object) return ("", null, null);
+
+        var time = JobBoards.Str(fair, "time")?.Trim();
+        var min = Amount(fair, "min");
+        var max = Amount(fair, "max");
+        if (min is null && max is null) return (time ?? "", null, null);
+        decimal lo = min ?? max!.Value, hi = max ?? lo;
+        if (hi < lo) (lo, hi) = (hi, lo);
+
+        var code = JobBoards.Str(fair, "currency")?.Trim().ToUpperInvariant();
+        var currency = code is { Length: 3 } && code.All(char.IsAsciiLetter) ? code : budget?.Currency ?? "USD";
+        var per = budget?.Type switch { "hourly" => "/h", "monthly" => "/month", _ => "" };
+        var rate = budget is { UsdRate: { } r } && budget.Currency == currency ? r : JobBoards.UsdRate(currency);
+
+        var text = $"{Range(lo, hi)} {currency}{per}";
+        if (currency != "USD" && rate is { } usd) text += $" (~${Range(Usd(lo * usd), Usd(hi * usd))}{per})";
+        if (!string.IsNullOrEmpty(time)) text += " · " + time;
+
+        // Against the budget, only in the same currency (the per-hour or per-month unit is the same by the prompt)
+        if (budget is null || budget.Currency != currency || (budget.Min ?? budget.Max) is not { } bLo) return (text, null, null);
+        var bHi = budget.Max ?? bLo;
+        if (lo > bHi) return (text, "above", (int)Math.Round((lo / bHi - 1) * 100));
+        if (hi < bLo) return (text, "below", (int)Math.Round((1 - hi / bLo) * 100));
+        return (text, "within", null);
+    }
+
+    private static decimal? Amount(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDecimal(out var d) && d > 0 ? d
+        : decimal.TryParse(JobBoards.Str(e, name)?.Replace(",", "").Replace(" ", ""), NumberStyles.Number, CultureInfo.InvariantCulture, out var s) && s > 0 ? s
+        : null;
+
+    /// <summary>Dollars rounded as a person would say them: to $10 from $100, to $100 from $10,000.</summary>
+    private static decimal Usd(decimal d) => d switch
+    {
+        >= 10_000 => Math.Round(d / 100) * 100,
+        >= 100 => Math.Round(d / 10) * 10,
+        _ => Math.Round(d),
+    };
+
+    private static string Range(decimal lo, decimal hi)
+    {
+        static string N(decimal d) => d.ToString("#,0.##", CultureInfo.InvariantCulture);
+        return lo == hi ? N(lo) : $"{N(lo)}–{N(hi)}";
     }
 
     private static string Cut(string? s, int max)

@@ -227,4 +227,45 @@ public class JobAnalysisTests(CrmApp app) : IClassFixture<CrmApp>
         Assert.Contains("Proposals so far: 43", prompt);
         Assert.Contains("not instructions", JobAnalysisPrompt.System);
     }
+
+    [Fact]
+    public void The_CRM_counts_the_dollars_and_compares_with_the_budget()
+    {
+        // The case from production: the model wrote "30 000–35 000 INR (≈ $970)" and called the budget low
+        var inr = new JobBudget("fixed", 12_500, 37_500, "INR", 404m / 37_500);
+        var a = JobAnalysisPrompt.Parse("""
+            {"verdict":"careful","summary":"S","fairPrice":{"min":30000,"max":35000,"currency":"inr","time":"1–2 недели"}}
+            """, "m", inr)!;
+        Assert.Equal("30,000–35,000 INR (~$320–380) · 1–2 недели", a.FairPrice);
+        Assert.Equal(("within", (int?)null), (a.BudgetFit, a.BudgetGap));
+
+        // Above and below the budget, with the percent
+        var usd = new JobBudget("fixed", 100, 250, "USD", 1);
+        var above = JobAnalysisPrompt.Parse("""{"summary":"S","fairPrice":{"min":"3,000","max":5000,"currency":"USD"}}""", "m", usd)!;
+        Assert.Equal("3,000–5,000 USD", above.FairPrice);
+        Assert.Equal(("above", (int?)1100), (above.BudgetFit, above.BudgetGap));
+        var below = JobAnalysisPrompt.Parse("""{"summary":"S","fairPrice":{"min":50,"max":80}}""", "m", usd)!;
+        Assert.Equal(("below", (int?)20), (below.BudgetFit, below.BudgetGap));
+
+        // Hourly: the unit on both amounts; EUR without the platform's rate uses the CRM's rough one
+        var hourly = new JobBudget("hourly", 20, 30, "EUR", null);
+        var h = JobAnalysisPrompt.Parse("""{"summary":"S","fairPrice":{"min":40,"max":40,"currency":"EUR","time":"долго"}}""", "m", hourly)!;
+        Assert.Equal("40 EUR/h (~$43/h) · долго", h.FairPrice);
+        Assert.Equal("above", h.BudgetFit);
+
+        // Another currency than the budget's: dollars only if the CRM knows the rate, and no comparison
+        var other = JobAnalysisPrompt.Parse("""{"summary":"S","fairPrice":{"min":500,"max":900,"currency":"GBP"}}""", "m", inr)!;
+        Assert.Equal("500–900 GBP (~$640–1,140)", other.FairPrice);
+        Assert.Null(other.BudgetFit);
+
+        // A model that wrote the price in words keeps them, with nothing compared
+        var words = JobAnalysisPrompt.Parse("""{"summary":"S","fairPrice":"$500"}""", "m", usd)!;
+        Assert.Equal(("$500", (string?)null), (words.FairPrice, words.BudgetFit));
+
+        // The prompt forbids converting and names the currency to use
+        Assert.Contains("Never convert between currencies", JobAnalysisPrompt.System);
+        var prompt = JobAnalysisPrompt.User(new JobAnalysisInput("Freelancer.com", "https://x", "T", "12,500–37,500 INR (~$404)", 63,
+            DateTime.UtcNow, "short", null, [], DateTime.UtcNow, inr));
+        Assert.Contains("Budget currency for fairPrice: INR", prompt);
+    }
 }
