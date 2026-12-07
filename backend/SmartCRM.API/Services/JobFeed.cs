@@ -10,6 +10,8 @@ namespace SmartCRM.API.Services;
 /// not a one-off project on a freelance marketplace; it is not marked down for reading like a job ad.
 /// <see cref="WorkerRegions"/>: where the platform says the job is open (job boards); null when it does not say.
 /// <see cref="SkillsFromText"/>: the listing has no skill tags (read from an email): search skills named in its text count.
+/// <see cref="ProgrammingCategory"/>: the platform files it under programming (seen in its link), so it is kept
+/// even when its short text names none of the search skills or keywords — with fewer points.
 /// </summary>
 public sealed record FeedProject(
     string Source,
@@ -28,7 +30,8 @@ public sealed record FeedProject(
     DateTime PostedAt,
     bool IsJobAd = false,
     IReadOnlyList<string>? WorkerRegions = null,
-    bool SkillsFromText = false)
+    bool SkillsFromText = false,
+    bool ProgrammingCategory = false)
 {
     /// <summary>The upper budget (or the only one) in USD, when the platform gives a rate.</summary>
     public decimal? BudgetUsd => (BudgetMax ?? BudgetMin) is { } b && UsdRate is { } r ? Math.Round(b * r, 2) : null;

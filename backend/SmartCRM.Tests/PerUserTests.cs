@@ -274,6 +274,18 @@ public class PerUserTests(CrmApp app) : IClassFixture<CrmApp>
         Assert.DoesNotContain("Privacy", pph[1].Description);
         Assert.DoesNotContain("SEND PROPOSAL", pph[1].Description);
 
+        // A programming job whose short text names no search skill or keyword is kept, with fewer points;
+        // the same job outside programming is still dropped
+        Assert.True(pph[0].ProgrammingCategory);
+        var criteria = new LeadCriteria(["C# Programming"], ["crm"], ["data entry"], 80, 15, 1000, 48);
+        var kept = LeadScorer.Evaluate(pph[0], criteria, DateTime.UtcNow);
+        Assert.True(kept.Keep);
+        Assert.Contains("programming category; no skill or keyword in the text", kept.Reasons);
+        Assert.True(kept.Score < LeadScorer.Evaluate(pph[1], criteria, DateTime.UtcNow).Score);
+        Assert.Equal("no matching skill or keyword",
+            LeadScorer.Evaluate(pph[0] with { ProgrammingCategory = false }, criteria, DateTime.UtcNow).DropReason);
+        Assert.False(LeadScorer.Evaluate(pph[0] with { Title = "Data entry for a website" }, criteria, DateTime.UtcNow).Keep);
+
         // Account notices and other senders give nothing
         Assert.Empty(JobMailParser.Parse(new MailItem(4, "noreply@peopleperhour.com", "Activate your account", DateTime.UtcNow,
             """<a href="https://www.peopleperhour.com/site/activate?code=1">Activate</a>""", null)));

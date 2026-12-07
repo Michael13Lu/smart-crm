@@ -121,7 +121,9 @@ public static class LeadScorer
             skills.AddRange(c.Skills.Where(s => !skills.Contains(s, StringComparer.OrdinalIgnoreCase)
                                                 && SkillNames(s).Any(n => HasWord(text, n) || HasWord(tags, n))));
         var keywords = c.Keywords.Where(k => HasWord(text, k)).ToList();
-        if (skills.Count == 0 && keywords.Count == 0) return Drop("no matching skill or keyword");
+        // An email gives only the start of the text: a listing the platform files under programming stays,
+        // with no points for skills or keywords
+        if (skills.Count == 0 && keywords.Count == 0 && !p.ProgrammingCategory) return Drop("no matching skill or keyword");
 
         var hourly = p.BudgetType.Equals("hourly", StringComparison.OrdinalIgnoreCase);
         var monthly = p.BudgetType.Equals("monthly", StringComparison.OrdinalIgnoreCase);
@@ -144,6 +146,7 @@ public static class LeadScorer
             score += Math.Min(16, 8 * keywords.Count);
             reasons.Add("keywords: " + string.Join(", ", keywords));
         }
+        if (skills.Count == 0 && keywords.Count == 0) reasons.Add("programming category; no skill or keyword in the text");
         if (p.BudgetUsd is { } budget)
         {
             score += budget >= 3 * min ? 15 : 10;

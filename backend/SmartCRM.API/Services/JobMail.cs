@@ -99,14 +99,16 @@ public sealed class ImapMailboxReader : IMailboxReader
 /// </summary>
 public static class JobMailParser
 {
-    private sealed record Platform(string Domain, string Source, Regex JobLink);
+    /// <param name="Programming">The part of a job link that files the job under programming; null if links do not show it.</param>
+    private sealed record Platform(string Domain, string Source, Regex JobLink, Regex? Programming = null);
 
     private const RegexOptions Opts = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
 
     private static readonly Platform[] Platforms =
     [
         new("guru.com", "Guru", new(@"^https?://(?:www\.)?guru\.com/(?:work/detail|jobs?/details?|d/jobs/id)/[^\s?#]+", Opts)),
-        new("peopleperhour.com", "PeoplePerHour", new(@"^https?://(?:www\.)?peopleperhour\.com/freelance-jobs/[^\s?#]+", Opts)),
+        new("peopleperhour.com", "PeoplePerHour", new(@"^https?://(?:www\.)?peopleperhour\.com/freelance-jobs/[^\s?#]+", Opts),
+            new(@"/freelance-jobs/technology-programming/", Opts)),
         new("upwork.com", "Upwork", new(@"^https?://(?:www\.)?upwork\.com/(?:jobs|freelance-jobs/apply)/[^\s?#]+", Opts)),
     ];
 
@@ -201,7 +203,10 @@ public static class JobMailParser
             if (block.StartsWith(title, StringComparison.OrdinalIgnoreCase)) block = block[title.Length..].TrimStart(' ', '-', '–', '·', '|');
             block = Spaces.Replace(Buttons.Replace(block, " "), " ").Trim();
             if (block.Length > 1500) block = block[..1499] + "…";
-            result.Add(Listing(platform.Source, url, title, block, mail.Date));
+            result.Add(Listing(platform.Source, url, title, block, mail.Date) with
+            {
+                ProgrammingCategory = platform.Programming?.IsMatch(url) ?? false,
+            });
         }
         return result;
     }
@@ -276,8 +281,9 @@ public sealed class JobMailService(AppDbContext db, IMailboxReader reader, Secre
     /// Raise when <see cref="JobMailParser"/> reads emails differently: every mailbox then reads the last
     /// <see cref="FirstLookBack"/> again. Listings already found are not doubled (matched by platform and job id).
     /// 1: first reader. 2: links inside tracking redirects (PeoplePerHour), "$1.0k" budgets.
+    /// 3: PeoplePerHour's programming jobs are kept without a matching skill or keyword.
     /// </summary>
-    public const int ReaderVersion = 2;
+    public const int ReaderVersion = 3;
 
     /// <summary>Null when the user has no mailbox or it is switched off. The caller saves.</summary>
     public async Task<MailRead?> ReadAsync(string userId, DateTime nowUtc, CancellationToken ct = default)
