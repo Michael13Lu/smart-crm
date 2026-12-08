@@ -8,12 +8,16 @@ import { formatDate } from "@/lib/utils";
 import { card } from "./ui";
 import type { Task } from "@/types";
 
-/** Tasks attached to this order: add one here, tick it off when done. */
-export function TasksSection({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
+/**
+ * Tasks attached to this order: add one here, tick it off when done.
+ * On a closed order (Paid / Lost) open tasks are flagged, so nothing is forgotten.
+ */
+export function TasksSection({ projectId, canEdit, closed = false }: { projectId: string; canEdit: boolean; closed?: boolean }) {
   const [tasks, setTasks] = useState<Task[] | null>(null);
   const [error, setError] = useState("");
   const [adding, setAdding] = useState(false);
   const [now, setNow] = useState(0); // time of the last load, for the "overdue" mark
+  const [closing, setClosing] = useState(false);
 
   const load = useCallback(() => {
     tasksService.getAll({ projectId })
@@ -29,6 +33,21 @@ export function TasksSection({ projectId, canEdit }: { projectId: string; canEdi
       setTasks((list) => list?.map((t) => (t.id === done.id ? done : t)) ?? null);
     } catch {
       setError("Failed to complete the task.");
+    }
+  }
+
+  /** The order is closed: tick off everything that is still open, one task at a time. */
+  async function completeAll(list: Task[]) {
+    setClosing(true);
+    try {
+      for (const t of list) {
+        const done = await tasksService.complete(t.id);
+        setTasks((all) => all?.map((x) => (x.id === done.id ? done : x)) ?? null);
+      }
+    } catch {
+      setError("Failed to complete the tasks.");
+    } finally {
+      setClosing(false);
     }
   }
 
@@ -48,6 +67,17 @@ export function TasksSection({ projectId, canEdit }: { projectId: string; canEdi
       </div>
 
       {error && <p className="text-xs text-red-600 mb-2">{error}</p>}
+      {closed && open.length > 0 && (
+        <div className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          <p>The order is closed, but {open.length === 1 ? "1 task is" : `${open.length} tasks are`} still open.</p>
+          {canEdit && (
+            <button onClick={() => completeAll(open)} disabled={closing}
+              className="mt-1.5 font-medium text-amber-900 underline hover:no-underline disabled:opacity-50">
+              {closing ? "Closing…" : "Mark all done"}
+            </button>
+          )}
+        </div>
+      )}
       {tasks === null && !error && <p className="text-xs text-gray-400">Loading…</p>}
       {tasks !== null && open.length === 0 && (
         <p className="text-xs text-gray-400">{doneCount > 0 ? `All ${doneCount} done.` : "No tasks yet."}</p>

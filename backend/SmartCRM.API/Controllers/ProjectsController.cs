@@ -168,6 +168,7 @@ public class ProjectsController(AppDbContext db, IActivityLogRepository activity
 
         await db.SaveChangesAsync();
         await activity.LogAsync("Updated project", EntityType.Project, p.Id, p.Title, CurrentUserId);
+        await LogMovesAsync(p);
         return Ok(await LoadDetail(id));
     }
 
@@ -179,14 +180,12 @@ public class ProjectsController(AppDbContext db, IActivityLogRepository activity
         if (p is null) return NotFound();
         if (!Enum.IsDefined(r.Status)) return BadRequest("Unknown status.");
 
-        var old = p.Status;
         ChangeStatus(p, r.Status);
         p.UpdatedAt = DateTime.UtcNow;
         SyncReminders(p);
 
         await db.SaveChangesAsync();
-        if (old != p.Status)
-            await activity.LogAsync($"Moved project to {p.Status}", EntityType.Project, p.Id, p.Title, CurrentUserId);
+        await LogMovesAsync(p);
         return Ok(await LoadDetail(id));
     }
 
@@ -264,6 +263,7 @@ public class ProjectsController(AppDbContext db, IActivityLogRepository activity
 
         await db.SaveChangesAsync();
         await activity.LogAsync("Recorded payment", EntityType.Project, p.Id, p.Title, CurrentUserId);
+        await LogMovesAsync(p);
         return Ok(await LoadDetail(id));
     }
 
@@ -439,6 +439,7 @@ public class ProjectsController(AppDbContext db, IActivityLogRepository activity
 
         await db.SaveChangesAsync();
         await activity.LogAsync("Approved estimate", EntityType.Project, p.Id, p.Title, CurrentUserId);
+        await LogMovesAsync(p);
         return Ok(await LoadDetail(id));
     }
 
@@ -531,6 +532,7 @@ public class ProjectsController(AppDbContext db, IActivityLogRepository activity
         p.UpdatedAt = now;
         SyncReminders(p);
         await activity.LogAsync($"Logged {hours:0.##} h with the timer", EntityType.Project, p.Id, p.Title, CurrentUserId);
+        await LogMovesAsync(p);
         return new TimerStopResultDto(p.Id, hours, Logged: true);
     }
 
@@ -560,6 +562,7 @@ public class ProjectsController(AppDbContext db, IActivityLogRepository activity
 
         await db.SaveChangesAsync();
         await activity.LogAsync($"Logged {r.Type}", EntityType.Project, p.Id, p.Title, CurrentUserId);
+        await LogMovesAsync(p);
         return Ok(await LoadDetail(id));
     }
 
@@ -616,6 +619,9 @@ public class ProjectsController(AppDbContext db, IActivityLogRepository activity
         p.LeadId = r.LeadId;
     }
 
+    /// <summary>Status changes made in this request, for the activity feed (written after saving).</summary>
+    private readonly List<ProjectStatus> moves = [];
+
     /// <summary>Changes status, sets its dates and writes the change into the project history.</summary>
     private void ChangeStatus(Project p, ProjectStatus status, DateTime? at = null)
     {
@@ -624,6 +630,18 @@ public class ProjectsController(AppDbContext db, IActivityLogRepository activity
         ProjectWorkflow.ApplyStatus(p, status, at ?? DateTime.UtcNow);
         Log(p, LogEntryType.StatusChange,
             $"Status: {ProjectMapper.StatusLabel(old)} → {ProjectMapper.StatusLabel(status)}");
+        moves.Add(status);
+    }
+
+    /// <summary>
+    /// Puts every status change of this request into the activity feed, including the automatic
+    /// ones (a payment that closes the order, the first work report that starts it).
+    /// </summary>
+    private async Task LogMovesAsync(Project p)
+    {
+        foreach (var status in moves)
+            await activity.LogAsync($"Moved project to {status}", EntityType.Project, p.Id, p.Title, CurrentUserId);
+        moves.Clear();
     }
 
     private ProjectLogEntry Log(Project p, LogEntryType type, string summary, string? details = null,

@@ -229,7 +229,8 @@ export function ProjectDetail({ id }: { id: string }) {
               <DateRow k="Closed" v={project.completedAt} />
               <DateRow k="Created" v={project.createdAt} />
             </section>
-            <TasksSection projectId={project.id} canEdit={isManager} />
+            <TasksSection projectId={project.id} canEdit={isManager}
+              closed={project.status === "Paid" || project.status === "Lost"} />
             <ResourcesSection project={project} busy={busy} canEdit={isManager} run={run} />
             <RetroSection key={project.retrospective ?? ""} project={project} canEdit={isManager} run={run} />
           </div>

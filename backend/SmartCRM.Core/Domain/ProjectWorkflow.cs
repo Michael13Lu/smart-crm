@@ -37,6 +37,8 @@ public static class ProjectWorkflow
         }
 
         p.CompletedAt = p.IsClosed ? p.CompletedAt ?? now : null;
+        // A closed order has nothing left to do: an old "next action" would only mislead.
+        if (p.IsClosed) p.NextAction = null;
     }
 
     public record DesiredReminder(ReminderKind Kind, DateTime DueAt, DateTime RemindAt);

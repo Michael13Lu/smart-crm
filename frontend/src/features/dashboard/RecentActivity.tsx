@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { dashboardService } from "@/services/dashboard.service";
 import { formatRelativeTime } from "@/lib/utils";
+import { activityText } from "./activityText";
 import type { ActivityLog } from "@/types";
 
 export function RecentActivity() {
@@ -53,7 +54,7 @@ export function RecentActivity() {
                 <div className="min-w-0">
                   <p className="text-sm text-gray-700 leading-snug">
                     <span className="font-medium">{log.performedBy}</span>{" "}
-                    {log.action.toLowerCase()}
+                    {activityText(log.action)}
                   </p>
                   <p className="text-xs text-gray-400 mt-0.5 truncate">{log.entityName}</p>
                   <p className="text-xs text-gray-400 mt-0.5">{formatRelativeTime(log.createdAt)}</p>

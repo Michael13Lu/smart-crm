@@ -78,6 +78,39 @@ public class ProjectsTests(CrmApp app) : IClassFixture<CrmApp>
         Assert.NotNull(rest.PaidAt);
     }
 
+    [Theory]
+    [InlineData("Paid")]
+    [InlineData("Lost")]
+    public async Task Closing_an_order_clears_its_next_action(string closedAs)
+    {
+        var client = await app.ClientFor(CrmApp.Manager);
+        var project = await (await client.PostJson("/api/projects", new
+        {
+            title = $"Order {Guid.NewGuid():N}",
+            status = "Delivered",
+            agreedPrice = 300,
+            nextAction = "Send the final build",
+        })).Read<ProjectView>();
+        Assert.Equal("Send the final build", project.NextAction);
+
+        var closed = await (await client.PatchJson($"/api/projects/{project.Id}/status", new { status = closedAs })).Read<ProjectView>();
+        Assert.Equal(closedAs, closed.Status);
+        Assert.Null(closed.NextAction);
+    }
+
+    [Fact]
+    public async Task A_payment_that_closes_the_order_shows_the_move_in_the_activity_feed()
+    {
+        var (client, project) = await CreateOrder("USD", 400, status: "Delivered");
+        var paid = await (await client.PostJson($"/api/projects/{project.Id}/payments", new { amount = 400 })).Read<ProjectView>();
+        Assert.Equal("Paid", paid.Status);
+
+        var feed = await (await client.GetAsync("/api/activity?count=100")).Read<List<ActivityView>>();
+        var mine = feed.Where(a => a.EntityId == project.Id).Select(a => a.Action).ToList();
+        Assert.Contains("Recorded payment", mine);
+        Assert.Contains("Moved project to Paid", mine);
+    }
+
     [Fact]
     public async Task A_final_payment_closes_the_order_even_below_the_agreed_price()
     {
