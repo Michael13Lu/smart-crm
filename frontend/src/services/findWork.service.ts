@@ -1,6 +1,8 @@
 import api from "@/lib/axios";
 
 export type JobLeadStatus = "New" | "Interesting" | "Applied" | "Skipped";
+/** What the platform shows now for a listing the user follows: Removed takes the bids with it. */
+export type ListingState = "Open" | "Closed" | "Removed";
 /** Order of the list: found = newest found first (default), posted, score, bids = fewest first, budget. */
 export type JobLeadSort = "found" | "posted" | "score" | "bids" | "budget";
 
@@ -37,6 +39,9 @@ export interface JobLead {
   /** The last letter to the client with questions, drafted by a model; the user sends it on the platform. */
   letter?: ClientLetter | null;
   letterAt?: string | null;
+  /** Null: not checked (not followed, or the platform cannot be asked about single listings). */
+  listingState?: ListingState | null;
+  listingChangedAt?: string | null;
 }
 
 /** "auto": the language the listing is written in. */

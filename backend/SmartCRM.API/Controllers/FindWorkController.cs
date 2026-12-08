@@ -18,7 +18,8 @@ public record JobLeadDto(
     int? BidCount, decimal? AverageBid, DateTime PostedAt, DateTime FoundAt,
     int Score, string? ScoreReasons, JobLeadStatus Status, DateTime? NotifiedAt, Guid? ProjectId,
     string? FullText = null, JobAnalysis? Analysis = null, DateTime? AnalyzedAt = null, bool DescriptionIsFull = false,
-    ClientLetter? Letter = null, DateTime? LetterAt = null);
+    ClientLetter? Letter = null, DateTime? LetterAt = null,
+    ListingState? ListingState = null, DateTime? ListingChangedAt = null);
 
 /// <summary><paramref name="FullText"/>: the listing text from the platform page; empty uses the saved one or the alert's text.</summary>
 public record AnalyzeJobLeadRequest(string? FullText);
@@ -560,7 +561,8 @@ public class FindWorkController(
         l.BudgetType, l.BudgetMin, l.BudgetMax, l.Currency, l.BudgetUsd, LeadSearchService.Budget(l),
         l.BidCount, l.AverageBid, l.PostedAt, l.FoundAt,
         l.Score, l.ScoreReasons, l.Status, l.NotifiedAt, l.ProjectId,
-        l.FullText, ReadAnalysis(l.Analysis), l.AnalyzedAt, DescriptionIsFull(l), ReadLetter(l.Letter), l.LetterAt);
+        l.FullText, ReadAnalysis(l.Analysis), l.AnalyzedAt, DescriptionIsFull(l), ReadLetter(l.Letter), l.LetterAt,
+        l.ListingState, l.ListingChangedAt);
 
     /// <summary>
     /// True when the CRM has the listing's whole description: it came from the platform's API or a job board's feed

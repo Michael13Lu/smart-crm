@@ -25,7 +25,8 @@ public sealed record LeadVerdict(bool Keep, int Score, IReadOnlyList<string> Rea
 /// Decides whether a listing is worth showing and how good it looks. Plain rules, no AI:
 /// dropped for stop words, no matching skill or keyword, too small a budget, too many bids or too old;
 /// scored for matching skills and keywords, budget, few bids (where the platform shows them) and freshness;
-/// marked down for job vacancies, for listings open to companies only and where the client limits the worker's location.
+/// marked down for job vacancies, for freelancers' own advertisements, for listings open to companies only
+/// and where the client limits the worker's location.
 /// </summary>
 public static class LeadScorer
 {
@@ -33,6 +34,7 @@ public static class LeadScorer
     public const int CompaniesOnlyPenalty = 30;
     public const int UnknownBidsPoints = 10;
     public const int LocationLimitPenalty = 40;
+    public const int ServiceAdPenalty = 40;
     /// <summary>A monthly pay is compared with the hourly minimum at full-time hours.</summary>
     public const int HoursPerMonth = 160;
 
@@ -87,6 +89,22 @@ public static class LeadScorer
         "who should apply", "years of professional experience",
     ];
     private const int VacancyMarkersNeeded = 3;
+
+    /// <summary>
+    /// Phrases of someone selling their own services ("We help small businesses…", "no hidden costs"),
+    /// posted as a project. Such posts are not orders, and platforms take them down together with the bids.
+    /// One alone proves nothing (a client may write "our services"); two together do.
+    /// </summary>
+    private static readonly string[] ServiceAdPhrases =
+    [
+        "we help", "i help", "we specialize", "i specialize", "we specialise", "i specialise",
+        "our services", "my services", "our portfolio", "my portfolio", "hire me", "hire us", "contact me", "contact us",
+        "free consultation", "free check", "free audit", "free quote", "no hidden costs", "no hidden fees",
+        "your business", "your current", "your online presence", "get more customers", "get more clients", "more inquiries",
+        // agencies looking for resellers: "contact us only if you already have ready clients"
+        "ready clients", "looking for collaborators", "white label", "white-label",
+    ];
+    private const int ServiceAdPhrasesNeeded = 2;
 
     private static readonly string[] CompaniesOnlyPhrases =
     [
@@ -186,6 +204,11 @@ public static class LeadScorer
             score -= VacancyPenalty;
             reasons.Add($"looks like a job vacancy, not a project (−{VacancyPenalty})");
         }
+        if (!p.IsJobAd && LooksLikeServiceAd(text))
+        {
+            score -= ServiceAdPenalty;
+            reasons.Add($"reads like someone advertising their services, not a client's order (−{ServiceAdPenalty})");
+        }
         if (location.Fit == LocationFit.Excluded)
         {
             score -= LocationLimitPenalty;
@@ -216,6 +239,13 @@ public static class LeadScorer
         var hits = VacancyMarkers.Count(m => HasWord(text, m)) + (role ? 1 : 0);
         return hits >= VacancyMarkersNeeded;
     }
+
+    /// <summary>
+    /// A freelancer's own advertisement rather than an order: enough phrases of someone offering services.
+    /// Not used on job boards, where a company describing itself ("We help teams…") is normal.
+    /// </summary>
+    public static bool LooksLikeServiceAd(string text) =>
+        ServiceAdPhrases.Count(w => HasWord(text, w)) >= ServiceAdPhrasesNeeded;
 
     /// <summary>
     /// How a platform skill can be named in plain text: "C# Programming" as "c#", "React.js" as "react",

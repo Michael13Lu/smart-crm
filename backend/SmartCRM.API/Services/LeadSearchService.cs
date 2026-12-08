@@ -103,6 +103,8 @@ public sealed class LeadSearchService(
                     total.Updated + updated, total.Notified + notified);
             }
 
+            await CheckFollowedAsync(people.Select(p => p.UserId).ToList(), nowUtc, ct);
+
             var cutoff = nowUtc - KeepFor;
             await db.JobLeads
                 .Where(l => (l.Status == JobLeadStatus.New || l.Status == JobLeadStatus.Skipped) && l.ProjectId == null && l.FoundAt < cutoff)
@@ -166,6 +168,95 @@ public sealed class LeadSearchService(
             }
         }
         return (matched, added, updated);
+    }
+
+    /// <summary>
+    /// Listings the users follow (applied to, marked interesting or made an order from) are asked about again on
+    /// platforms that allow it. One the platform took down or closed is marked; while its order still waits for
+    /// the client (Found, Clarifying, Bid sent) the order gets a journal line and a new next action, and the user
+    /// a Telegram message: a removed listing takes the bid with it, so the client will not answer.
+    /// </summary>
+    private async Task CheckFollowedAsync(List<string> userIds, DateTime nowUtc, CancellationToken ct)
+    {
+        var since = nowUtc - FollowFor;
+        var followed = await db.JobLeads.Include(l => l.Project).Include(l => l.User)
+            .Where(l => userIds.Contains(l.UserId)
+                        && (l.ListingState == null || l.ListingState == ListingState.Open)
+                        && (l.Status == JobLeadStatus.Applied || l.Status == JobLeadStatus.Interesting || l.ProjectId != null)
+                        && l.FoundAt >= since)
+            .ToListAsync(ct);
+        if (followed.Count == 0) return;
+
+        var changed = new List<JobLead>();
+        foreach (var bySource in followed.GroupBy(l => l.Source))
+        {
+            var feed = feeds.FirstOrDefault(f => f.Source == bySource.Key);
+            if (feed is null) continue;
+            IReadOnlyDictionary<string, ListingState>? states;
+            try { states = await feed.CheckAsync(bySource.Select(l => l.ExternalId).Distinct().ToList(), ct); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log.LogWarning("Listing check: {Source} failed: {Error}", bySource.Key, ex.Message);
+                continue;
+            }
+            if (states is null) continue;
+
+            foreach (var lead in bySource)
+            {
+                if (!states.TryGetValue(lead.ExternalId, out var state)) continue;
+                if (state == ListingState.Open)
+                {
+                    lead.ListingState ??= ListingState.Open;
+                    continue;
+                }
+                lead.ListingState = state;
+                lead.ListingChangedAt = nowUtc;
+                lead.UpdatedAt = nowUtc;
+                if (lead.Project is { Status: ProjectStatus.Found or ProjectStatus.Clarifying or ProjectStatus.BidSent } order)
+                {
+                    db.ProjectLogEntries.Add(new ProjectLogEntry
+                    {
+                        ProjectId = order.Id,
+                        Type = LogEntryType.Note,
+                        Date = nowUtc,
+                        Summary = ListingNews(lead),
+                        CreatedById = lead.UserId,
+                    });
+                    order.NextAction = state == ListingState.Removed
+                        ? $"The listing is gone from {lead.Source}: mark the order Lost unless the client writes to you"
+                        : $"The listing is closed on {lead.Source}: check there whether the client chose you";
+                    order.UpdatedAt = nowUtc;
+                    changed.Add(lead);
+                }
+            }
+        }
+        await db.SaveChangesAsync(ct);
+
+        foreach (var byUser in changed.GroupBy(l => l.UserId))
+            await NotifyListingNewsAsync(byUser.First().User!, byUser.ToList(), ct);
+    }
+
+    /// <summary>Listings followed this long after they were found are no longer asked about.</summary>
+    public static readonly TimeSpan FollowFor = TimeSpan.FromDays(60);
+
+    /// <summary>The journal line for a listing that stopped being open.</summary>
+    public static string ListingNews(JobLead l) => l.ListingState == ListingState.Removed
+        ? $"The listing was removed from {l.Source}; the bid is no longer visible to the client"
+        : $"The listing was closed on {l.Source}: the client chose a freelancer or stopped taking bids";
+
+    private async Task NotifyListingNewsAsync(ApplicationUser user, List<JobLead> leads, CancellationToken ct)
+    {
+        if (!telegram.IsConfigured || !user.IsActive || user.TelegramChatId is not { } chat) return;
+        var sb = new StringBuilder();
+        foreach (var l in leads)
+        {
+            sb.Append(l.ListingState == ListingState.Removed ? "⚠️ <b>Listing removed</b>\n" : "ℹ️ <b>Listing closed</b>\n");
+            sb.Append("<b>").Append(E(l.Title)).Append("</b>\n").Append(E(ListingNews(l))).Append('\n');
+            if (AppUrl is not null && l.ProjectId is { } id)
+                sb.Append("<a href=\"").Append(E(AppUrl)).Append("/projects/").Append(id).Append("\">Open the order</a>\n");
+            sb.Append('\n');
+        }
+        await telegram.SendMessageAsync(chat, sb.ToString().TrimEnd(), ct);
     }
 
     private static JobLead ToLead(string userId, FeedProject p, LeadVerdict v, DateTime now) => new()

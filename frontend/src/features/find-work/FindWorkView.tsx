@@ -299,6 +299,18 @@ function LeadCard({ lead, now, canEdit, busy, expanded, onToggle, onStatus, onOr
               {lead.title}
             </a>
             <span className={`text-xs px-2 py-0.5 rounded-full ${STATUS_STYLE[lead.status]}`}>{lead.status}</span>
+            {lead.listingState === "Removed" && (
+              <span className="text-xs px-2 py-0.5 rounded-full bg-red-50 text-red-700"
+                title={`Gone from ${lead.source}${lead.listingChangedAt ? " since " + new Date(lead.listingChangedAt).toLocaleString() : ""}: the client no longer sees the bids`}>
+                Removed from {lead.source}
+              </span>
+            )}
+            {lead.listingState === "Closed" && (
+              <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-600"
+                title={`Closed on ${lead.source}: the client chose a freelancer or stopped taking bids`}>
+                Closed on {lead.source}
+              </span>
+            )}
             {lead.notifiedAt && <span title="Sent to Telegram"><Send className="w-3.5 h-3.5 text-sky-500" /></span>}
             {lead.analysis && (
               <button onClick={() => { onToggle(true); setChecking(expanded ? (v) => !v : true); }}

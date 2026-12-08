@@ -312,6 +312,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.AverageBid).HasPrecision(18, 2);
             e.Property(x => x.ScoreReasons).HasMaxLength(1000);
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.ListingState).HasConversion<string>().HasMaxLength(20);
             e.Property(x => x.UserId).IsRequired();
             e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(x => new { x.UserId, x.Source, x.ExternalId }).IsUnique();

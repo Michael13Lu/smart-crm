@@ -423,6 +423,13 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.Property<DateTime?>("LetterAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTime?>("ListingChangedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ListingState")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<DateTime?>("NotifiedAt")
                         .HasColumnType("timestamp with time zone");
 

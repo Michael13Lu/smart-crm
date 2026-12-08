@@ -9,6 +9,14 @@ public enum JobLeadStatus
     Skipped       // not for us
 }
 
+/// <summary>What the platform now shows for a listing the user follows (applied to, or made an order from).</summary>
+public enum ListingState
+{
+    Open,     // still on the platform and taking bids
+    Closed,   // the client closed it or chose a freelancer
+    Removed   // gone from the platform, the bids with it
+}
+
 /// <summary>
 /// A project listing found on a freelance platform by the automatic client search, or read from the
 /// user's own job-alert mailbox. Every user has their own listings (scored by their own settings).
@@ -66,6 +74,13 @@ public class JobLead
     /// <summary>The last letter to the client with questions, drafted by a language model on the user's click, as JSON.</summary>
     public string? Letter { get; set; }
     public DateTime? LetterAt { get; set; }
+
+    /// <summary>
+    /// What the platform showed at the last check (only listings the user follows are checked, where the platform
+    /// allows it); <see cref="ListingChangedAt"/>: when it stopped being open. Null: not checked.
+    /// </summary>
+    public ListingState? ListingState { get; set; }
+    public DateTime? ListingChangedAt { get; set; }
 
     /// <summary>The order created from this listing.</summary>
     public Guid? ProjectId { get; set; }

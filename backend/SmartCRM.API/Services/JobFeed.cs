@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using SmartCRM.Core.Entities;
 
 namespace SmartCRM.API.Services;
 
@@ -44,6 +45,13 @@ public interface IJobFeed
     /// <summary>How often the platform may be asked; a search run in between skips it.</summary>
     TimeSpan Every => TimeSpan.Zero;
     Task<IReadOnlyList<FeedProject>> FetchAsync(IReadOnlyList<string> skills, CancellationToken ct = default);
+
+    /// <summary>
+    /// What the platform shows now for these listings, one state per id asked. Null: the platform cannot be asked
+    /// about single listings (job boards, emails), or the answer could not be trusted.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, ListingState>?> CheckAsync(IReadOnlyList<string> ids, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyDictionary<string, ListingState>?>(null);
 }
 
 /// <summary>
@@ -76,6 +84,36 @@ public sealed class FreelancerFeed(HttpClient http, ILogger<FreelancerFeed> log)
             catch (Exception ex) { log.LogDebug("Skipped a Freelancer project: {Error}", ex.GetType().Name); }
         }
         return list;
+    }
+
+    /// <summary>
+    /// Asks for the listings by id (up to 100 at a time). A listing the platform took down is simply missing
+    /// from a successful answer ("Object doesn't exist" when asked alone); a closed one comes back with its status.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<string, ListingState>?> CheckAsync(IReadOnlyList<string> ids, CancellationToken ct = default)
+    {
+        var states = new Dictionary<string, ListingState>();
+        foreach (var chunk in ids.Where(id => long.TryParse(id, out _)).Distinct().Chunk(100))
+        {
+            var query = string.Join('&', chunk.Select(id => $"projects[]={id}")) + "&compact=true&limit=100";
+            using var doc = JsonDocument.Parse(await http.GetStringAsync($"{Api}/projects/?{query}", ct));
+            // Anything but a clear success says nothing about the listings: none is marked removed
+            if (Str(doc.RootElement, "status") != "success"
+                || !doc.RootElement.TryGetProperty("result", out var result)
+                || !result.TryGetProperty("projects", out var projects) || projects.ValueKind != JsonValueKind.Array)
+                return null;
+
+            var found = new Dictionary<string, ListingState>();
+            foreach (var p in projects.EnumerateArray())
+            {
+                if (!p.TryGetProperty("id", out var idElement) || idElement.ValueKind != JsonValueKind.Number) continue;
+                var deleted = p.TryGetProperty("deleted", out var d) && d.ValueKind == JsonValueKind.True;
+                found[idElement.GetInt64().ToString(CultureInfo.InvariantCulture)] = deleted ? ListingState.Removed
+                    : Str(p, "status") is "active" or null ? ListingState.Open : ListingState.Closed;
+            }
+            foreach (var id in chunk) states[id] = found.GetValueOrDefault(id, ListingState.Removed);
+        }
+        return states;
     }
 
     private FeedProject Parse(JsonElement p)

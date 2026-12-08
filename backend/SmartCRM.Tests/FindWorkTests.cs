@@ -10,7 +10,8 @@ namespace SmartCRM.Tests;
 
 public class FindWorkTests(CrmApp app) : IClassFixture<CrmApp>
 {
-    private record Lead(Guid Id, string Title, string BudgetText, int? BidCount, int Score, string? ScoreReasons, JobLeadStatus Status, Guid? ProjectId);
+    private record Lead(Guid Id, string Title, string BudgetText, int? BidCount, int Score, string? ScoreReasons, JobLeadStatus Status, Guid? ProjectId,
+        ListingState? ListingState = null);
     private record Settings(bool Enabled, string Skills, string Keywords, string StopWords, decimal MinBudgetUsd, decimal MinHourlyUsd,
         int MaxBids, int MaxAgeHours, bool NotifyTelegram, int NotifyMinScore, DateTime? LastRunAt, string? LastRunSummary, string? LastError);
     private record Link(string Url, string Code);
@@ -234,6 +235,84 @@ public class FindWorkTests(CrmApp app) : IClassFixture<CrmApp>
         await manager.PatchJson($"/api/find-work/{lead.Id}", new { status = "Skipped" });
         Assert.DoesNotContain(await Leads(manager), l => l.Id == lead.Id);
         Assert.Contains(await (await manager.GetAsync("/api/find-work?status=Skipped")).Read<List<Lead>>(), l => l.Id == lead.Id);
+    }
+
+    [Fact]
+    public void A_freelancer_advertising_their_services_is_marked_down()
+    {
+        var c = LeadCriteria.From(new LeadSearchSettings());
+        const string ad = "We help small businesses get more inquiries online. Websites built from scratch, AI automation. "
+                          + "We look at your current website for free. Clear fixed prices, no hidden costs.";
+        var post = LeadScorer.Evaluate(Listing(Id(), "Modern Websites & AI Automation", ["C# Programming"], description: ad), c, DateTime.UtcNow);
+        Assert.Contains(post.Reasons, r => r.StartsWith("reads like someone advertising their services")
+                                           && r.EndsWith($"(−{LeadScorer.ServiceAdPenalty})"));
+
+        // An agency looking for resellers rather than for a developer
+        var agency = LeadScorer.Evaluate(Listing(Id(), "Agencies looking for affordable software development", ["C# Programming"],
+            description: "We provide custom web apps. Please contact us only if you already have ready clients."), c, DateTime.UtcNow);
+        Assert.Contains(agency.Reasons, r => r.StartsWith("reads like someone advertising their services"));
+
+        // A client naming "our services" once is still a client
+        var order = LeadScorer.Evaluate(Listing(Id(), "Booking page for our salon", ["C# Programming"],
+            description: "We need a booking page that lists our services and prices. We provide the texts."), c, DateTime.UtcNow);
+        Assert.DoesNotContain(order.Reasons, r => r.StartsWith("reads like someone advertising"));
+
+        // A company introducing itself on a job board is normal there
+        var job = LeadScorer.Evaluate(Listing(Id(), "Contract .NET Developer", ["C# Programming"], description: ad) with { BidCount = null, IsJobAd = true },
+            c, DateTime.UtcNow);
+        Assert.DoesNotContain(job.Reasons, r => r.StartsWith("reads like someone advertising"));
+    }
+
+    [Fact]
+    public async Task A_followed_listing_taken_down_on_the_platform_marks_its_order_and_tells_the_user()
+    {
+        await LinkTelegram(CrmApp.Manager, 8103);
+        var gone = Id(); var closed = Id(); var open = Id(); var ignored = Id();
+        app.Feed.Projects.Clear();
+        app.Feed.Projects.AddRange([
+            Listing(gone, $"Website for a bakery {gone}", bids: 30),
+            Listing(closed, $"Invoice tool {closed}", bids: 30),
+            Listing(open, $"Booking api {open}", bids: 30),
+            Listing(ignored, $"Not followed {ignored}", bids: 30),
+        ]);
+        await Run(CrmApp.Manager);
+        var manager = await app.ClientFor(CrmApp.Manager);
+        var leads = await Leads(manager);
+        Lead Of(string id) => leads.Single(l => l.Title.Contains(id));
+
+        // An order waiting for the client, a listing marked interesting, an applied one; the fourth is not followed
+        var order = (await (await manager.PostAsync($"/api/find-work/{Of(gone).Id}/order", null)).Read<Lead>()).ProjectId;
+        await manager.PatchJson($"/api/find-work/{Of(closed).Id}", new { status = "Interesting" });
+        await manager.PatchJson($"/api/find-work/{Of(open).Id}", new { status = "Applied" });
+
+        app.Feed.States[gone] = ListingState.Removed;
+        app.Feed.States[closed] = ListingState.Closed;
+        app.Feed.States[ignored] = ListingState.Removed;
+        try
+        {
+            await Run(CrmApp.Manager);
+            leads = await Leads(manager);
+            Assert.Equal(ListingState.Removed, Of(gone).ListingState);
+            Assert.Equal(ListingState.Closed, Of(closed).ListingState);
+            Assert.Equal(ListingState.Open, Of(open).ListingState);
+            Assert.Null(Of(ignored).ListingState);
+
+            await app.WithDb(async db =>
+            {
+                var p = await db.Projects.Include(x => x.LogEntries).SingleAsync(x => x.Id == order);
+                Assert.Equal(ProjectStatus.Found, p.Status); // the user decides; nothing is closed for them
+                Assert.StartsWith("The listing is gone from TestFeed", p.NextAction);
+                Assert.Contains(p.LogEntries, e => e.Type == LogEntryType.Note && e.Summary.StartsWith("The listing was removed from TestFeed"));
+            });
+
+            // Only the order's listing is news worth a message, and only once
+            var message = Assert.Single(app.Telegram.To(8103), m => m.Contains(gone));
+            Assert.Contains("Listing removed", message);
+            Assert.DoesNotContain(closed, message);
+            await Run(CrmApp.Manager);
+            Assert.Single(app.Telegram.To(8103), m => m.Contains(gone));
+        }
+        finally { app.Feed.States.Clear(); }
     }
 
     [Fact]
