@@ -5,6 +5,7 @@ import Link from "next/link";
 import { CheckCircle2, Loader2, Mail } from "lucide-react";
 import { findWorkService, type JobMailbox } from "@/services/findWork.service";
 import { apiError } from "@/services/projects.service";
+import { PasswordInput } from "@/components/ui/PasswordInput";
 
 /**
  * The signed-in user's own mailbox for job-alert emails (Guru, PeoplePerHour, Upwork…). Only this user sees it.
@@ -100,7 +101,7 @@ export function MailboxCard() {
             </div>
             <div>
               <label className={label}>App password {box.hasPassword && <span className="font-normal text-gray-400">(saved — leave empty to keep it)</span>}</label>
-              <input type="password" className={input} value={password} placeholder={box.hasPassword ? "••••••••••••••••" : "16 letters from Google"}
+              <PasswordInput className={input} value={password} placeholder={box.hasPassword ? "••••••••••••••••" : "16 letters from Google"}
                 onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
             </div>
           </div>

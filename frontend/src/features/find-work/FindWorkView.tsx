@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  Briefcase, Check, ExternalLink, Loader2, Mail, RefreshCw, Search, Send, Settings2, Sparkles, Star, ThumbsDown, X,
+  Briefcase, Check, ChevronDown, ExternalLink, Loader2, Mail, RefreshCw, Search, Send, Settings2, Sparkles, Star, ThumbsDown, X,
 } from "lucide-react";
 import {
   findWorkService, type FindWorkSettings, type JobLead, type JobLeadSort, type JobLeadStatus,
@@ -72,6 +72,7 @@ export function FindWorkView() {
   const [now, setNow] = useState(0);
   const [running, setRunning] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null); // the one listing shown in full (accordion)
   const [showSettings, setShowSettings] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -251,6 +252,8 @@ export function FindWorkView() {
         <div className="space-y-3">
           {leads.map((lead) => (
             <LeadCard key={lead.id} lead={lead} now={now} canEdit={isManager} busy={busyId === lead.id}
+              expanded={openId === lead.id}
+              onToggle={(show) => setOpenId((id) => (show ?? id !== lead.id) ? lead.id : null)}
               onStatus={(s) => act(lead, () => findWorkService.setStatus(lead.id, s))}
               onOrder={() => act(lead, () => findWorkService.createOrder(lead.id))}
               onUpdated={(u) => setLeads((list) => (list ?? []).map((l) => (l.id === u.id ? u : l)))} />
@@ -266,18 +269,25 @@ interface LeadCardProps {
   now: number;
   canEdit: boolean;
   busy: boolean;
+  /** Accordion: only one listing is shown in full; the rest are one header line each. */
+  expanded: boolean;
+  /** Open (true), close (false) or switch (no argument) this listing. */
+  onToggle: (show?: boolean) => void;
   onStatus: (s: JobLeadStatus) => void;
   onOrder: () => void;
   onUpdated: (lead: JobLead) => void;
 }
 
-function LeadCard({ lead, now, canEdit, busy, onStatus, onOrder, onUpdated }: LeadCardProps) {
+function LeadCard({ lead, now, canEdit, busy, expanded, onToggle, onStatus, onOrder, onUpdated }: LeadCardProps) {
   const [open, setOpen] = useState(false);
   const [checking, setChecking] = useState(false); // the "check the order" panel is open
   const description = lead.description ?? "";
+  const bodyId = `lead-${lead.id}`;
   return (
-    <div className="bg-white border border-gray-100 rounded-xl p-4 hover:border-indigo-200 transition-colors">
-      <div className="flex items-start gap-3">
+    <div className={`bg-white border rounded-xl p-4 transition-colors ${expanded ? "border-indigo-200" : "border-gray-100 hover:border-indigo-200"}`}>
+      {/* The header switches the card; links and buttons inside it keep their own clicks. */}
+      <div className="flex items-start gap-3 cursor-pointer"
+        onClick={(e) => { if (!(e.target as HTMLElement).closest("a,button")) onToggle(); }}>
         <span className={`shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg text-sm font-semibold ${scoreStyle(lead.score)}`}
           title="How well the listing fits the search settings (0–100)">
           <Star className="w-3.5 h-3.5" />{lead.score}
@@ -291,7 +301,7 @@ function LeadCard({ lead, now, canEdit, busy, onStatus, onOrder, onUpdated }: Le
             <span className={`text-xs px-2 py-0.5 rounded-full ${STATUS_STYLE[lead.status]}`}>{lead.status}</span>
             {lead.notifiedAt && <span title="Sent to Telegram"><Send className="w-3.5 h-3.5 text-sky-500" /></span>}
             {lead.analysis && (
-              <button onClick={() => setChecking((v) => !v)}
+              <button onClick={() => { onToggle(true); setChecking(expanded ? (v) => !v : true); }}
                 title={`Order check: realism ${lead.analysis.realism}/100, conflict risk ${lead.analysis.conflictRisk}/100`}
                 className={`text-xs px-2 py-0.5 rounded-full inline-flex items-center gap-1 ${VERDICT[lead.analysis.verdict].style}`}>
                 <Sparkles className="w-3 h-3" />{VERDICT[lead.analysis.verdict].label}
@@ -308,6 +318,17 @@ function LeadCard({ lead, now, canEdit, busy, onStatus, onOrder, onUpdated }: Le
             </span>{" "}
             · posted {ago(lead.postedAt, now)}
           </p>
+        </div>
+        <button onClick={() => onToggle()} aria-expanded={expanded} aria-controls={bodyId}
+          title={expanded ? "Collapse" : "Show the listing"} aria-label={expanded ? "Collapse the listing" : "Show the listing"}
+          className="shrink-0 p-1 rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-600">
+          <ChevronDown className={`w-4 h-4 transition-transform ${expanded ? "rotate-180" : ""}`} />
+        </button>
+      </div>
+
+      {/* Hidden, not removed: a letter being written survives collapsing the card. */}
+      <div id={bodyId} hidden={!expanded} className="sm:pl-[3.75rem]">
+        <div className="min-w-0">
           {lead.scoreReasons && <p className="text-xs text-gray-600 mt-1">{lead.scoreReasons}</p>}
           {description && (
             <p className={`text-sm text-gray-700 mt-2 whitespace-pre-line ${open ? "" : "line-clamp-3"}`}>
