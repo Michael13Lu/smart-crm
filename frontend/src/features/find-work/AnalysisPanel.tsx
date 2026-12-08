@@ -203,7 +203,15 @@ export function AnalysisPanel({ lead, canEdit, onUpdated }: {
 function DeveloperBrief({ a }: { a: JobAnalysis }) {
   const hours = a.hoursMin && a.hoursMax ? (a.hoursMin === a.hoursMax ? `${a.hoursMin} h` : `${a.hoursMin}–${a.hoursMax} h`) : null;
   const hasBrief = a.brief || (a.stack && a.stack.length > 0) || a.level || hours;
-  if (!hasBrief) return <List title="What the work really includes" items={a.scope} />;
+  if (!hasBrief) {
+    // No brief from the model (older check or a short answer): still show what to ask the client.
+    return (
+      <>
+        <List title="What the work really includes" items={a.scope} />
+        <List title="Ask the client before bidding" items={a.questions} />
+      </>
+    );
+  }
   return (
     <div className="bg-white border border-gray-200 rounded-lg p-3 space-y-3">
       <p className="text-xs font-semibold text-gray-700 flex items-center gap-1">

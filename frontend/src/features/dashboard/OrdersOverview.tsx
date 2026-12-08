@@ -19,10 +19,22 @@ interface Data {
 
 const card = "bg-white rounded-2xl border border-gray-100 shadow-sm";
 
-/** Amounts per currency joined with " · " — money is never summed across currencies. */
-function perCurrency(rows: { currency: string; amount: number }[]): string {
+/**
+ * Amounts per currency joined with " · " — money is never summed across currencies.
+ * Nothing to show: zero in the user's own working currency, not a hard-coded default.
+ */
+function perCurrency(rows: { currency: string; amount: number }[], fallback: string | undefined): string {
   const shown = rows.filter((r) => r.amount > 0);
-  return shown.length ? shown.map((r) => formatMoney(r.amount, r.currency)).join(" · ") : formatMoney(0);
+  return shown.length ? shown.map((r) => formatMoney(r.amount, r.currency)).join(" · ") : formatMoney(0, fallback);
+}
+
+/** The currency most of the user's orders are priced in (a tie goes to the most recently updated order). */
+function mainCurrency(orders: { currency: string }[]): string | undefined {
+  const counts = new Map<string, number>();
+  for (const o of orders) counts.set(o.currency, (counts.get(o.currency) ?? 0) + 1);
+  let best: string | undefined;
+  for (const [currency, n] of counts) if (best === undefined || n > counts.get(best)!) best = currency;
+  return best;
 }
 
 /** The dashboard's first screen: work in progress, money and what needs attention — all from orders. */
@@ -67,6 +79,10 @@ export function OrdersOverview() {
   const dueSoon = active.filter((o) => o.dueDate && daysUntil(o.dueDate, data.today) <= 7).length;
   const attention = [...data.agenda.overdue, ...data.agenda.today];
   const thisMonth = data.income.months.filter((m) => m.month === data.income.toMonth);
+  const owed = data.insights.money.map((m) => ({ currency: m.currency, amount: m.awaitingPayment }));
+  const received = thisMonth.map((m) => ({ currency: m.currency, amount: m.received }));
+  // An empty money tile shows zero in the currency its neighbour shows, so "₪0" never sits next to "US$600".
+  const currency = [...received, ...owed].find((r) => r.amount > 0)?.currency ?? mainCurrency(data.orders);
 
   return (
     <div className="space-y-6">
@@ -77,10 +93,10 @@ export function OrdersOverview() {
           value={String(attention.length)}
           note={data.agenda.overdue.length ? `${data.agenda.overdue.length} overdue` : "Nothing overdue"} />
         <Tile href="/projects" icon={Wallet} tone="amber" label="Awaiting payment"
-          value={perCurrency(data.insights.money.map((m) => ({ currency: m.currency, amount: m.awaitingPayment })))}
+          value={perCurrency(owed, currency)}
           note={`${data.agenda.awaitingPayment.length} order${data.agenda.awaitingPayment.length === 1 ? "" : "s"} delivered`} />
         <Tile href="/reports" icon={Banknote} tone="emerald" label="Received this month"
-          value={perCurrency(thisMonth.map((m) => ({ currency: m.currency, amount: m.received })))}
+          value={perCurrency(received, currency)}
           note={`${thisMonth.reduce((n, m) => n + m.payments, 0)} payments`} />
       </div>
 
