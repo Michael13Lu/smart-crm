@@ -36,7 +36,12 @@ export default function LoginPage() {
       router.push("/dashboard");
     } catch (err) {
       const status = (err as { response?: { status?: number } })?.response?.status;
-      setError(status === 429 ? "Too many failed attempts. Try again in 15 minutes." : "Invalid email or password.");
+      // Only 401 means wrong credentials; no answer or a 5xx means the server is down or waking up.
+      setError(
+        status === 401 ? "Invalid email or password."
+        : status === 429 ? "Too many failed attempts. Try again in 15 minutes."
+        : "The server is not responding. Try again in a minute — your password was not checked."
+      );
     } finally {
       setLoading(false);
     }
