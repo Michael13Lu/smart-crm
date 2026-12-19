@@ -104,15 +104,24 @@ public abstract class OpenAiCompatibleAnalyzer(HttpClient http, ILogger log) : I
         return ClientLetterPrompt.Parse(text) ?? throw new JobAnalysisException("the model's answer could not be read, try again");
     }
 
-    /// <summary>The answer's text; null when the request was refused for its JSON mode (then asked again without it).</summary>
-    private async Task<string?> Ask(string model, object[] messages, bool jsonMode, CancellationToken ct)
+    public async Task<string> ChatAsync(string system, IReadOnlyList<ChatTurn> turns, string model, CancellationToken ct = default)
     {
-        // Temperature 0: the same listing gets (nearly) the same answer
+        if (!IsConfigured) throw new JobAnalysisException($"the server has no {KeyVariable}: {Name} is not set up", tryAnotherModel: false);
+        var messages = new List<object> { new { role = "system", content = system } };
+        messages.AddRange(turns.Select(t => (object)new { role = t.Role == "assistant" ? "assistant" : "user", content = t.Text }));
+        var text = await Ask(model, messages.ToArray(), jsonMode: false, ct, temperature: 0.4);
+        return string.IsNullOrWhiteSpace(text) ? throw new JobAnalysisException("the model did not answer, try again") : text.Trim();
+    }
+
+    /// <summary>The answer's text; null when the request was refused for its JSON mode (then asked again without it).</summary>
+    private async Task<string?> Ask(string model, object[] messages, bool jsonMode, CancellationToken ct, double temperature = 0)
+    {
+        // Temperature 0 for checks and letters: the same listing gets (nearly) the same answer
         var body = new Dictionary<string, object>
         {
             ["model"] = model,
             ["messages"] = messages,
-            ["temperature"] = 0,
+            ["temperature"] = temperature,
         };
         Tune(body, model);
         if (jsonMode) body["response_format"] = new { type = "json_object" };

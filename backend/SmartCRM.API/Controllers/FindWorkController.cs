@@ -298,15 +298,8 @@ public class FindWorkController(
     }
 
     /// <summary>The user's main model and the fallback one (null when the fallback is off or there is none).</summary>
-    private async Task<(ModelChoice Main, ModelChoice? Fallback)> Models(LeadSearchSettings s, CancellationToken ct)
-    {
-        var provider = analyzers.Find(s.AnalysisProvider) ?? analyzers.Default;
-        var main = new ModelChoice(provider, s.AnalysisModel ?? provider.DefaultModel);
-        if (!s.AnalysisUseFallback) return (main, null);
-        if (s.AnalysisFallbackModel is { } model && analyzers.Find(s.AnalysisFallbackProvider ?? provider.Provider) is { } fallbackProvider)
-            return (main, new ModelChoice(fallbackProvider, model));
-        return (main, await JobAnalysisModels.AutomaticFallback(analyzers, main, ct));
-    }
+    private Task<(ModelChoice Main, ModelChoice? Fallback)> Models(LeadSearchSettings s, CancellationToken ct) =>
+        JobAnalysisModels.ForUserAsync(analyzers, s, ct);
 
     private async Task<AnalysisSettingsDto> AnalysisSettings(LeadSearchSettings s, CancellationToken ct)
     {

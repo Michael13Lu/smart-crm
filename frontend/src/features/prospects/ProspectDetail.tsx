@@ -12,6 +12,7 @@ import { ProspectCard } from "./ProspectCard";
 import { ContactLog } from "./ContactLog";
 import { MeetingsSection } from "./MeetingsSection";
 import { ProspectNotes } from "@/features/notes/NotesView";
+import { BoardsList } from "@/features/boards/BoardsList";
 
 /** One business: its card, the meetings (prepared before, summed up after) and the communication log. */
 export function ProspectDetail({ id }: { id: string }) {
@@ -53,6 +54,7 @@ export function ProspectDetail({ id }: { id: string }) {
       <div className="grid gap-4 lg:grid-cols-5">
         <div className="lg:col-span-3 space-y-4">
           <MeetingsSection prospect={p} canEdit={isManager} now={now} onChanged={refreshAll} />
+          <BoardsList prospectId={p.id} prospectName={p.name} />
           <ProspectNotes prospectId={p.id} />
         </div>
         <div className="lg:col-span-2">

@@ -104,7 +104,12 @@ public interface IJobAnalyzer
     Task<string> WriteLetterAsync(ClientLetterInput input, string model, CancellationToken ct = default);
     /// <summary>The chat models the key can use now, by id; empty when they could not be read.</summary>
     Task<IReadOnlyList<string>> ModelsAsync(CancellationToken ct = default);
+    /// <summary>A free conversation (plain text): the instructions, then the turns in order, the user's last.</summary>
+    Task<string> ChatAsync(string system, IReadOnlyList<ChatTurn> turns, string model, CancellationToken ct = default);
 }
+
+/// <param name="Role">"user" or "assistant".</param>
+public sealed record ChatTurn(string Role, string Text);
 
 /// <summary>All the providers the server knows, Groq (the default) first.</summary>
 public sealed class JobAnalyzers(IEnumerable<IJobAnalyzer> analyzers)
@@ -142,6 +147,20 @@ public static class JobAnalysisModels
     /// <summary>The automatic fallback for <paramref name="main"/> in its own provider; with no model list, the first preference that is not the main.</summary>
     public static string? DefaultFallback(string main, IReadOnlyList<string> available, IReadOnlyList<string> preference) =>
         preference.FirstOrDefault(m => m != main && (available.Count == 0 || available.Contains(m)));
+
+    /// <summary>
+    /// The user's main model and the fallback one (null when the fallback is off or there is none), as chosen in
+    /// Settings → "Check the order". Every model request of the user (the check, the letter, a board discussion) uses them.
+    /// </summary>
+    public static async Task<(ModelChoice Main, ModelChoice? Fallback)> ForUserAsync(JobAnalyzers analyzers, SmartCRM.Core.Entities.LeadSearchSettings s, CancellationToken ct)
+    {
+        var provider = analyzers.Find(s.AnalysisProvider) ?? analyzers.Default;
+        var main = new ModelChoice(provider, s.AnalysisModel ?? provider.DefaultModel);
+        if (!s.AnalysisUseFallback) return (main, null);
+        if (s.AnalysisFallbackModel is { } model && analyzers.Find(s.AnalysisFallbackProvider ?? provider.Provider) is { } fallbackProvider)
+            return (main, new ModelChoice(fallbackProvider, model));
+        return (main, await AutomaticFallback(analyzers, main, ct));
+    }
 
     /// <summary>
     /// The automatic fallback: a model of the same provider; if it has none (or has no key), the default model of

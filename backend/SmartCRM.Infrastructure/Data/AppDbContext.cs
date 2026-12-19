@@ -29,6 +29,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<LeadSearchSettings> LeadSearchSettings => Set<LeadSearchSettings>();
     public DbSet<JobMailbox> JobMailboxes => Set<JobMailbox>();
     public DbSet<Note> Notes => Set<Note>();
+    public DbSet<Board> Boards => Set<Board>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -266,6 +267,19 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.HasIndex(x => new { x.UserId, x.IsArchived, x.CreatedAt });
             e.HasIndex(x => new { x.UserId, x.ProspectId });
             e.HasIndex(x => x.VoiceState);
+        });
+
+        // Diagrams: private like notes; a deleted business leaves its diagrams, unfiled.
+        builder.Entity<Board>(e =>
+        {
+            e.Property(x => x.UserId).IsRequired();
+            e.Property(x => x.Title).HasMaxLength(150).IsRequired();
+            e.Property(x => x.Data).IsRequired();
+            e.Property(x => x.Topic).HasMaxLength(100);
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Prospect).WithMany().HasForeignKey(x => x.ProspectId).OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(x => new { x.UserId, x.UpdatedAt });
+            e.HasIndex(x => new { x.UserId, x.ProspectId });
         });
 
         // The communication log of a business: goes away with the business.

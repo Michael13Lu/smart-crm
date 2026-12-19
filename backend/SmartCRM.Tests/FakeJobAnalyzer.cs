@@ -35,6 +35,19 @@ public sealed class FakeJobAnalyzer : IJobAnalyzer
     /// <summary>What each letter request was given, in order.</summary>
     public List<ClientLetterInput> Letters { get; } = [];
 
+    /// <summary>What each conversation was given (the instructions and the turns), in order.</summary>
+    public List<(string System, IReadOnlyList<ChatTurn> Turns)> Chats { get; } = [];
+
+    public Task<string> ChatAsync(string system, IReadOnlyList<ChatTurn> turns, string model, CancellationToken ct = default)
+    {
+        Chats.Add((system, turns));
+        AskedModels.Add(model);
+        if (!IsConfigured) throw new JobAnalysisException($"the server has no {KeyVariable}: {Name} is not set up", tryAnotherModel: false);
+        if (Failure is { } f) throw new JobAnalysisException(f, tryAnotherModel: false);
+        if (OutOfLimit.Contains(model)) throw new JobAnalysisException($"{Name}'s free limit is used up for now");
+        return Task.FromResult($"{Name} {model}: what does the owner say about “{turns[^1].Text}”?");
+    }
+
     public Task<string> WriteLetterAsync(ClientLetterInput input, string model, CancellationToken ct = default)
     {
         Letters.Add(input);
