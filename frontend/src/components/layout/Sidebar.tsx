@@ -16,12 +16,14 @@ import {
   BarChart3,
   Search,
   Store,
+  Inbox,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useSidebar } from "@/components/layout/sidebar-context";
 
 const navItems = [
   { href: "/today", label: "Today", icon: CalendarCheck },
+  { href: "/inbox", label: "Inbox", icon: Inbox },
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/projects", label: "Orders", icon: Briefcase },
   { href: "/leads", label: "Clients", icon: Users },

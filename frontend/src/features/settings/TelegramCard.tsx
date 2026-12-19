@@ -71,6 +71,7 @@ export function TelegramCard() {
       <p className="text-sm text-gray-500 mb-4">
         A morning message with what is overdue, due today and waiting for payment
         {status ? ` — every day at ${status.digestHour}:00 (${status.timeZone})` : ""}. Days with nothing to report are skipped.
+        Text and voice messages you send to the bot are saved to <b>Inbox</b> (voice is turned into text).
       </p>
 
       {!status && !error && <Loader2 className="w-4 h-4 animate-spin text-gray-400" />}

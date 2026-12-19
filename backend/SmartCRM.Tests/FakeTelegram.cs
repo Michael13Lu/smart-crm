@@ -16,5 +16,11 @@ public sealed class FakeTelegram : ITelegramClient
         return Task.FromResult(true);
     }
 
+    /// <summary>Voice files the bot "can download", by file id.</summary>
+    public ConcurrentDictionary<string, TelegramFile> Files { get; } = new();
+
+    public Task<TelegramFile?> DownloadFileAsync(string fileId, CancellationToken ct = default) =>
+        Task.FromResult(Files.TryGetValue(fileId, out var f) ? f : null);
+
     public List<string> To(long chatId) => Sent.Where(m => m.ChatId == chatId).Select(m => m.Text).ToList();
 }

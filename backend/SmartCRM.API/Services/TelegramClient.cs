@@ -13,7 +13,12 @@ public interface ITelegramClient
     Task<string?> GetBotUsernameAsync(CancellationToken ct = default);
     Task<bool> SendMessageAsync(long chatId, string html, CancellationToken ct = default);
     Task<bool> SetWebhookAsync(string url, string secretToken, CancellationToken ct = default);
+    /// <summary>A file a user sent to the bot (a voice message), by its file id; null if Telegram does not give it.</summary>
+    Task<TelegramFile?> DownloadFileAsync(string fileId, CancellationToken ct = default);
 }
+
+/// <param name="Name">The file's name with its extension (e.g. "file_12.oga"): the speech model reads the format from it.</param>
+public sealed record TelegramFile(byte[] Bytes, string Name);
 
 public sealed class TelegramClient(HttpClient http, ILogger<TelegramClient> log) : ITelegramClient
 {
@@ -46,6 +51,32 @@ public sealed class TelegramClient(HttpClient http, ILogger<TelegramClient> log)
 
     public Task<bool> SetWebhookAsync(string url, string secretToken, CancellationToken ct = default) =>
         Call("setWebhook", new { url, secret_token = secretToken, allowed_updates = new[] { "message" } }, ct);
+
+    /// <summary>The Bot API gives files up to 20 MB: getFile names the path, then the file is read from it.</summary>
+    public async Task<TelegramFile?> DownloadFileAsync(string fileId, CancellationToken ct = default)
+    {
+        if (!IsConfigured) return null;
+        try
+        {
+            var res = await http.PostAsJsonAsync(Url("getFile"), new { file_id = fileId }, ct);
+            if (!res.IsSuccessStatusCode)
+            {
+                log.LogWarning("Telegram getFile returned {Status}", (int)res.StatusCode);
+                return null;
+            }
+            var json = await res.Content.ReadFromJsonAsync<JsonElement>(ct);
+            var path = json.GetProperty("result").TryGetProperty("file_path", out var p) ? p.GetString() : null;
+            if (string.IsNullOrEmpty(path)) return null;
+            // The token is part of this URL too: never log it.
+            var bytes = await http.GetByteArrayAsync($"https://api.telegram.org/file/bot{_token}/{path}", ct);
+            return new TelegramFile(bytes, Path.GetFileName(path));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            log.LogWarning("Telegram file download failed: {Error}", ex.GetType().Name);
+            return null;
+        }
+    }
 
     private async Task<bool> Call(string method, object body, CancellationToken ct)
     {

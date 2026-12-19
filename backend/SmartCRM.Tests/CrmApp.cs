@@ -47,6 +47,7 @@ public sealed class CrmApp : WebApplicationFactory<Program>, IAsyncLifetime
         Environment.SetEnvironmentVariable("ConnectionStrings__DefaultConnection", cs);
         Environment.SetEnvironmentVariable("TELEGRAM_DIGEST_WORKER", "false"); // tests call the digest directly
         Environment.SetEnvironmentVariable("LEAD_SEARCH_WORKER", "false");     // and the client search
+        Environment.SetEnvironmentVariable("NOTE_VOICE_WORKER", "false");      // and the voice transcription
         // A throwaway key for the mailbox passwords of this test run
         Environment.SetEnvironmentVariable("MAIL_SECRET_KEY", Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)));
     }
@@ -72,6 +73,9 @@ public sealed class CrmApp : WebApplicationFactory<Program>, IAsyncLifetime
     /// <summary>…and instead of Gemini.</summary>
     public FakeJobAnalyzer Gemini { get; } = FakeJobAnalyzer.ForGemini();
 
+    /// <summary>The speech model that turns voice notes into text instead of Groq.</summary>
+    public FakeSpeech Speech { get; } = new();
+
     /// <summary>The register of cities and streets instead of data.gov.il.</summary>
     public FakeAddressSource Addresses { get; } = new();
 
@@ -89,6 +93,8 @@ public sealed class CrmApp : WebApplicationFactory<Program>, IAsyncLifetime
             services.AddSingleton<ISiteFetcher>(Sites);
             services.RemoveAll<IAddressSource>();
             services.AddSingleton<IAddressSource>(Addresses);
+            services.RemoveAll<ISpeechToText>();
+            services.AddSingleton<ISpeechToText>(Speech);
             services.RemoveAll<IJobAnalyzer>();
             services.AddSingleton<IJobAnalyzer>(Analyzer);
             services.AddSingleton<IJobAnalyzer>(Gemini);

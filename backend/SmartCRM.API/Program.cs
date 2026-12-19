@@ -61,7 +61,14 @@ builder.Services.AddJwtAuthentication(builder.Configuration);
 builder.Services.AddRepositories();
 
 // ── Telegram: morning digest and linking (off unless TELEGRAM_BOT_TOKEN is set) ──
-builder.Services.AddHttpClient<SmartCRM.API.Services.ITelegramClient, SmartCRM.API.Services.TelegramClient>(c => c.Timeout = TimeSpan.FromSeconds(15));
+// (60 s: a voice message of up to 20 MB is downloaded through it)
+builder.Services.AddHttpClient<SmartCRM.API.Services.ITelegramClient, SmartCRM.API.Services.TelegramClient>(c => c.Timeout = TimeSpan.FromSeconds(60));
+// Notes (Inbox): voice messages sent to the bot are turned into text by Groq's Whisper (same GROQ_API_KEY)
+builder.Services.AddHttpClient<SmartCRM.API.Services.ISpeechToText, SmartCRM.API.Services.GroqSpeechToText>(c => c.Timeout = TimeSpan.FromSeconds(120));
+builder.Services.AddSingleton<SmartCRM.API.Services.NoteVoiceQueue>();
+builder.Services.AddScoped<SmartCRM.API.Services.NoteVoice>();
+if (!string.Equals(Environment.GetEnvironmentVariable("NOTE_VOICE_WORKER"), "false", StringComparison.OrdinalIgnoreCase))
+    builder.Services.AddHostedService<SmartCRM.API.Services.NoteVoiceWorker>();
 // "Check the order": a language model through Groq (default) or Gemini, only on the user's click
 // (each provider is off unless its key, GROQ_API_KEY or GEMINI_API_KEY, is set)
 builder.Services.AddHttpClient<SmartCRM.API.Services.GroqJobAnalyzer>(c => c.Timeout = TimeSpan.FromSeconds(90));

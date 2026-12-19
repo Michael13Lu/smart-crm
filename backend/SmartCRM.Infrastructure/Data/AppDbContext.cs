@@ -28,6 +28,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<PlacesSettings> PlacesSettings => Set<PlacesSettings>();
     public DbSet<LeadSearchSettings> LeadSearchSettings => Set<LeadSearchSettings>();
     public DbSet<JobMailbox> JobMailboxes => Set<JobMailbox>();
+    public DbSet<Note> Notes => Set<Note>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -246,6 +247,25 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.OfferRu).HasMaxLength(600);
             e.Property(x => x.OfferEn).HasMaxLength(600);
             e.HasData(ProspectGroupDefaults.All);
+        });
+
+        // Quick notes (Inbox): private to their owner. Filing under a business does not tie the note's life to it:
+        // when the business is deleted the note stays, back in the Inbox.
+        builder.Entity<Note>(e =>
+        {
+            e.Property(x => x.UserId).IsRequired();
+            e.Property(x => x.Text).HasMaxLength(10000);
+            e.Property(x => x.Source).HasConversion<string>().HasMaxLength(15);
+            e.Property(x => x.VoiceState).HasConversion<string>().HasMaxLength(10);
+            e.Property(x => x.VoiceFileId).HasMaxLength(300);
+            e.Property(x => x.VoiceError).HasMaxLength(300);
+            e.Property(x => x.Topic).HasMaxLength(100);
+            e.Ignore(x => x.InInbox);
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Prospect).WithMany().HasForeignKey(x => x.ProspectId).OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(x => new { x.UserId, x.IsArchived, x.CreatedAt });
+            e.HasIndex(x => new { x.UserId, x.ProspectId });
+            e.HasIndex(x => x.VoiceState);
         });
 
         // The communication log of a business: goes away with the business.
