@@ -44,6 +44,7 @@ public partial class McpController(AppDbContext db) : ControllerBase
         His freelance side can be read: clients (search_clients), his orders (list_orders) and listings Find work found (search_find_work).
         Businesses belong to groups (niches); list_groups shows them with their offers, add_group adds a new one before businesses are added to it.
         get_outreach_queue says who to write to today; save_outreach_draft leaves a personal message in the business's card.
+        check_website opens businesses' sites (up to 20 at once) and notes what they miss.
         Messages are never sent by Smart CRM: the user sends them himself, then the contact is written down with record_contact.
         Nothing is ever sent to a business from here: he writes to them himself and decides.
         """;
@@ -183,6 +184,7 @@ public partial class McpController(AppDbContext db) : ControllerBase
         .. WorkTools(),
         .. GroupTools(),
         .. OutreachTools(),
+        .. SiteTools(),
     ];
 
     private async Task<JsonNode> CallTool(Caller caller, JsonObject p, CancellationToken ct)
@@ -214,6 +216,7 @@ public partial class McpController(AppDbContext db) : ControllerBase
                 "add_group" => await AddGroup(caller, args, ct),
                 "get_outreach_queue" => await GetOutreachQueue(caller, args, ct),
                 "save_outreach_draft" => await SaveOutreachDraft(caller, args, ct),
+                "check_website" => await CheckWebsite(caller, args, ct),
                 _ => throw new RpcException(-32602, $"Unknown tool: {name}"),
             };
             return ToolResult(result is string s ? s : JsonSerializer.Serialize(result, JsonOut), isError: false);

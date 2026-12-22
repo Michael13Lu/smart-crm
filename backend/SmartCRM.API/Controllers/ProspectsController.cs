@@ -381,7 +381,8 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         return await auditor.AuditAsync(website, timeout.Token);
     }
 
-    private static void ApplyAudit(Prospect p, SiteAuditResult a)
+    /// <summary>Writes what the website check found into the card (also used by the MCP tool check_website).</summary>
+    internal static void ApplyAudit(Prospect p, SiteAuditResult a)
     {
         p.AuditedAt = DateTime.UtcNow;
         p.SiteReachable = a.Reachable;
