@@ -143,15 +143,17 @@ public class McpTests(CrmApp app) : IClassFixture<CrmApp>
 
         var tools = (await Rpc(assistant, "tools/list")).GetProperty("result").GetProperty("tools").EnumerateArray()
             .ToDictionary(t => t.GetProperty("name").GetString()!);
-        Assert.Equal(["add_business", "add_businesses", "add_group", "add_note", "add_task", "check_website", "complete_task", "get_business", "get_outreach_queue",
+        Assert.Equal(["add_business", "add_businesses", "add_group", "add_note", "add_order", "add_task", "check_website", "complete_task", "convert_to_client",
+            "get_business", "get_income_summary", "get_outreach_queue",
             "get_today", "list_diagrams", "list_groups", "list_orders", "list_tasks", "read_diagram", "record_contact", "save_outreach_draft",
-            "search_businesses", "search_clients", "search_find_work", "search_notes", "update_business"], tools.Keys.Order());
+            "search_businesses", "search_clients", "search_find_work", "search_notes", "update_business", "update_order"], tools.Keys.Order());
+        Assert.True(tools["get_income_summary"].GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean());
         Assert.True(tools["get_outreach_queue"].GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean());
         Assert.True(tools["list_groups"].GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean());
         foreach (var read in new[] { "search_clients", "list_orders", "search_find_work" })
             Assert.True(tools[read].GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean());
         Assert.True(tools["get_today"].GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean());
-        foreach (var write in new[] { "add_business", "add_businesses", "update_business", "record_contact", "add_task", "complete_task", "add_group", "save_outreach_draft", "check_website" })
+        foreach (var write in new[] { "add_business", "add_businesses", "update_business", "record_contact", "add_task", "complete_task", "add_group", "save_outreach_draft", "check_website", "convert_to_client", "add_order", "update_order" })
         {
             Assert.False(tools[write].GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean());
             Assert.False(tools[write].GetProperty("annotations").GetProperty("destructiveHint").GetBoolean());

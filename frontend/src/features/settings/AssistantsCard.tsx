@@ -30,8 +30,9 @@ const RIGHTS: { key: keyof AccessRights; label: string }[] = [
   { key: "notes", label: "Add notes" },
   { key: "businesses", label: "Add & update businesses" },
   { key: "tasks", label: "Tasks" },
+  { key: "orders", label: "Clients & orders" },
 ];
-const NO_RIGHTS: AccessRights = { notes: false, businesses: false, tasks: false };
+const NO_RIGHTS: AccessRights = { notes: false, businesses: false, tasks: false, orders: false };
 
 function describe(r: AccessRights) {
   const allowed = RIGHTS.filter((x) => r[x.key]).map((x) => x.label.toLowerCase());
@@ -120,8 +121,8 @@ export function AssistantsCard() {
         <Bot className="w-4 h-4 text-violet-500" /> AI assistants (MCP)
       </h2>
       <p className="text-sm text-gray-500 mb-4">
-        Let Claude, Meta Muse or another assistant that supports MCP read your notes, diagrams and businesses. Every key reads;
-        tick what else it may do — add notes to your <b>Inbox</b>, add businesses and keep their stage and contacts. Nothing is
+        Let Claude, Meta Muse or another assistant that supports MCP read your notes, diagrams, businesses, tasks and orders. Every key reads;
+        tick what else it may do — add notes to your <b>Inbox</b>, add businesses and keep their stage and contacts, keep tasks, add orders and write down payments. Nothing is
         ever sent to a business from here. Make a key for each place you use it. A key is shown once, so copy it right away;
         revoke it here when you no longer need it.
       </p>

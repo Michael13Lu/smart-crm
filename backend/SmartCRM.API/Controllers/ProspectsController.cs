@@ -338,6 +338,18 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         if (p is null) return NotFound();
         if (p.LeadId is { } existing && await db.Leads.AnyAsync(l => l.Id == existing)) return Ok(await DtoAsync(p));
 
+        var lead = NewClient(p, CurrentUserId);
+        db.Leads.Add(lead);
+        p.LeadId = lead.Id;
+        p.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+        await activity.LogAsync("Created client from outreach", EntityType.Lead, lead.Id, lead.Company ?? lead.Name, CurrentUserId);
+        return Ok(await DtoAsync(p));
+    }
+
+    /// <summary>The client card made from a business (also used by the MCP tool convert_to_client).</summary>
+    internal static Lead NewClient(Prospect p, string userId)
+    {
         var notes = string.Join('\n', new[]
         {
             $"From outreach ({p.Group?.Name ?? "no group"}{(p.City is null ? "" : ", " + p.City)})",
@@ -345,7 +357,7 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
             p.Address is null ? null : "Address: " + p.Address,
             p.Notes,
         }.Where(x => !string.IsNullOrWhiteSpace(x)));
-        var lead = new Lead
+        return new Lead
         {
             Name = Clean(p.ContactPerson, 200) ?? p.Name,
             Company = p.Name,
@@ -354,14 +366,8 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
             Source = p.Source is null ? "Outreach" : $"Outreach · {p.Source}",
             Notes = notes.Length > 2000 ? notes[..2000] : notes,
             Status = p.Status >= ProspectStatus.Replied ? LeadStatus.Qualified : LeadStatus.Contacted,
-            AssignedToId = CurrentUserId,
+            AssignedToId = userId,
         };
-        db.Leads.Add(lead);
-        p.LeadId = lead.Id;
-        p.UpdatedAt = DateTime.UtcNow;
-        await db.SaveChangesAsync();
-        await activity.LogAsync("Created client from outreach", EntityType.Lead, lead.Id, lead.Company ?? lead.Name, CurrentUserId);
-        return Ok(await DtoAsync(p));
     }
 
     [HttpDelete("{id:guid}")]

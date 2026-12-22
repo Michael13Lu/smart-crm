@@ -166,6 +166,9 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.Property<bool>("CanWriteNotes")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("CanWriteOrders")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("CanWriteTasks")
                         .HasColumnType("boolean");
 

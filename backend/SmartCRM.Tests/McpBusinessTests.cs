@@ -11,7 +11,7 @@ namespace SmartCRM.Tests;
 /// </summary>
 public class McpBusinessTests(CrmApp app) : IClassFixture<CrmApp>
 {
-    private record Rights(bool Notes, bool Businesses, bool Tasks);
+    private record Rights(bool Notes, bool Businesses, bool Tasks, bool Orders = false);
     private record TokenInfo(Guid Id, string Name, Rights Rights);
     private record CreatedToken(TokenInfo Info, string Token);
     private record ActionDto(string KeyName, string Tool, string ObjectType, Guid? ObjectId, string ObjectName, string Summary);
@@ -312,8 +312,14 @@ public class McpBusinessTests(CrmApp app) : IClassFixture<CrmApp>
         // The owner allows businesses: the same key may now write
         var allowed = await (await manager.PutJson($"/api/tokens/{keyId}/rights", new { notes = false, businesses = true, tasks = false })).Read<TokenInfo>();
         Assert.True(allowed.Rights.Businesses);
+        Assert.False(allowed.Rights.Orders);
         var (_, _, nowFails) = await Call(reader, "update_business", new { id, city = "Ashdod" });
         Assert.False(nowFails);
+        // Clients & orders is its own right
+        var orders = await (await manager.PutJson($"/api/tokens/{keyId}/rights", new { notes = false, businesses = true, tasks = false, orders = true })).Read<TokenInfo>();
+        Assert.True(orders.Rights.Orders);
+        var keys = await (await manager.GetAsync("/api/tokens")).Read<List<TokenInfo>>();
+        Assert.True(keys.Single(k => k.Id == keyId).Rights.Orders);
 
         var actions = await (await manager.GetAsync("/api/tokens/actions")).Read<List<ActionDto>>();
         Assert.Contains(actions, a => a.KeyName == "Muse read" && a.Tool == "update_business" && a.ObjectId == Guid.Parse(id) && a.Summary.Contains("city"));

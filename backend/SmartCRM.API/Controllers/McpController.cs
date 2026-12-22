@@ -45,13 +45,14 @@ public partial class McpController(AppDbContext db) : ControllerBase
         Businesses belong to groups (niches); list_groups shows them with their offers, add_group adds a new one before businesses are added to it.
         get_outreach_queue says who to write to today; save_outreach_draft leaves a personal message in the business's card.
         check_website opens businesses' sites (up to 20 at once) and notes what they miss.
+        convert_to_client, add_order and update_order (payments too) work with clients and the user's own orders; get_income_summary sums the money.
         Messages are never sent by Smart CRM: the user sends them himself, then the contact is written down with record_contact.
         Nothing is ever sent to a business from here: he writes to them himself and decides.
         """;
 
     /// <summary>The key that called: whose data, and what it may write besides reading.</summary>
     /// <param name="Editor">The key's owner is an Admin or a Manager: on the site only they add and change businesses, tasks and groups.</param>
-    private sealed record Caller(Guid TokenId, string TokenName, string UserId, bool Notes, bool Businesses, bool Tasks, bool Editor);
+    private sealed record Caller(Guid TokenId, string TokenName, string UserId, bool Notes, bool Businesses, bool Tasks, bool Editor, bool Orders = false);
 
     /// <summary>Calls per key in the current minute (one server instance; a restart simply starts counting again).</summary>
     private static readonly ConcurrentDictionary<Guid, (long Minute, int Count)> Calls = new();
@@ -185,6 +186,7 @@ public partial class McpController(AppDbContext db) : ControllerBase
         .. GroupTools(),
         .. OutreachTools(),
         .. SiteTools(),
+        .. OrderTools(),
     ];
 
     private async Task<JsonNode> CallTool(Caller caller, JsonObject p, CancellationToken ct)
@@ -217,6 +219,10 @@ public partial class McpController(AppDbContext db) : ControllerBase
                 "get_outreach_queue" => await GetOutreachQueue(caller, args, ct),
                 "save_outreach_draft" => await SaveOutreachDraft(caller, args, ct),
                 "check_website" => await CheckWebsite(caller, args, ct),
+                "convert_to_client" => await ConvertToClient(caller, args, ct),
+                "add_order" => await AddOrder(caller, args, ct),
+                "update_order" => await UpdateOrder(caller, args, ct),
+                "get_income_summary" => await GetIncomeSummary(caller, args, ct),
                 _ => throw new RpcException(-32602, $"Unknown tool: {name}"),
             };
             return ToolResult(result is string s ? s : JsonSerializer.Serialize(result, JsonOut), isError: false);
@@ -428,7 +434,7 @@ public partial class McpController(AppDbContext db) : ControllerBase
                             join r in db.Roles on ur.RoleId equals r.Id
                             where ur.UserId == token.UserId && (r.Name == "Admin" || r.Name == "Manager")
                             select ur).AnyAsync(ct);
-        return new Caller(token.Id, token.Name, token.UserId, token.CanWriteNotes, token.CanWriteBusinesses, token.CanWriteTasks, editor);
+        return new Caller(token.Id, token.Name, token.UserId, token.CanWriteNotes, token.CanWriteBusinesses, token.CanWriteTasks, editor, token.CanWriteOrders);
     }
 
     private static bool TooManyCalls(Guid tokenId)

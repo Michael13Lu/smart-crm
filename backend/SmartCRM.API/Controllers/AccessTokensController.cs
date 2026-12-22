@@ -10,7 +10,7 @@ using SmartCRM.Infrastructure.Data;
 namespace SmartCRM.API.Controllers;
 
 /// <summary>What a key may do besides reading. Every key reads; nothing else unless allowed.</summary>
-public record AccessRights(bool Notes = false, bool Businesses = false, bool Tasks = false);
+public record AccessRights(bool Notes = false, bool Businesses = false, bool Tasks = false, bool Orders = false);
 public record AccessTokenDto(Guid Id, string Name, string Hint, AccessRights Rights, DateTime CreatedAt, DateTime? LastUsedAt);
 /// <param name="Token">The key itself: shown only in this answer, never again.</param>
 public record CreatedAccessTokenDto(AccessTokenDto Info, string Token);
@@ -39,7 +39,7 @@ public class AccessTokensController(AppDbContext db) : ControllerBase
     [HttpGet]
     public async Task<ActionResult<List<AccessTokenDto>>> List(CancellationToken ct) =>
         await db.AccessTokens.AsNoTracking().Where(t => t.UserId == CurrentUserId).OrderByDescending(t => t.CreatedAt)
-            .Select(t => new AccessTokenDto(t.Id, t.Name, t.Hint, new AccessRights(t.CanWriteNotes, t.CanWriteBusinesses, t.CanWriteTasks),
+            .Select(t => new AccessTokenDto(t.Id, t.Name, t.Hint, new AccessRights(t.CanWriteNotes, t.CanWriteBusinesses, t.CanWriteTasks, t.CanWriteOrders),
                 t.CreatedAt, t.LastUsedAt))
             .ToListAsync(ct);
 
@@ -90,10 +90,11 @@ public class AccessTokensController(AppDbContext db) : ControllerBase
         t.CanWriteNotes = r.Notes;
         t.CanWriteBusinesses = r.Businesses;
         t.CanWriteTasks = r.Tasks;
+        t.CanWriteOrders = r.Orders;
     }
 
     private static AccessTokenDto ToDto(AccessToken t) =>
-        new(t.Id, t.Name, t.Hint, new AccessRights(t.CanWriteNotes, t.CanWriteBusinesses, t.CanWriteTasks), t.CreatedAt, t.LastUsedAt);
+        new(t.Id, t.Name, t.Hint, new AccessRights(t.CanWriteNotes, t.CanWriteBusinesses, t.CanWriteTasks, t.CanWriteOrders), t.CreatedAt, t.LastUsedAt);
 
     /// <summary>Revokes the key at once: the assistant that used it can no longer connect.</summary>
     [HttpDelete("{id:guid}")]

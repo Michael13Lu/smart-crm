@@ -236,28 +236,7 @@ public class ProjectsController(AppDbContext db, IActivityLogRepository activity
         var p = await LoadForUpdate(id);
         if (p is null) return NotFound();
 
-        var date = ToUtc(r.Date) ?? DateTime.UtcNow;
-        p.PaidAmount = (p.PaidAmount ?? 0) + r.Amount;
-
-        string summary;
-        if (r.IsPrepayment)
-        {
-            p.PrepaymentStatus = PrepaymentStatus.Received;
-            p.PrepaymentAmount ??= r.Amount;
-            summary = $"Prepayment received: {r.Amount.ToString("0.##", CultureInfo.InvariantCulture)} {p.Currency}";
-        }
-        else
-        {
-            summary = $"Payment received: {r.Amount.ToString("0.##", CultureInfo.InvariantCulture)} {p.Currency}";
-            var covered = r.IsFinal || (p.AgreedPrice is { } price && p.PaidAmount >= price);
-            if (covered && p.Status == ProjectStatus.Delivered)
-            {
-                p.PaidAt = date;
-                ChangeStatus(p, ProjectStatus.Paid);
-            }
-        }
-
-        Log(p, LogEntryType.Payment, summary, r.Note, date: date).Amount = r.Amount;
+        Editor.AddPayment(p, r.Amount, ToUtc(r.Date) ?? DateTime.UtcNow, r.Note, r.IsPrepayment, r.IsFinal);
         p.UpdatedAt = DateTime.UtcNow;
         SyncReminders(p);
 
@@ -581,7 +560,7 @@ public class ProjectsController(AppDbContext db, IActivityLogRepository activity
 
     // ── Helpers ──────────────────────────────────────────────
 
-    private static string? Validate(SaveProjectRequest r)
+    internal static string? Validate(SaveProjectRequest r)
     {
         if (string.IsNullOrWhiteSpace(r.Title)) return "Title is required.";
         if (r.HourlyRate < 0 || r.ClientBudget < 0 || r.ClientBudgetMax < 0 || r.AgreedPrice < 0
@@ -594,7 +573,7 @@ public class ProjectsController(AppDbContext db, IActivityLogRepository activity
     }
 
     /// <summary>Copies all editable card fields from the form. Status is handled separately.</summary>
-    private static void Apply(Project p, SaveProjectRequest r)
+    internal static void Apply(Project p, SaveProjectRequest r)
     {
         p.Title = r.Title.Trim();
         p.Requirements = Clean(r.Requirements);
@@ -619,19 +598,11 @@ public class ProjectsController(AppDbContext db, IActivityLogRepository activity
         p.LeadId = r.LeadId;
     }
 
-    /// <summary>Status changes made in this request, for the activity feed (written after saving).</summary>
-    private readonly List<ProjectStatus> moves = [];
+    /// <summary>The shared order rules (stages, journal, payments, reminders), acting as the signed-in user.</summary>
+    private OrderEditor? editor;
+    private OrderEditor Editor => editor ??= new OrderEditor(db, CurrentUserId);
 
-    /// <summary>Changes status, sets its dates and writes the change into the project history.</summary>
-    private void ChangeStatus(Project p, ProjectStatus status, DateTime? at = null)
-    {
-        if (p.Status == status) return;
-        var old = p.Status;
-        ProjectWorkflow.ApplyStatus(p, status, at ?? DateTime.UtcNow);
-        Log(p, LogEntryType.StatusChange,
-            $"Status: {ProjectMapper.StatusLabel(old)} → {ProjectMapper.StatusLabel(status)}");
-        moves.Add(status);
-    }
+    private void ChangeStatus(Project p, ProjectStatus status, DateTime? at = null) => Editor.ChangeStatus(p, status, at);
 
     /// <summary>
     /// Puts every status change of this request into the activity feed, including the automatic
@@ -639,38 +610,19 @@ public class ProjectsController(AppDbContext db, IActivityLogRepository activity
     /// </summary>
     private async Task LogMovesAsync(Project p)
     {
-        foreach (var status in moves)
+        foreach (var status in Editor.Moves)
             await activity.LogAsync($"Moved project to {status}", EntityType.Project, p.Id, p.Title, CurrentUserId);
-        moves.Clear();
+        Editor.Moves.Clear();
     }
 
     private ProjectLogEntry Log(Project p, LogEntryType type, string summary, string? details = null,
-        decimal hours = 0, DateTime? date = null)
-    {
-        var entry = new ProjectLogEntry
-        {
-            ProjectId = p.Id,
-            Type = type,
-            Date = date ?? DateTime.UtcNow,
-            Summary = summary.Length > 500 ? summary[..497] + "…" : summary,
-            Details = details,
-            Hours = hours,
-            CreatedById = CurrentUserId,
-        };
-        db.ProjectLogEntries.Add(entry);
-        return entry;
-    }
+        decimal hours = 0, DateTime? date = null) => Editor.Log(p, type, summary, details, hours, date);
 
-    private void SyncReminders(Project p)
-    {
-        var changes = ProjectWorkflow.SyncReminders(p, p.Reminders);
-        db.Reminders.RemoveRange(changes.Removed);
-        db.Reminders.AddRange(changes.Added);
-    }
+    private void SyncReminders(Project p) => Editor.SyncReminders(p);
 
     private static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
-    private static DateTime? ToUtc(DateTime? d) => d.HasValue
+    internal static DateTime? ToUtc(DateTime? d) => d.HasValue
         ? (d.Value.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(d.Value, DateTimeKind.Utc) : d.Value.ToUniversalTime())
         : null;
 

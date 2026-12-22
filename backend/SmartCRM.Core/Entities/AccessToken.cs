@@ -24,6 +24,8 @@ public class AccessToken
     public bool CanWriteBusinesses { get; set; }
     /// <summary>May add tasks and mark them done.</summary>
     public bool CanWriteTasks { get; set; }
+    /// <summary>May turn businesses into clients, add and update the owner's orders and write down payments.</summary>
+    public bool CanWriteOrders { get; set; }
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? LastUsedAt { get; set; }

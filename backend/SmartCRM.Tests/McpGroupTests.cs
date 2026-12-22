@@ -15,9 +15,9 @@ public class McpGroupTests(CrmApp app) : IClassFixture<CrmApp>
 
     private static string Unique(string s) => $"{s} {Guid.NewGuid():N}"[..(s.Length + 9)];
 
-    private async Task<HttpClient> Key(HttpClient owner, bool businesses, bool notes = false, bool tasks = false)
+    private async Task<HttpClient> Key(HttpClient owner, bool businesses, bool notes = false, bool tasks = false, bool orders = false)
     {
-        var res = await owner.PostJson("/api/tokens", new { name = "Muse", rights = new { notes, businesses, tasks } });
+        var res = await owner.PostJson("/api/tokens", new { name = "Muse", rights = new { notes, businesses, tasks, orders } });
         Assert.Equal(HttpStatusCode.Created, res.StatusCode);
         var client = app.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", (await res.Read<CreatedToken>()).Token);
@@ -185,7 +185,7 @@ public class McpGroupTests(CrmApp app) : IClassFixture<CrmApp>
     public async Task A_viewer_writes_through_a_key_only_what_the_site_lets_a_viewer_write()
     {
         var viewer = await app.ClientFor(CrmApp.Viewer);
-        var key = await Key(viewer, businesses: true, notes: true, tasks: true);
+        var key = await Key(viewer, businesses: true, notes: true, tasks: true, orders: true);
 
         foreach (var (tool, args) in new (string, object)[]
                  {
@@ -197,6 +197,9 @@ public class McpGroupTests(CrmApp app) : IClassFixture<CrmApp>
                      ("add_task", new { title = "Viewer task" }),
                      ("save_outreach_draft", new { businessId = Guid.NewGuid().ToString(), text = "Hi" }),
                      ("check_website", new { businessId = Guid.NewGuid().ToString() }),
+                     ("convert_to_client", new { businessId = Guid.NewGuid().ToString() }),
+                     ("add_order", new { title = "Viewer order" }),
+                     ("update_order", new { orderId = Guid.NewGuid().ToString(), nextAction = "x" }),
                  })
         {
             var (_, text, failed) = await Call(key, tool, args);
@@ -209,6 +212,7 @@ public class McpGroupTests(CrmApp app) : IClassFixture<CrmApp>
         Assert.False(noteFailed, noteText);
         Assert.False((await Call(key, "list_groups")).IsError);
         Assert.False((await Call(key, "get_today")).IsError);
+        Assert.False((await Call(key, "get_income_summary")).IsError);
     }
 
     private static StringContent JsonContent(object body) =>

@@ -24,7 +24,11 @@ public class ReportsController(AppDbContext db) : ControllerBase
 
     /// <summary>Income from the user's own orders for the last <paramref name="months"/> calendar months (this one included), per currency.</summary>
     [HttpGet("income")]
-    public async Task<ActionResult<IncomeReportDto>> Income([FromQuery] int months = 12)
+    public async Task<ActionResult<IncomeReportDto>> Income([FromQuery] int months = 12) =>
+        Ok(await IncomeAsync(db, CurrentUserId, months));
+
+    /// <summary>The income report of one user (also used by the MCP tool get_income_summary).</summary>
+    internal static async Task<IncomeReportDto> IncomeAsync(AppDbContext db, string me, int months)
     {
         months = Math.Clamp(months, 1, 36);
         var now = DateTime.UtcNow;
@@ -32,7 +36,6 @@ public class ReportsController(AppDbContext db) : ControllerBase
         var from = thisMonth.AddMonths(-(months - 1));
         var keys = Enumerable.Range(0, months).Select(i => MonthKey(from.AddMonths(i))).ToList();
 
-        var me = CurrentUserId;
         var payments = await db.ProjectLogEntries.AsNoTracking()
             .Where(e => e.Project.OwnerId == me && e.Type == LogEntryType.Payment && e.Amount != null && e.Date >= from)
             .Select(e => new
@@ -85,12 +88,12 @@ public class ReportsController(AppDbContext db) : ControllerBase
                 OrdersPaid: paidOrders.Count(o => o.Currency == cur && MonthKey(o.PaidAt) == key))
         ).ToList();
 
-        return Ok(new IncomeReportDto(
+        return new IncomeReportDto(
             FromMonth: keys[0],
             ToMonth: keys[^1],
             Currencies: currencies,
             Months: rows,
             Outstanding: outstanding,
-            Payments: payments.Select(p => new PaymentRowDto(p.Date, p.ProjectId, p.Title, p.Client, p.Currency, p.Amount, p.Summary, p.Details)).ToList()));
+            Payments: payments.Select(p => new PaymentRowDto(p.Date, p.ProjectId, p.Title, p.Client, p.Currency, p.Amount, p.Summary, p.Details)).ToList());
     }
 }
