@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using SmartCRM.Core.Entities;
 using SmartCRM.Infrastructure.Data;
 
@@ -39,14 +40,14 @@ public class ProspectGroupsController(AppDbContext db) : ControllerBase
     [Authorize(Roles = "Admin,Manager")]
     public async Task<ActionResult<ProspectGroupDto>> Create([FromBody] SaveProspectGroupRequest r)
     {
+        // Under the lock, so two adds of "Barbers" and "barbers" at once do not make two groups
+        await using var tx = await LockGroupsAsync(db, HttpContext.RequestAborted);
         if (await ValidateAsync(r, null) is { } error) return BadRequest(new { message = error });
-        var g = new ProspectGroup
-        {
-            SortOrder = r.SortOrder ?? (await db.ProspectGroups.MaxAsync(x => (int?)x.SortOrder) ?? 0) + 1,
-        };
+        var g = new ProspectGroup { SortOrder = r.SortOrder ?? await NextSortOrderAsync(db) };
         Apply(g, r);
         db.ProspectGroups.Add(g);
         await db.SaveChangesAsync();
+        await tx.CommitAsync();
         return Ok(ToDto(g, 0));
     }
 
@@ -55,12 +56,14 @@ public class ProspectGroupsController(AppDbContext db) : ControllerBase
     [Authorize(Roles = "Admin,Manager")]
     public async Task<ActionResult<ProspectGroupDto>> Update(Guid id, [FromBody] SaveProspectGroupRequest r)
     {
+        await using var tx = await LockGroupsAsync(db, HttpContext.RequestAborted);
         var g = await db.ProspectGroups.FirstOrDefaultAsync(x => x.Id == id);
         if (g is null) return NotFound();
         if (await ValidateAsync(r, id) is { } error) return BadRequest(new { message = error });
         Apply(g, r);
         if (r.SortOrder is { } order) g.SortOrder = order;
         await db.SaveChangesAsync();
+        await tx.CommitAsync();
         return Ok(ToDto(g, await db.Prospects.CountAsync(p => p.GroupId == id)));
     }
 
@@ -79,19 +82,46 @@ public class ProspectGroupsController(AppDbContext db) : ControllerBase
 
     private async Task<string?> ValidateAsync(SaveProspectGroupRequest r, Guid? except)
     {
-        var name = r.Name?.Trim() ?? "";
-        if (name.Length == 0) return "Enter the group name.";
-        if (name.Length > 100) return "The group name is too long (100 characters at most).";
-        if ((r.OfferHe?.Length ?? 0) > 600 || (r.OfferRu?.Length ?? 0) > 600 || (r.OfferEn?.Length ?? 0) > 600)
-            return "An offer text is too long (600 characters at most).";
-        if (r.TypicalValue is < 0 or > 100) return "Typical value must be between 0 and 100.";
-        var lower = name.ToLower();
-        if (await db.ProspectGroups.AnyAsync(g => g.Id != except && g.Name.ToLower() == lower))
-            return $"A group named \"{name}\" already exists.";
+        if (CheckFields(r) is { } error) return error;
+        var name = r.Name.Trim();
+        if (await SameNameAsync(db, name, except) is not null) return $"A group named \"{name}\" already exists.";
         return null;
     }
 
-    private static void Apply(ProspectGroup g, SaveProspectGroupRequest r)
+    public const int MaxName = 100;
+    public const int MaxOffer = 600;
+
+    /// <summary>The checks of a group's fields (not of its name being free), shared with the MCP tool add_group.</summary>
+    internal static string? CheckFields(SaveProspectGroupRequest r)
+    {
+        var name = r.Name?.Trim() ?? "";
+        if (name.Length == 0) return "Enter the group name.";
+        if (name.Length > MaxName) return $"The group name is too long ({MaxName} characters at most).";
+        if ((r.OfferHe?.Length ?? 0) > MaxOffer || (r.OfferRu?.Length ?? 0) > MaxOffer || (r.OfferEn?.Length ?? 0) > MaxOffer)
+            return $"An offer text is too long ({MaxOffer} characters at most).";
+        if (r.TypicalValue is < 0 or > 100) return "Typical value must be between 0 and 100.";
+        return null;
+    }
+
+    /// <summary>The group with this name, case ignored (the database index alone tells "Barbers" from "barbers").</summary>
+    internal static Task<ProspectGroup?> SameNameAsync(AppDbContext db, string name, Guid? except, CancellationToken ct = default)
+    {
+        var lower = name.Trim().ToLower();
+        return db.ProspectGroups.FirstOrDefaultAsync(g => g.Id != except && g.Name.ToLower() == lower, ct);
+    }
+
+    internal static async Task<int> NextSortOrderAsync(AppDbContext db, CancellationToken ct = default) =>
+        (await db.ProspectGroups.MaxAsync(x => (int?)x.SortOrder, ct) ?? 0) + 1;
+
+    /// <summary>Adding or renaming groups runs one at a time, so a name is checked and taken in one step.</summary>
+    internal static async Task<IDbContextTransaction> LockGroupsAsync(AppDbContext db, CancellationToken ct)
+    {
+        var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(7340022)", ct);
+        return tx;
+    }
+
+    internal static void Apply(ProspectGroup g, SaveProspectGroupRequest r)
     {
         g.Name = r.Name.Trim();
         g.IsActive = r.IsActive;

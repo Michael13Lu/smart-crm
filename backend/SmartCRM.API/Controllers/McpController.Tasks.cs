@@ -110,6 +110,7 @@ public partial class McpController
     private async Task<object> AddTask(Caller c, JsonObject a, CancellationToken ct)
     {
         Require(c.Tasks, "add or complete tasks");
+        RequireEditor(c, "add tasks");
         var title = Str(a, "title") ?? throw new ToolProblem("Give the task's title: what to do.");
         if (title.Length > MaxTaskTitle) throw new ToolProblem($"The title can be up to {MaxTaskTitle} characters.");
         var note = Str(a, "note");

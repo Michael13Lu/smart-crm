@@ -42,11 +42,13 @@ public partial class McpController(AppDbContext db) : ControllerBase
         keep their stage and next step (update_business), and write down contacts he had (record_contact).
         get_today gives his whole day in one call; tasks are listed, added and completed with list_tasks, add_task, complete_task.
         His freelance side can be read: clients (search_clients), his orders (list_orders) and listings Find work found (search_find_work).
+        Businesses belong to groups (niches); list_groups shows them with their offers, add_group adds a new one before businesses are added to it.
         Nothing is ever sent to a business from here: he writes to them himself and decides.
         """;
 
     /// <summary>The key that called: whose data, and what it may write besides reading.</summary>
-    private sealed record Caller(Guid TokenId, string TokenName, string UserId, bool Notes, bool Businesses, bool Tasks);
+    /// <param name="Editor">The key's owner is an Admin or a Manager: on the site only they add and change businesses, tasks and groups.</param>
+    private sealed record Caller(Guid TokenId, string TokenName, string UserId, bool Notes, bool Businesses, bool Tasks, bool Editor);
 
     /// <summary>Calls per key in the current minute (one server instance; a restart simply starts counting again).</summary>
     private static readonly ConcurrentDictionary<Guid, (long Minute, int Count)> Calls = new();
@@ -177,6 +179,7 @@ public partial class McpController(AppDbContext db) : ControllerBase
         .. BusinessTools(),
         .. TaskTools(),
         .. WorkTools(),
+        .. GroupTools(),
     ];
 
     private async Task<JsonNode> CallTool(Caller caller, JsonObject p, CancellationToken ct)
@@ -204,6 +207,8 @@ public partial class McpController(AppDbContext db) : ControllerBase
                 "search_clients" => await SearchClients(caller, args, ct),
                 "list_orders" => await ListOrders(caller, args, ct),
                 "search_find_work" => await SearchFindWork(caller, args, ct),
+                "list_groups" => await ListGroups(args, ct),
+                "add_group" => await AddGroup(caller, args, ct),
                 _ => throw new RpcException(-32602, $"Unknown tool: {name}"),
             };
             return ToolResult(result is string s ? s : JsonSerializer.Serialize(result, JsonOut), isError: false);
@@ -408,7 +413,11 @@ public partial class McpController(AppDbContext db) : ControllerBase
             token.LastUsedAt = DateTime.UtcNow;
             await db.SaveChangesAsync(ct);
         }
-        return new Caller(token.Id, token.Name, token.UserId, token.CanWriteNotes, token.CanWriteBusinesses, token.CanWriteTasks);
+        var editor = await (from ur in db.UserRoles
+                            join r in db.Roles on ur.RoleId equals r.Id
+                            where ur.UserId == token.UserId && (r.Name == "Admin" || r.Name == "Manager")
+                            select ur).AnyAsync(ct);
+        return new Caller(token.Id, token.Name, token.UserId, token.CanWriteNotes, token.CanWriteBusinesses, token.CanWriteTasks, editor);
     }
 
     private static bool TooManyCalls(Guid tokenId)

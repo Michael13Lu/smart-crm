@@ -114,6 +114,7 @@ public partial class McpController
     private async Task<object> AddBusiness(Caller c, JsonObject a, CancellationToken ct)
     {
         Require(c.Businesses, "add or change businesses");
+        RequireEditor(c, "add or change businesses");
         var r = (await AddMany(c, [a], ct))[0];
         if (r.Error is not null) throw new ToolProblem(r.Error);
         return r.Body!;
@@ -122,6 +123,7 @@ public partial class McpController
     private async Task<object> AddBusinesses(Caller c, JsonObject a, CancellationToken ct)
     {
         Require(c.Businesses, "add or change businesses");
+        RequireEditor(c, "add or change businesses");
         if (a["businesses"] is not JsonArray list || list.Count == 0) throw new ToolProblem($"Give businesses: a list of 1–{MaxBatch}.");
         if (list.Count > MaxBatch) throw new ToolProblem($"At most {MaxBatch} businesses in one call: send the rest in another.");
         var results = await AddMany(c, list.Select(x => x as JsonObject).ToList(), ct);
@@ -287,6 +289,7 @@ public partial class McpController
     private async Task<object> UpdateBusiness(Caller c, JsonObject a, CancellationToken ct)
     {
         Require(c.Businesses, "add or change businesses");
+        RequireEditor(c, "add or change businesses");
         var id = GuidArg(a, "id") ?? throw new ToolProblem("Give the business's id from search_businesses.");
         var p = await db.Prospects.FirstOrDefaultAsync(x => x.Id == id, ct)
                 ?? throw new ToolProblem("No business with that id: look it up with search_businesses.");
@@ -366,6 +369,7 @@ public partial class McpController
     private async Task<object> RecordContact(Caller c, JsonObject a, CancellationToken ct)
     {
         Require(c.Businesses, "write down contacts with businesses");
+        RequireEditor(c, "write down contacts with businesses");
         var id = GuidArg(a, "businessId") ?? throw new ToolProblem("Give businessId from search_businesses.");
         var channel = OneOf(a, "channel", Channels) ?? throw new ToolProblem($"Give channel: {string.Join(", ", Channels)}.");
         var incoming = (OneOf(a, "direction", "out", "in") ?? "out") == "in";
@@ -433,6 +437,13 @@ public partial class McpController
     {
         if (!allowed)
             throw new ToolProblem($"This key may not {what}. The user can allow it in Smart CRM → Settings → AI assistants.");
+    }
+
+    /// <summary>The same rule as on the site: only an Admin or a Manager adds and changes businesses, tasks and groups.</summary>
+    private static void RequireEditor(Caller c, string what)
+    {
+        if (!c.Editor)
+            throw new ToolProblem($"The user's role in Smart CRM may not {what}: only an Admin or a Manager can. An Admin can change the role in Settings → Users.");
     }
 
     /// <summary>How log entries made through a key are signed: "Muse (AI assistant)".</summary>
