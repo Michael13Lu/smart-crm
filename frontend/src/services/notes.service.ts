@@ -1,6 +1,7 @@
 import api from "@/lib/axios";
 
-export type NoteSource = "Web" | "Telegram" | "TelegramVoice";
+/** Assistant = added by an AI assistant through the MCP server. */
+export type NoteSource = "Web" | "Telegram" | "TelegramVoice" | "Assistant";
 /** None = not a voice note; Pending = being turned into text; Failed = gave up (can be tried again). */
 export type NoteVoiceState = "None" | "Pending" | "Done" | "Failed";
 /** inbox = still to sort; active = everything not archived; archived; all. */

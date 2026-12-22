@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  Archive, ArchiveRestore, FolderInput, Inbox, Loader2, Mic, Pencil, RotateCw, Send, Store, Tag, Trash2,
+  Archive, ArchiveRestore, Bot, FolderInput, Inbox, Loader2, Mic, Pencil, RotateCw, Send, Store, Tag, Trash2,
 } from "lucide-react";
 import { notesService, type Note } from "@/services/notes.service";
 import { prospectsService, type Prospect } from "@/services/prospects.service";
@@ -58,6 +58,7 @@ export function NoteItem({ note: n, topics, onChanged, hideBusiness }: Props) {
       <div className="flex flex-wrap items-center gap-1.5 text-xs text-gray-500">
         <span className="font-medium text-gray-700">{israelDateTime(n.createdAt)}</span>
         {n.source === "Telegram" && <span className="inline-flex items-center gap-0.5" title="Sent to the Telegram bot"><Send className="w-3 h-3" /> Telegram</span>}
+        {n.source === "Assistant" && <span className="inline-flex items-center gap-0.5" title="Added by an AI assistant (Settings → AI assistants)"><Bot className="w-3 h-3" /> Assistant</span>}
         {voice && <span className="inline-flex items-center gap-0.5" title="Voice message to the Telegram bot"><Mic className="w-3 h-3" /> Voice {duration(n.voiceSeconds)}</span>}
         {!hideBusiness && n.prospectId && (
           <Link href={`/prospects/${n.prospectId}`} className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 hover:bg-emerald-100">

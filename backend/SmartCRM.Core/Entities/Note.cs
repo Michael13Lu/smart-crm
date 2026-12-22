@@ -1,7 +1,10 @@
 namespace SmartCRM.Core.Entities;
 
-/// <summary>Where a note came from: typed in the CRM, or sent to the Telegram bot as text or as a voice message.</summary>
-public enum NoteSource { Web, Telegram, TelegramVoice }
+/// <summary>
+/// Where a note came from: typed in the CRM, sent to the Telegram bot as text or as a voice message,
+/// or added by an AI assistant through the MCP server.
+/// </summary>
+public enum NoteSource { Web, Telegram, TelegramVoice, Assistant }
 
 /// <summary>
 /// A voice note's transcription. None = not a voice note. Pending = waiting for the speech model;

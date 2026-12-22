@@ -30,6 +30,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<JobMailbox> JobMailboxes => Set<JobMailbox>();
     public DbSet<Note> Notes => Set<Note>();
     public DbSet<Board> Boards => Set<Board>();
+    public DbSet<AccessToken> AccessTokens => Set<AccessToken>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -280,6 +281,18 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.HasOne(x => x.Prospect).WithMany().HasForeignKey(x => x.ProspectId).OnDelete(DeleteBehavior.SetNull);
             e.HasIndex(x => new { x.UserId, x.UpdatedAt });
             e.HasIndex(x => new { x.UserId, x.ProspectId });
+        });
+
+        // Keys for AI assistants (MCP): looked up by the hash of the key, gone with their owner.
+        builder.Entity<AccessToken>(e =>
+        {
+            e.Property(x => x.UserId).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(60).IsRequired();
+            e.Property(x => x.Hash).HasMaxLength(64).IsRequired();
+            e.Property(x => x.Hint).HasMaxLength(8).IsRequired();
+            e.HasIndex(x => x.Hash).IsUnique();
+            e.HasIndex(x => x.UserId);
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
         // The communication log of a business: goes away with the business.

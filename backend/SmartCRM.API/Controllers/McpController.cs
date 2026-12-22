@@ -1,0 +1,439 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using SmartCRM.Core.Entities;
+using SmartCRM.Infrastructure.Data;
+
+namespace SmartCRM.API.Controllers;
+
+/// <summary>
+/// The MCP server (Model Context Protocol, Streamable HTTP transport, stateless): lets an AI assistant such as Claude
+/// or Meta Muse read the user's notes, diagrams and businesses and add notes to the Inbox.
+/// The assistant connects with a personal key from Settings (Authorization: Bearer scrm_…), never with a login token.
+/// Every request is one JSON-RPC message answered with one JSON body; there is no event stream and no session.
+/// </summary>
+[Route("mcp")]
+[AllowAnonymous]
+public partial class McpController(AppDbContext db) : ControllerBase
+{
+    /// <summary>Protocol versions this server speaks, newest first.</summary>
+    public static readonly string[] Versions = ["2025-11-25", "2025-06-18", "2025-03-26"];
+    public const int MaxBody = 64 * 1024;
+    public const int MaxListed = 50;
+    /// <summary>A note's text in a list is cut here (the whole note is up to 10,000 characters).</summary>
+    public const int MaxListedText = 2000;
+
+    private const string Instructions = """
+        Smart CRM of a beginner business consultant in Israel who also builds IT solutions for small businesses
+        (his own CRM, WhatsApp/Telegram bots, web forms, dashboards, automations).
+        - Notes: quick thoughts. New ones wait in the Inbox until they are filed under a business or a topic.
+        - Diagrams: blocks and arrows he draws to understand a business; [problem], [idea] and [question] mark blocks.
+        - Businesses: local businesses in his outreach funnel (Found → Researched → Contacted → Replied → Meeting → Proposal → Won/Lost).
+        Never suggest contacting a business marked doNotContact. Do not invent numbers he did not give.
+        Ids from one tool can be passed to another (businessId, diagram id).
+        """;
+
+    private sealed record Caller(Guid TokenId, string UserId, bool CanWrite);
+
+    /// <summary>No event stream: everything is answered on the POST.</summary>
+    [HttpGet, HttpDelete]
+    public IActionResult NotAllowed()
+    {
+        Response.Headers.Allow = "POST";
+        return StatusCode(StatusCodes.Status405MethodNotAllowed);
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> Post(CancellationToken ct)
+    {
+        // A web page may not drive the server through the user's browser (DNS rebinding); assistants send no Origin.
+        if (Request.Headers.Origin.FirstOrDefault() is { Length: > 0 } origin && !AllowedOrigin(origin))
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = "This origin may not use the MCP server." });
+
+        var caller = await Authenticate(ct);
+        if (caller is null)
+        {
+            Response.Headers.WWWAuthenticate = "Bearer realm=\"Smart CRM\", error=\"invalid_token\"";
+            return Unauthorized(new { message = "Connect with a key from Smart CRM → Settings → AI assistants (Authorization: Bearer scrm_…)." });
+        }
+
+        if (Request.ContentLength > MaxBody) return Rpc(Error(null, -32600, "The request is too big."), 413);
+        JsonNode? message;
+        try
+        {
+            using var reader = new StreamReader(Request.Body);
+            var body = await reader.ReadToEndAsync(ct);
+            if (body.Length > MaxBody) return Rpc(Error(null, -32600, "The request is too big."), 413);
+            message = JsonNode.Parse(body);
+        }
+        catch (JsonException)
+        {
+            return Rpc(Error(null, -32700, "Parse error"), 400);
+        }
+        if (message is not JsonObject request) return Rpc(Error(null, -32600, "Send one JSON-RPC message (batches are not supported)."), 400);
+
+        var id = request["id"]?.DeepClone();
+        var method = request["method"]?.GetValueKind() == JsonValueKind.String ? request["method"]!.GetValue<string>() : null;
+        // A notification, or the assistant's answer to a request: nothing to send back
+        if (id is null || method is null) return Accepted();
+
+        var parameters = request["params"] as JsonObject ?? [];
+        try
+        {
+            JsonNode result = method switch
+            {
+                "initialize" => Initialize(parameters),
+                "ping" => new JsonObject(),
+                "tools/list" => new JsonObject { ["tools"] = ToolList() },
+                "tools/call" => await CallTool(caller, parameters, ct),
+                _ => throw new RpcException(-32601, $"Method not found: {method}"),
+            };
+            return Rpc(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = id, ["result"] = result });
+        }
+        catch (RpcException ex)
+        {
+            return Rpc(Error(id, ex.Code, ex.Message));
+        }
+    }
+
+    private static JsonObject Initialize(JsonObject p)
+    {
+        var asked = p["protocolVersion"]?.GetValueKind() == JsonValueKind.String ? p["protocolVersion"]!.GetValue<string>() : null;
+        return new JsonObject
+        {
+            ["protocolVersion"] = asked is not null && Versions.Contains(asked) ? asked : Versions[1],
+            ["capabilities"] = new JsonObject { ["tools"] = new JsonObject { ["listChanged"] = false } },
+            ["serverInfo"] = new JsonObject { ["name"] = "smart-crm", ["title"] = "Smart CRM", ["version"] = "1.0.0" },
+            ["instructions"] = Instructions,
+        };
+    }
+
+    // ── Tools ─────────────────────────────────────────────────────
+
+    private static JsonArray ToolList() =>
+    [
+        Tool("search_notes", "Search notes",
+            "The user's notes, newest first. By default the ones not archived; view=inbox gives only the notes still to sort.",
+            readOnly: true,
+            ("query", Text("Words to find in the text."), false),
+            ("view", Choice("inbox = still to sort, active = not archived (default), archived, all.", "inbox", "active", "archived", "all"), false),
+            ("topic", Text("Only notes filed under this topic."), false),
+            ("businessId", Text("Only notes filed under this business (id from search_businesses)."), false),
+            ("limit", Number($"How many, 1–{MaxListed} (default 20)."), false)),
+        Tool("add_note", "Add a note",
+            "Saves a note for the user. Without a topic or a business it lands in the Inbox to be sorted later. Needs a key that may add notes.",
+            readOnly: false,
+            ("text", Text($"The note, up to {NotesController.MaxText} characters."), true),
+            ("topic", Text("File it under this topic, e.g. \"Dental clinics\"."), false),
+            ("businessId", Text("File it under this business (id from search_businesses)."), false)),
+        Tool("list_diagrams", "List diagrams",
+            "The user's diagrams (blocks and arrows about a business), most recently changed first.",
+            readOnly: true,
+            ("query", Text("Words in the title."), false),
+            ("topic", Text("Only diagrams filed under this topic."), false),
+            ("businessId", Text("Only diagrams about this business."), false),
+            ("limit", Number($"How many, 1–{MaxListed} (default 20)."), false)),
+        Tool("read_diagram", "Read a diagram",
+            "One diagram as text: every block (with [problem], [idea] or [question]) and every arrow \"from → to (label)\".",
+            readOnly: true,
+            ("id", Text("The diagram's id from list_diagrams."), true)),
+        Tool("search_businesses", "Search businesses",
+            "Businesses in the outreach funnel: status, score 0–100, website, when to contact next, and doNotContact.",
+            readOnly: true,
+            ("query", Text("Words in the name or the city."), false),
+            ("status", Choice("Only this status.", Enum.GetNames<ProspectStatus>()), false),
+            ("limit", Number($"How many, 1–{MaxListed} (default 20)."), false)),
+        Tool("get_business", "Get a business",
+            "Everything about one business: details, the website check, the last contacts, and the user's notes and diagrams about it.",
+            readOnly: true,
+            ("id", Text("The business's id from search_businesses."), true)),
+    ];
+
+    private async Task<JsonNode> CallTool(Caller caller, JsonObject p, CancellationToken ct)
+    {
+        var name = p["name"]?.GetValueKind() == JsonValueKind.String ? p["name"]!.GetValue<string>() : null;
+        var args = p["arguments"] as JsonObject ?? [];
+        try
+        {
+            object result = name switch
+            {
+                "search_notes" => await SearchNotes(caller, args, ct),
+                "add_note" => await AddNote(caller, args, ct),
+                "list_diagrams" => await ListDiagrams(caller, args, ct),
+                "read_diagram" => await ReadDiagram(caller, args, ct),
+                "search_businesses" => await SearchBusinesses(args, ct),
+                "get_business" => await GetBusiness(caller, args, ct),
+                _ => throw new RpcException(-32602, $"Unknown tool: {name}"),
+            };
+            return ToolResult(result is string s ? s : JsonSerializer.Serialize(result, JsonOut), isError: false);
+        }
+        catch (ToolProblem problem)
+        {
+            // A mistake the assistant can fix: told in the result, so the model reads it and tries again
+            return ToolResult(problem.Message, isError: true);
+        }
+    }
+
+    private async Task<object> SearchNotes(Caller c, JsonObject a, CancellationToken ct)
+    {
+        var query = db.Notes.AsNoTracking().Where(n => n.UserId == c.UserId);
+        query = (Str(a, "view") ?? "active").ToLowerInvariant() switch
+        {
+            "inbox" => query.Where(n => !n.IsArchived && n.ProspectId == null && n.Topic == null),
+            "active" => query.Where(n => !n.IsArchived),
+            "archived" => query.Where(n => n.IsArchived),
+            "all" => query,
+            var v => throw new ToolProblem($"view must be inbox, active, archived or all, not \"{v}\"."),
+        };
+        if (Topic(a) is { } topic) query = query.Where(n => n.Topic != null && n.Topic.ToLower() == topic.ToLower());
+        if (GuidArg(a, "businessId") is { } pid) query = query.Where(n => n.ProspectId == pid);
+        if (Str(a, "query") is { } words) query = query.Where(n => n.Text.ToLower().Contains(words.ToLower()));
+
+        var notes = await query.OrderByDescending(n => n.CreatedAt).Take(Limit(a))
+            .Select(n => new { n.Id, n.Text, n.Topic, n.ProspectId, Business = n.Prospect != null ? n.Prospect.Name : null, n.IsArchived, n.Source, n.CreatedAt })
+            .ToListAsync(ct);
+        return new
+        {
+            count = notes.Count,
+            notes = notes.Select(n => new
+            {
+                id = n.Id,
+                text = n.Text.Length <= MaxListedText ? n.Text : n.Text[..MaxListedText] + "…(cut)",
+                topic = n.Topic,
+                businessId = n.ProspectId,
+                business = n.Business,
+                inInbox = !n.IsArchived && n.ProspectId is null && n.Topic is null,
+                archived = n.IsArchived,
+                source = n.Source.ToString(),
+                createdAt = n.CreatedAt,
+            }),
+        };
+    }
+
+    private async Task<object> AddNote(Caller c, JsonObject a, CancellationToken ct)
+    {
+        if (!c.CanWrite)
+            throw new ToolProblem("This key can only read. The user can make a key that may add notes in Smart CRM → Settings → AI assistants.");
+        var text = Str(a, "text") ?? throw new ToolProblem("Give the note's text.");
+        if (text.Length > NotesController.MaxText) throw new ToolProblem($"A note can be up to {NotesController.MaxText} characters.");
+        var topic = Topic(a);
+        if (topic is { Length: > NotesController.MaxTopic }) throw new ToolProblem($"A topic can be up to {NotesController.MaxTopic} characters.");
+        string? business = null;
+        var pid = GuidArg(a, "businessId");
+        if (pid is { } id)
+            business = await db.Prospects.Where(p => p.Id == id).Select(p => p.Name).FirstOrDefaultAsync(ct)
+                       ?? throw new ToolProblem("No business with that id: look it up with search_businesses.");
+        if (topic is not null)
+        {
+            // The user's existing spelling of the topic wins ("dental" → "Dental"), as in the notes page
+            var lower = topic.ToLower();
+            topic = await db.Notes.Where(n => n.UserId == c.UserId && n.Topic != null && n.Topic.ToLower() == lower).Select(n => n.Topic).FirstOrDefaultAsync(ct) ?? topic;
+        }
+
+        var note = new Note { UserId = c.UserId, Text = text, Source = NoteSource.Assistant, ProspectId = pid, Topic = topic };
+        db.Notes.Add(note);
+        await db.SaveChangesAsync(ct);
+        return new
+        {
+            saved = true,
+            id = note.Id,
+            where = business is not null ? $"under the business “{business}”" : topic is not null ? $"under the topic “{topic}”" : "in the Inbox",
+        };
+    }
+
+    private async Task<object> ListDiagrams(Caller c, JsonObject a, CancellationToken ct)
+    {
+        var query = db.Boards.AsNoTracking().Where(b => b.UserId == c.UserId);
+        if (Topic(a) is { } topic) query = query.Where(b => b.Topic != null && b.Topic.ToLower() == topic.ToLower());
+        if (GuidArg(a, "businessId") is { } pid) query = query.Where(b => b.ProspectId == pid);
+        if (Str(a, "query") is { } words) query = query.Where(b => b.Title.ToLower().Contains(words.ToLower()));
+        var boards = await query.OrderByDescending(b => b.UpdatedAt).Take(Limit(a))
+            .Select(b => new { b.Id, b.Title, b.Topic, b.ProspectId, Business = b.Prospect != null ? b.Prospect.Name : null, b.Data, b.UpdatedAt })
+            .ToListAsync(ct);
+        return new
+        {
+            count = boards.Count,
+            diagrams = boards.Select(b => new
+            {
+                id = b.Id, title = b.Title, topic = b.Topic, businessId = b.ProspectId, business = b.Business,
+                blocks = BoardsController.CountNodes(b.Data), updatedAt = b.UpdatedAt,
+            }),
+        };
+    }
+
+    private async Task<string> ReadDiagram(Caller c, JsonObject a, CancellationToken ct)
+    {
+        var id = GuidArg(a, "id") ?? throw new ToolProblem("Give the diagram's id from list_diagrams.");
+        var board = await db.Boards.AsNoTracking().Include(b => b.Prospect).FirstOrDefaultAsync(b => b.Id == id && b.UserId == c.UserId, ct)
+                    ?? throw new ToolProblem("No diagram with that id: look it up with list_diagrams.");
+        var about = board.Prospect is { } p ? $"About the business: {p.Name} (businessId {p.Id})\n" : board.Topic is { } t ? $"Topic: {t}\n" : "";
+        return $"Diagram: {board.Title}\n{about}Last changed: {board.UpdatedAt:yyyy-MM-dd HH:mm} UTC\n\n{BoardsController.Outline(board.Data)}";
+    }
+
+    private async Task<object> SearchBusinesses(JsonObject a, CancellationToken ct)
+    {
+        var query = db.Prospects.AsNoTracking();
+        if (Str(a, "query") is { } words)
+        {
+            var w = words.ToLower();
+            query = query.Where(p => p.Name.ToLower().Contains(w) || (p.City != null && p.City.ToLower().Contains(w)));
+        }
+        if (Str(a, "status") is { } s)
+        {
+            if (!Enum.TryParse<ProspectStatus>(s, ignoreCase: true, out var status))
+                throw new ToolProblem($"status must be one of {string.Join(", ", Enum.GetNames<ProspectStatus>())}.");
+            query = query.Where(p => p.Status == status);
+        }
+        var list = await query.OrderByDescending(p => p.UpdatedAt).Take(Limit(a))
+            .Select(p => new
+            {
+                id = p.Id, name = p.Name, group = p.Group != null ? p.Group.Name : null, city = p.City, country = p.Country,
+                status = p.Status.ToString(), score = p.Score, website = p.Website, websiteState = p.WebsiteState.ToString(),
+                nextContactAt = p.NextContactAt, lastContactAt = p.LastContactAt, doNotContact = p.DoNotContact,
+            })
+            .ToListAsync(ct);
+        return new { count = list.Count, businesses = list };
+    }
+
+    private async Task<object> GetBusiness(Caller c, JsonObject a, CancellationToken ct)
+    {
+        var id = GuidArg(a, "id") ?? throw new ToolProblem("Give the business's id from search_businesses.");
+        var p = await db.Prospects.AsNoTracking().Include(x => x.Group).FirstOrDefaultAsync(x => x.Id == id, ct)
+                ?? throw new ToolProblem("No business with that id: look it up with search_businesses.");
+        var contacts = await db.ProspectContacts.AsNoTracking().Where(x => x.ProspectId == id)
+            .OrderByDescending(x => x.OccurredAt).Take(10)
+            .Select(x => new { when = x.OccurredAt, kind = x.Kind.ToString(), outcome = x.Outcome.ToString(), text = x.Text })
+            .ToListAsync(ct);
+        var notes = await db.Notes.AsNoTracking().Where(n => n.UserId == c.UserId && n.ProspectId == id && !n.IsArchived)
+            .OrderByDescending(n => n.CreatedAt).Take(20)
+            .Select(n => new { id = n.Id, text = n.Text, createdAt = n.CreatedAt })
+            .ToListAsync(ct);
+        var diagrams = await db.Boards.AsNoTracking().Where(b => b.UserId == c.UserId && b.ProspectId == id)
+            .OrderByDescending(b => b.UpdatedAt).Select(b => new { id = b.Id, title = b.Title }).ToListAsync(ct);
+        return new
+        {
+            id = p.Id, name = p.Name, group = p.Group?.Name, city = p.City, country = p.Country, language = p.Language,
+            status = p.Status.ToString(), score = p.Score, scoreNeed = p.ScoreNeed, scoreValue = p.ScoreValue, scoreReach = p.ScoreReach,
+            website = p.Website, websiteState = p.WebsiteState.ToString(), socialUrl = p.SocialUrl, contactPerson = p.ContactPerson,
+            rating = p.Rating, reviewCount = p.ReviewCount, source = p.Source, about = p.Notes,
+            doNotContact = p.DoNotContact, doNotContactReason = p.DoNotContactReason,
+            websiteCheck = p.AuditedAt is null ? null : new
+            {
+                checkedAt = p.AuditedAt, reachable = p.SiteReachable, https = p.Https, mobileFriendly = p.MobileFriendly,
+                onlineBooking = p.HasBooking, contactForm = p.HasContactForm, whatsApp = p.HasWhatsApp, copyrightYear = p.CopyrightYear,
+            },
+            contactCount = p.ContactCount, lastContactAt = p.LastContactAt, nextContactAt = p.NextContactAt,
+            lastContacts = contacts, myNotes = notes, myDiagrams = diagrams,
+        };
+    }
+
+    // ── Plumbing ──────────────────────────────────────────────────
+
+    // Hebrew, Russian and dashes stay as they are (an assistant reads the text; it is never put into a web page)
+    private static readonly JsonSerializerOptions JsonOut = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    /// <summary>The caller's key, or null when it is missing, unknown, or its owner's account is disabled.</summary>
+    private async Task<Caller?> Authenticate(CancellationToken ct)
+    {
+        var header = Request.Headers.Authorization.FirstOrDefault();
+        if (header is null || !header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) return null;
+        var key = header["Bearer ".Length..].Trim();
+        if (!key.StartsWith(AccessTokensController.Prefix, StringComparison.Ordinal) || key.Length > 100) return null;
+        var hash = AccessTokensController.HashOf(key);
+        var token = await db.AccessTokens.Include(t => t.User).FirstOrDefaultAsync(t => t.Hash == hash, ct);
+        if (token?.User is not { IsActive: true }) return null;
+        // When it was last used, to the minute (no write on every call)
+        if (token.LastUsedAt is null || DateTime.UtcNow - token.LastUsedAt > TimeSpan.FromMinutes(1))
+        {
+            token.LastUsedAt = DateTime.UtcNow;
+            await db.SaveChangesAsync(ct);
+        }
+        return new Caller(token.Id, token.UserId, token.CanWrite);
+    }
+
+    private static bool AllowedOrigin(string origin)
+    {
+        var frontend = Environment.GetEnvironmentVariable("FRONTEND_URL") ?? "http://localhost:3000";
+        return origin == frontend || origin is "http://localhost:3000" or "https://frontend-peach-mu-96.vercel.app";
+    }
+
+    private ContentResult Rpc(JsonNode body, int status = 200) =>
+        new() { Content = body.ToJsonString(JsonOut), ContentType = "application/json", StatusCode = status };
+
+    private static JsonObject Error(JsonNode? id, int code, string message) => new()
+    {
+        ["jsonrpc"] = "2.0",
+        ["id"] = id,
+        ["error"] = new JsonObject { ["code"] = code, ["message"] = message },
+    };
+
+    private static JsonObject ToolResult(string text, bool isError) => new()
+    {
+        ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = text }),
+        ["isError"] = isError,
+    };
+
+    private static JsonObject Tool(string name, string title, string description, bool readOnly,
+        params (string Name, JsonObject Schema, bool Required)[] args)
+    {
+        var properties = new JsonObject();
+        foreach (var arg in args) properties[arg.Name] = arg.Schema;
+        var required = new JsonArray();
+        foreach (var arg in args.Where(x => x.Required)) required.Add(arg.Name);
+        return new JsonObject
+        {
+            ["name"] = name,
+            ["title"] = title,
+            ["description"] = description,
+            ["inputSchema"] = new JsonObject { ["type"] = "object", ["properties"] = properties, ["required"] = required },
+            ["annotations"] = new JsonObject
+            {
+                ["title"] = title,
+                ["readOnlyHint"] = readOnly,
+                ["destructiveHint"] = false,
+                ["idempotentHint"] = readOnly,
+                ["openWorldHint"] = false,
+            },
+        };
+    }
+
+    private static JsonObject Text(string description) => new() { ["type"] = "string", ["description"] = description };
+    private static JsonObject Number(string description) => new() { ["type"] = "integer", ["description"] = description };
+    private static JsonObject Choice(string description, params string[] values) =>
+        new() { ["type"] = "string", ["description"] = description, ["enum"] = new JsonArray(values.Select(v => (JsonNode)v).ToArray()) };
+
+    /// <summary>A text argument, trimmed; null when missing or blank.</summary>
+    private static string? Str(JsonObject a, string name) =>
+        a[name] is JsonValue v && v.GetValueKind() == JsonValueKind.String && v.GetValue<string>().Trim() is { Length: > 0 } s ? s : null;
+
+    private static string? Topic(JsonObject a) => Str(a, "topic") is { } t ? Spaces().Replace(t, " ") : null;
+
+    private static Guid? GuidArg(JsonObject a, string name)
+    {
+        if (Str(a, name) is not { } s) return null;
+        return Guid.TryParse(s, out var g) ? g : throw new ToolProblem($"{name} is not an id: pass the id exactly as another tool gave it.");
+    }
+
+    private static int Limit(JsonObject a)
+    {
+        var limit = a["limit"] is JsonValue v && v.GetValueKind() == JsonValueKind.Number && v.TryGetValue<double>(out var d) ? (int)d : 20;
+        return Math.Clamp(limit, 1, MaxListed);
+    }
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex Spaces();
+
+    private sealed class RpcException(int code, string message) : Exception(message)
+    {
+        public int Code { get; } = code;
+    }
+
+    private sealed class ToolProblem(string message) : Exception(message);
+}

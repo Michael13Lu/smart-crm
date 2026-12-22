@@ -243,7 +243,7 @@ public partial class BoardsController(AppDbContext db, JobAnalyzers analyzers, L
         return null;
     }
 
-    private static int CountNodes(string data)
+    public static int CountNodes(string data)
     {
         try
         {
