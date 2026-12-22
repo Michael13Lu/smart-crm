@@ -41,6 +41,7 @@ public partial class McpController(AppDbContext db) : ControllerBase
         With a key that may write businesses: add candidates (add_businesses takes a whole list and never adds one twice),
         keep their stage and next step (update_business), and write down contacts he had (record_contact).
         get_today gives his whole day in one call; tasks are listed, added and completed with list_tasks, add_task, complete_task.
+        His freelance side can be read: clients (search_clients), his orders (list_orders) and listings Find work found (search_find_work).
         Nothing is ever sent to a business from here: he writes to them himself and decides.
         """;
 
@@ -175,6 +176,7 @@ public partial class McpController(AppDbContext db) : ControllerBase
             ("id", Text("The business's id from search_businesses."), true)),
         .. BusinessTools(),
         .. TaskTools(),
+        .. WorkTools(),
     ];
 
     private async Task<JsonNode> CallTool(Caller caller, JsonObject p, CancellationToken ct)
@@ -199,6 +201,9 @@ public partial class McpController(AppDbContext db) : ControllerBase
                 "add_task" => await AddTask(caller, args, ct),
                 "complete_task" => await CompleteTask(caller, args, ct),
                 "get_today" => await GetToday(caller, ct),
+                "search_clients" => await SearchClients(caller, args, ct),
+                "list_orders" => await ListOrders(caller, args, ct),
+                "search_find_work" => await SearchFindWork(caller, args, ct),
                 _ => throw new RpcException(-32602, $"Unknown tool: {name}"),
             };
             return ToolResult(result is string s ? s : JsonSerializer.Serialize(result, JsonOut), isError: false);
