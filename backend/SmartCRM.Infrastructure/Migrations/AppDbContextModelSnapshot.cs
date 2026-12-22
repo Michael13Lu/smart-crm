@@ -1809,6 +1809,9 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.Property<Guid?>("RelatedProjectId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("RelatedProspectId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasColumnType("text");
@@ -1830,6 +1833,8 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.HasIndex("RelatedLeadId");
 
                     b.HasIndex("RelatedProjectId");
+
+                    b.HasIndex("RelatedProspectId");
 
                     b.ToTable("Tasks");
                 });
@@ -2185,6 +2190,11 @@ namespace SmartCRM.Infrastructure.Migrations
                         .HasForeignKey("RelatedProjectId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("SmartCRM.Core.Entities.Prospect", "RelatedProspect")
+                        .WithMany()
+                        .HasForeignKey("RelatedProspectId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.Navigation("AssignedTo");
 
                     b.Navigation("RelatedDeal");
@@ -2192,6 +2202,8 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.Navigation("RelatedLead");
 
                     b.Navigation("RelatedProject");
+
+                    b.Navigation("RelatedProspect");
                 });
 
             modelBuilder.Entity("SmartCRM.Core.Entities.WorkTimer", b =>

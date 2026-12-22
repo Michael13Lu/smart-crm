@@ -15,6 +15,7 @@ public class TaskRepository(AppDbContext context)
             .Include(t => t.RelatedLead)
             .Include(t => t.RelatedDeal)
             .Include(t => t.RelatedProject)
+            .Include(t => t.RelatedProspect)
             .OrderBy(t => t.DueDate)
             .ThenByDescending(t => t.Priority)
             .ToListAsync();
@@ -25,6 +26,7 @@ public class TaskRepository(AppDbContext context)
             .Include(t => t.RelatedLead)
             .Include(t => t.RelatedDeal)
             .Include(t => t.RelatedProject)
+            .Include(t => t.RelatedProspect)
             .FirstOrDefaultAsync(t => t.Id == id);
 
     public async Task<IEnumerable<TaskItem>> GetByAssignedUserAsync(string userId) =>
@@ -33,6 +35,7 @@ public class TaskRepository(AppDbContext context)
             .Include(t => t.RelatedLead)
             .Include(t => t.RelatedDeal)
             .Include(t => t.RelatedProject)
+            .Include(t => t.RelatedProspect)
             .Where(t => t.AssignedToId == userId)
             .ToListAsync();
 

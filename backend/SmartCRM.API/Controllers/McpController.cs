@@ -40,6 +40,7 @@ public partial class McpController(AppDbContext db) : ControllerBase
         Ids from one tool can be passed to another (businessId, diagram id).
         With a key that may write businesses: add candidates (add_businesses takes a whole list and never adds one twice),
         keep their stage and next step (update_business), and write down contacts he had (record_contact).
+        get_today gives his whole day in one call; tasks are listed, added and completed with list_tasks, add_task, complete_task.
         Nothing is ever sent to a business from here: he writes to them himself and decides.
         """;
 
@@ -173,6 +174,7 @@ public partial class McpController(AppDbContext db) : ControllerBase
             readOnly: true,
             ("id", Text("The business's id from search_businesses."), true)),
         .. BusinessTools(),
+        .. TaskTools(),
     ];
 
     private async Task<JsonNode> CallTool(Caller caller, JsonObject p, CancellationToken ct)
@@ -193,6 +195,10 @@ public partial class McpController(AppDbContext db) : ControllerBase
                 "add_businesses" => await AddBusinesses(caller, args, ct),
                 "update_business" => await UpdateBusiness(caller, args, ct),
                 "record_contact" => await RecordContact(caller, args, ct),
+                "list_tasks" => await ListTasks(caller, args, ct),
+                "add_task" => await AddTask(caller, args, ct),
+                "complete_task" => await CompleteTask(caller, args, ct),
+                "get_today" => await GetToday(caller, ct),
                 _ => throw new RpcException(-32602, $"Unknown tool: {name}"),
             };
             return ToolResult(result is string s ? s : JsonSerializer.Serialize(result, JsonOut), isError: false);

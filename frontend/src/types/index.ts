@@ -76,6 +76,8 @@ export interface Task {
   relatedLead?: { id: string; name: string };
   relatedDeal?: { id: string; name: string };
   relatedProject?: { id: string; name: string };
+  /** The business in the outreach funnel the task is about. */
+  relatedProspect?: { id: string; name: string } | null;
   createdAt: string;
   updatedAt: string;
 }

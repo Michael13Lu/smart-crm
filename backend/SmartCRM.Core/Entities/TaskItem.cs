@@ -35,6 +35,10 @@ public class TaskItem
     public Guid? RelatedProjectId { get; set; }
     public Project? RelatedProject { get; set; }
 
+    /// <summary>The business in the outreach funnel this task is about (a meeting's next step, a follow-up).</summary>
+    public Guid? RelatedProspectId { get; set; }
+    public Prospect? RelatedProspect { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }

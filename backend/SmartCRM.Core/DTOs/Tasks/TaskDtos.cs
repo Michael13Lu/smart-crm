@@ -15,7 +15,8 @@ public record TaskDto(
     TaskRelatedDto? RelatedDeal,
     TaskRelatedDto? RelatedProject,
     DateTime CreatedAt,
-    DateTime UpdatedAt
+    DateTime UpdatedAt,
+    TaskRelatedDto? RelatedProspect = null
 );
 
 public record TaskRelatedDto(Guid Id, string Name);

@@ -137,6 +137,9 @@ function TaskRow({ task, onCycle, onEdit, onDelete, isManager }: TaskRowProps) {
               Order: {task.relatedProject.name}
             </Link>
           )}
+          {task.relatedProspect && (
+            <span className="text-xs text-gray-400 truncate">Business: {task.relatedProspect.name}</span>
+          )}
           {task.relatedLead && (
             <span className="text-xs text-gray-400 truncate">Lead: {task.relatedLead.name}</span>
           )}

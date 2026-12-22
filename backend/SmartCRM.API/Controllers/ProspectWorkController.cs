@@ -358,6 +358,7 @@ public class ProspectWorkController(AppDbContext db) : ControllerBase
             task.Description = $"Next step after the meeting on {When(m.StartsAt)}." + (m.Agreements is null ? "" : "\nAgreed: " + m.Agreements);
             task.DueDate = due;
             task.RelatedLeadId = p.LeadId;
+            task.RelatedProspectId = p.Id;
             task.Status = Core.Entities.TaskStatus.Pending;
             task.UpdatedAt = now;
             if (!p.DoNotContact) p.NextContactAt = due;

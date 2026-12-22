@@ -159,7 +159,7 @@ public partial class McpController
         var byId = rows.ToDictionary(p => p.Id, p => (p.Name, p.DoNotContact, Status: p.Status.ToString()));
         var byPlace = rows.Where(p => p.PlaceId != null).ToDictionary(p => p.PlaceId!, p => p.Id);
         var keysInCall = new HashSet<string>();
-        var earlier = await IdempotentAnswers(c, parsed.Select(x => x.item?.IdempotencyKey), ct);
+        var earlier = await IdempotentAnswers(c, "add_business", parsed.Select(x => x.item?.IdempotencyKey), ct);
 
         for (var i = 0; i < parsed.Count; i++)
         {
@@ -267,13 +267,13 @@ public partial class McpController
 
     private static bool Differ(string? x, string? y) => x is not null && y is not null && x != y;
 
-    /// <summary>Earlier answers of this key for these idempotency keys.</summary>
-    private async Task<Dictionary<string, JsonNode>> IdempotentAnswers(Caller c, IEnumerable<string?> keys, CancellationToken ct)
+    /// <summary>Earlier answers of this key and tool for these idempotency keys.</summary>
+    private async Task<Dictionary<string, JsonNode>> IdempotentAnswers(Caller c, string tool, IEnumerable<string?> keys, CancellationToken ct)
     {
         var wanted = keys.OfType<string>().Distinct().ToList();
         if (wanted.Count == 0) return [];
         var rows = await db.AssistantActions.AsNoTracking()
-            .Where(x => x.TokenId == c.TokenId && x.Tool == "add_business" && x.IdempotencyKey != null && wanted.Contains(x.IdempotencyKey))
+            .Where(x => x.TokenId == c.TokenId && x.Tool == tool && x.IdempotencyKey != null && wanted.Contains(x.IdempotencyKey))
             .Select(x => new { x.IdempotencyKey, x.Result }).ToListAsync(ct);
         return rows.Where(x => x.Result is not null)
             .ToDictionary(x => x.IdempotencyKey!, x => JsonNode.Parse(x.Result!)!);

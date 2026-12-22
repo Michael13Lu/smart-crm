@@ -153,6 +153,7 @@ public class TasksController(
         RelatedDeal: t.RelatedDeal is null ? null : new TaskRelatedDto(t.RelatedDeal.Id, t.RelatedDeal.Title),
         RelatedProject: t.RelatedProject is null ? null : new TaskRelatedDto(t.RelatedProject.Id, t.RelatedProject.Title),
         CreatedAt: t.CreatedAt,
-        UpdatedAt: t.UpdatedAt
+        UpdatedAt: t.UpdatedAt,
+        RelatedProspect: t.RelatedProspect is null ? null : new TaskRelatedDto(t.RelatedProspect.Id, t.RelatedProspect.Name)
     );
 }

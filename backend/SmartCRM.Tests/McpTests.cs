@@ -143,9 +143,10 @@ public class McpTests(CrmApp app) : IClassFixture<CrmApp>
 
         var tools = (await Rpc(assistant, "tools/list")).GetProperty("result").GetProperty("tools").EnumerateArray()
             .ToDictionary(t => t.GetProperty("name").GetString()!);
-        Assert.Equal(["add_business", "add_businesses", "add_note", "get_business", "list_diagrams", "read_diagram", "record_contact",
-            "search_businesses", "search_notes", "update_business"], tools.Keys.Order());
-        foreach (var write in new[] { "add_business", "add_businesses", "update_business", "record_contact" })
+        Assert.Equal(["add_business", "add_businesses", "add_note", "add_task", "complete_task", "get_business", "get_today", "list_diagrams",
+            "list_tasks", "read_diagram", "record_contact", "search_businesses", "search_notes", "update_business"], tools.Keys.Order());
+        Assert.True(tools["get_today"].GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean());
+        foreach (var write in new[] { "add_business", "add_businesses", "update_business", "record_contact", "add_task", "complete_task" })
         {
             Assert.False(tools[write].GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean());
             Assert.False(tools[write].GetProperty("annotations").GetProperty("destructiveHint").GetBoolean());
