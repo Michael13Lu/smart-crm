@@ -195,6 +195,7 @@ public class McpGroupTests(CrmApp app) : IClassFixture<CrmApp>
                      ("update_business", new { id = Guid.NewGuid().ToString(), city = "Haifa" }),
                      ("record_contact", new { businessId = Guid.NewGuid().ToString(), channel = "phone", summary = "Hi" }),
                      ("add_task", new { title = "Viewer task" }),
+                     ("save_outreach_draft", new { businessId = Guid.NewGuid().ToString(), text = "Hi" }),
                  })
         {
             var (_, text, failed) = await Call(key, tool, args);

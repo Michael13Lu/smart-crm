@@ -1427,6 +1427,49 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.ToTable("ProspectContacts");
                 });
 
+            modelBuilder.Entity("SmartCRM.Core.Entities.ProspectDraft", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AuthorName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Language")
+                        .IsRequired()
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)");
+
+                    b.Property<Guid>("ProspectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProspectId", "Channel")
+                        .IsUnique();
+
+                    b.ToTable("ProspectDrafts");
+                });
+
             modelBuilder.Entity("SmartCRM.Core.Entities.ProspectGroup", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2146,6 +2189,17 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.Navigation("Prospect");
                 });
 
+            modelBuilder.Entity("SmartCRM.Core.Entities.ProspectDraft", b =>
+                {
+                    b.HasOne("SmartCRM.Core.Entities.Prospect", "Prospect")
+                        .WithMany("Drafts")
+                        .HasForeignKey("ProspectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Prospect");
+                });
+
             modelBuilder.Entity("SmartCRM.Core.Entities.ProspectMeeting", b =>
                 {
                     b.HasOne("SmartCRM.Core.Entities.Prospect", "Prospect")
@@ -2268,6 +2322,8 @@ namespace SmartCRM.Infrastructure.Migrations
             modelBuilder.Entity("SmartCRM.Core.Entities.Prospect", b =>
                 {
                     b.Navigation("Contacts");
+
+                    b.Navigation("Drafts");
 
                     b.Navigation("Meetings");
                 });

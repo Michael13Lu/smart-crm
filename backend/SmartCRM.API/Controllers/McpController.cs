@@ -43,6 +43,8 @@ public partial class McpController(AppDbContext db) : ControllerBase
         get_today gives his whole day in one call; tasks are listed, added and completed with list_tasks, add_task, complete_task.
         His freelance side can be read: clients (search_clients), his orders (list_orders) and listings Find work found (search_find_work).
         Businesses belong to groups (niches); list_groups shows them with their offers, add_group adds a new one before businesses are added to it.
+        get_outreach_queue says who to write to today; save_outreach_draft leaves a personal message in the business's card.
+        Messages are never sent by Smart CRM: the user sends them himself, then the contact is written down with record_contact.
         Nothing is ever sent to a business from here: he writes to them himself and decides.
         """;
 
@@ -180,6 +182,7 @@ public partial class McpController(AppDbContext db) : ControllerBase
         .. TaskTools(),
         .. WorkTools(),
         .. GroupTools(),
+        .. OutreachTools(),
     ];
 
     private async Task<JsonNode> CallTool(Caller caller, JsonObject p, CancellationToken ct)
@@ -209,6 +212,8 @@ public partial class McpController(AppDbContext db) : ControllerBase
                 "search_find_work" => await SearchFindWork(caller, args, ct),
                 "list_groups" => await ListGroups(args, ct),
                 "add_group" => await AddGroup(caller, args, ct),
+                "get_outreach_queue" => await GetOutreachQueue(caller, args, ct),
+                "save_outreach_draft" => await SaveOutreachDraft(caller, args, ct),
                 _ => throw new RpcException(-32602, $"Unknown tool: {name}"),
             };
             return ToolResult(result is string s ? s : JsonSerializer.Serialize(result, JsonOut), isError: false);
@@ -370,6 +375,9 @@ public partial class McpController(AppDbContext db) : ControllerBase
             .ToListAsync(ct);
         var diagrams = await db.Boards.AsNoTracking().Where(b => b.UserId == c.UserId && b.ProspectId == id)
             .OrderByDescending(b => b.UpdatedAt).Select(b => new { id = b.Id, title = b.Title }).ToListAsync(ct);
+        var drafts = await db.ProspectDrafts.AsNoTracking().Where(d => d.ProspectId == id).OrderByDescending(d => d.UpdatedAt)
+            .Select(d => new { channel = d.Channel, language = d.Language, text = d.Text, savedAt = d.UpdatedAt, by = d.AuthorName })
+            .ToListAsync(ct);
         return new
         {
             id = p.Id, name = p.Name, group = p.Group?.Name, city = p.City, country = p.Country, language = p.Language,
@@ -384,7 +392,7 @@ public partial class McpController(AppDbContext db) : ControllerBase
                 onlineBooking = p.HasBooking, contactForm = p.HasContactForm, whatsApp = p.HasWhatsApp, copyrightYear = p.CopyrightYear,
             },
             contactCount = p.ContactCount, lastContactAt = p.LastContactAt, nextContactAt = p.NextContactAt,
-            lastContacts = contacts, myNotes = notes, myDiagrams = diagrams,
+            lastContacts = contacts, drafts, myNotes = notes, myDiagrams = diagrams,
         };
     }
 

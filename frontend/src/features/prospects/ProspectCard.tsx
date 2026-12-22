@@ -11,6 +11,7 @@ import {
 } from "@/services/prospects.service";
 import { apiError } from "@/services/projects.service";
 import { ProspectForm } from "./ProspectForm";
+import { AssistantDrafts } from "./AssistantDrafts";
 import { FINDING_LABEL, OUTCOME_LABEL, OUTCOME_STYLE, STATUS_LABEL, STATUS_STYLE, scoreStyle } from "./constants";
 import { israelDateTime } from "@/lib/israelTime";
 
@@ -222,6 +223,8 @@ export function ProspectCard({ prospect: p, groups, now, canEdit, onChanged, onR
       </div>
 
       {error && <p className="text-sm text-red-700 mt-2">{error}</p>}
+
+      {(p.draftCount ?? 0) > 0 && <AssistantDrafts prospect={p} canEdit={canEdit} />}
 
       {message !== null && (
         <div className="mt-3 border border-gray-100 rounded-lg p-3 bg-gray-50 space-y-2">

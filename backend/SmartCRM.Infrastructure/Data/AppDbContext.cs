@@ -23,6 +23,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<ProspectGroup> ProspectGroups => Set<ProspectGroup>();
     public DbSet<ProspectContact> ProspectContacts => Set<ProspectContact>();
     public DbSet<ProspectMeeting> ProspectMeetings => Set<ProspectMeeting>();
+    public DbSet<ProspectDraft> ProspectDrafts => Set<ProspectDraft>();
     public DbSet<ServiceOffer> ServiceOffers => Set<ServiceOffer>();
     public DbSet<PlacesUsage> PlacesUsage => Set<PlacesUsage>();
     public DbSet<PlacesSettings> PlacesSettings => Set<PlacesSettings>();
@@ -246,6 +247,16 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.HasIndex(x => new { x.Status, x.NextContactAt });
             e.HasOne(x => x.Lead).WithMany().HasForeignKey(x => x.LeadId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne(x => x.Group).WithMany(g => g.Prospects).HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        builder.Entity<ProspectDraft>(e =>
+        {
+            e.Property(x => x.Channel).HasMaxLength(20).IsRequired();
+            e.Property(x => x.Language).HasMaxLength(2).IsRequired();
+            e.Property(x => x.Text).HasMaxLength(ProspectDraft.MaxText).IsRequired();
+            e.Property(x => x.AuthorName).HasMaxLength(100).IsRequired();
+            e.HasIndex(x => new { x.ProspectId, x.Channel }).IsUnique();
+            e.HasOne(x => x.Prospect).WithMany(p => p.Drafts).HasForeignKey(x => x.ProspectId).OnDelete(DeleteBehavior.Cascade);
         });
 
         builder.Entity<ProspectGroup>(e =>

@@ -115,7 +115,31 @@ public class Prospect
 
     public ICollection<ProspectContact> Contacts { get; set; } = [];
     public ICollection<ProspectMeeting> Meetings { get; set; } = [];
+    public ICollection<ProspectDraft> Drafts { get; set; } = [];
 
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>
+/// A personal message an AI assistant prepared for a business, one per channel: the user reads it in the business's card,
+/// copies it and sends it himself. Saving a draft is not a contact: the status and the follow-up date stay as they were.
+/// </summary>
+public class ProspectDraft
+{
+    public static readonly string[] Channels = ["whatsapp", "email", "facebook", "instagram", "other"];
+    public const int MaxText = 2000;
+
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid ProspectId { get; set; }
+    public Prospect? Prospect { get; set; }
+    /// <summary>whatsapp, email, facebook, instagram or other.</summary>
+    public string Channel { get; set; } = "whatsapp";
+    /// <summary>"he", "ru" or "en".</summary>
+    public string Language { get; set; } = "he";
+    public string Text { get; set; } = string.Empty;
+    /// <summary>Who prepared it: "Muse (AI assistant)".</summary>
+    public string AuthorName { get; set; } = string.Empty;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }

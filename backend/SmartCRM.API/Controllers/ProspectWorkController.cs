@@ -52,6 +52,8 @@ public record FunnelDto(FunnelRowDto All, List<FunnelRowDto> ByGroup, List<Score
 /// Working with a business after it is found: the communication log, "do not contact", meetings
 /// (prepared before, summed up after), the suggested score and the funnel. Nothing is sent to the business from here.
 /// </summary>
+public record ProspectDraftDto(Guid Id, string Channel, string Language, string Text, string AuthorName, DateTime UpdatedAt);
+
 [ApiController]
 [Route("api/prospects")]
 [Authorize]
@@ -64,6 +66,26 @@ public class ProspectWorkController(AppDbContext db) : ControllerBase
 
     private async Task<string> CurrentUserNameAsync() =>
         (await db.Users.AsNoTracking().Where(u => u.Id == CurrentUserId).Select(u => u.FullName).FirstOrDefaultAsync())?.Trim() ?? "";
+
+    // ---------- Drafts prepared by AI assistants ----------
+
+    /// <summary>The messages assistants prepared for this business, one per channel, newest first. Never sent by the CRM.</summary>
+    [HttpGet("{id:guid}/drafts")]
+    public async Task<ActionResult<IEnumerable<ProspectDraftDto>>> Drafts(Guid id, CancellationToken ct)
+    {
+        if (!await db.Prospects.AnyAsync(p => p.Id == id, ct)) return NotFound();
+        return Ok(await db.ProspectDrafts.AsNoTracking().Where(d => d.ProspectId == id).OrderByDescending(d => d.UpdatedAt)
+            .Select(d => new ProspectDraftDto(d.Id, d.Channel, d.Language, d.Text, d.AuthorName, d.UpdatedAt)).ToListAsync(ct));
+    }
+
+    /// <summary>Throws a draft away (sent, or not wanted).</summary>
+    [HttpDelete("{id:guid}/drafts/{draftId:guid}")]
+    [Authorize(Roles = "Admin,Manager")]
+    public async Task<IActionResult> DeleteDraft(Guid id, Guid draftId, CancellationToken ct)
+    {
+        var deleted = await db.ProspectDrafts.Where(d => d.Id == draftId && d.ProspectId == id).ExecuteDeleteAsync(ct);
+        return deleted == 0 ? NotFound() : NoContent();
+    }
 
     // ---------- Communication log ----------
 

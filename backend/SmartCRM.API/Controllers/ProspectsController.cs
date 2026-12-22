@@ -20,7 +20,8 @@ public record ProspectDto(
     int? Score, WebsiteState WebsiteState, DateTime? WebsiteSearchedAt, string? WebsiteSearchNote,
     int? ScoreNeed, int? ScoreValue, int? ScoreReach, decimal? Rating, int? ReviewCount,
     bool DoNotContact, string? DoNotContactReason, DateTime? DoNotContactAt,
-    DateTime? NextMeetingAt, ContactOutcome? LastOutcome, string? PlaceId, string? Country, string? Problem, string? Offer);
+    DateTime? NextMeetingAt, ContactOutcome? LastOutcome, string? PlaceId, string? Country, string? Problem, string? Offer,
+    int DraftCount = 0);
 
 /// <param name="NoWebsite">With an empty Website: true = looked for a site and found none, false = not looked yet,
 /// null = keep what is known (a new business: not looked yet).</param>
@@ -575,7 +576,7 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
     }
 
     /// <summary>What the card shows from the log and the meetings: the next planned meeting and the latest answer.</summary>
-    private sealed record Extras(DateTime? NextMeetingAt, ContactOutcome? LastOutcome);
+    private sealed record Extras(DateTime? NextMeetingAt, ContactOutcome? LastOutcome, int DraftCount);
 
     private async Task<Dictionary<Guid, Extras>> ExtrasAsync(List<Guid> ids)
     {
@@ -589,9 +590,13 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
                 .Select(c => new { c.ProspectId, c.Outcome, c.OccurredAt }).ToListAsync())
             .GroupBy(c => c.ProspectId)
             .ToDictionary(g => g.Key, g => g.OrderByDescending(c => c.OccurredAt).First().Outcome);
+        var drafts = await db.ProspectDrafts.AsNoTracking().Where(d => ids.Contains(d.ProspectId))
+            .GroupBy(d => d.ProspectId).Select(g => new { g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.Key, x => x.Count);
         return ids.Distinct().ToDictionary(id => id, id => new Extras(
             meetings.TryGetValue(id, out var at) ? at : null,
-            outcomes.TryGetValue(id, out var o) ? o : null));
+            outcomes.TryGetValue(id, out var o) ? o : null,
+            drafts.GetValueOrDefault(id)));
     }
 
     private async Task<ProspectDto> DtoAsync(Prospect p) =>
@@ -605,5 +610,5 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         p.WebsiteState, p.WebsiteSearchedAt, p.WebsiteSearchNote,
         p.ScoreNeed, p.ScoreValue, p.ScoreReach, p.Rating, p.ReviewCount,
         p.DoNotContact, p.DoNotContactReason, p.DoNotContactAt,
-        x?.NextMeetingAt, x?.LastOutcome, p.PlaceId, p.Country, p.Problem, p.Offer);
+        x?.NextMeetingAt, x?.LastOutcome, p.PlaceId, p.Country, p.Problem, p.Offer, x?.DraftCount ?? 0);
 }

@@ -13,6 +13,22 @@ public static class OutreachRules
     /// <summary>"Not now": ask again in about a month.</summary>
     public const int NotNowDays = 30;
 
+    /// <summary>
+    /// The number for a wa.me link, or null. In Israel only a mobile number (05…) has WhatsApp; abroad a number written
+    /// with its country code (+44…) is taken as it is.
+    /// </summary>
+    public static string? WhatsAppNumber(string? phone, string? country)
+    {
+        var raw = (phone ?? "").Trim();
+        var digits = new string(raw.Where(char.IsDigit).ToArray());
+        if (Countries.IsIsrael(country) || digits.StartsWith("972"))
+        {
+            if (digits.StartsWith("972")) digits = "0" + digits[3..];
+            return digits.StartsWith("05") && digits.Length == 10 ? "972" + digits[1..] : null;
+        }
+        return raw.StartsWith('+') && digits.Length is >= 8 and <= 15 ? digits : null;
+    }
+
     public static bool ReachesThem(ContactKind kind) => kind is ContactKind.Message or ContactKind.Call or ContactKind.Visit;
 
     /// <param name="planFollowUp">false = leave the next contact date as it is.</param>

@@ -10,6 +10,16 @@ export type ContactKind = "Message" | "Call" | "Visit" | "Meeting" | "Note";
 export type ContactOutcome = "None" | "NoAnswer" | "Replied" | "Interested" | "NotNow" | "Refused";
 export type MeetingState = "Scheduled" | "Held" | "Cancelled" | "NoShow";
 
+export interface ProspectDraft {
+  id: string;
+  channel: "whatsapp" | "email" | "facebook" | "instagram" | "other";
+  language: ProspectLanguage;
+  text: string;
+  /** "Muse (AI assistant)". */
+  authorName: string;
+  updatedAt: string;
+}
+
 export interface Prospect {
   id: string;
   name: string;
@@ -36,6 +46,8 @@ export interface Prospect {
   problem?: string | null;
   /** What to offer this business in particular (a note for the user; drafted messages use the group's offer). */
   offer?: string | null;
+  /** How many messages AI assistants prepared for this business (one per channel). */
+  draftCount?: number;
   /** How promising, 0–100, from the user's own research. */
   score?: number | null;
   auditedAt?: string | null;
@@ -328,6 +340,14 @@ export const prospectsService = {
   async funnel(): Promise<Funnel> {
     const { data } = await api.get<Funnel>("/api/prospects/funnel");
     return data;
+  },
+  /** Messages AI assistants prepared for this business, newest first. The CRM never sends them. */
+  async drafts(id: string): Promise<ProspectDraft[]> {
+    const { data } = await api.get<ProspectDraft[]>(`/api/prospects/${id}/drafts`);
+    return data;
+  },
+  async removeDraft(id: string, draftId: string): Promise<void> {
+    await api.delete(`/api/prospects/${id}/drafts/${draftId}`);
   },
   async makeClient(id: string): Promise<Prospect> {
     const { data } = await api.post<Prospect>(`/api/prospects/${id}/client`);
