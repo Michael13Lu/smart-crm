@@ -467,41 +467,12 @@ public class ProspectWorkController(AppDbContext db) : ControllerBase
         return MeetingPrep.Build(p, log, catalogue, lang, await CurrentUserNameAsync(), DateTime.UtcNow);
     }
 
-    private async Task AddSystemEntryAsync(Guid prospectId, ContactKind kind, string text, DateTime now, Guid? meetingId = null)
-    {
-        db.ProspectContacts.Add(new ProspectContact
-        {
-            ProspectId = prospectId, Kind = kind, Text = text.Length > 2000 ? text[..2000] : text, OccurredAt = now, Automatic = true,
-            MeetingId = meetingId, CreatedById = CurrentUserId, CreatedByName = await CurrentUserNameAsync(),
-        });
-    }
+    private async Task AddSystemEntryAsync(Guid prospectId, ContactKind kind, string text, DateTime now, Guid? meetingId = null) =>
+        ProspectLog.AddSystemEntry(db, prospectId, kind, text, now, CurrentUserId, await CurrentUserNameAsync(), meetingId);
 
-    /// <summary>
-    /// After a refusal nothing may remind me to write to them: planned meetings are cancelled, and the open
-    /// next-step tasks from earlier meetings are closed (tasks have no "cancelled" state, so: done, with a note).
-    /// </summary>
-    private async Task CancelOpenMeetingsAsync(Prospect p, string reason, DateTime now)
-    {
-        var open = await db.ProspectMeetings.Where(m => m.ProspectId == p.Id && m.State == MeetingState.Scheduled).ToListAsync();
-        foreach (var m in open)
-        {
-            m.State = MeetingState.Cancelled;
-            m.UpdatedAt = now;
-            await AddSystemEntryAsync(p.Id, ContactKind.Meeting, $"Meeting cancelled ({When(m.StartsAt)}): {reason}", now, m.Id);
-        }
-
-        var taskIds = await db.ProspectMeetings.Where(m => m.ProspectId == p.Id && m.NextStepTaskId != null)
-            .Select(m => m.NextStepTaskId!.Value).ToListAsync();
-        if (taskIds.Count == 0) return;
-        var tasks = await db.Tasks.Where(t => taskIds.Contains(t.Id) && t.Status != Core.Entities.TaskStatus.Done).ToListAsync();
-        foreach (var t in tasks)
-        {
-            t.Status = Core.Entities.TaskStatus.Done;
-            t.Description = (t.Description is null ? "" : t.Description + "\n") + $"Closed {When(now)}: {reason}";
-            t.UpdatedAt = now;
-            await AddSystemEntryAsync(p.Id, ContactKind.Note, $"Task closed: {t.Title}", now, null);
-        }
-    }
+    /// <summary>After a refusal: planned meetings cancelled, open next-step tasks closed (see ProspectLog).</summary>
+    private async Task CancelOpenMeetingsAsync(Prospect p, string reason, DateTime now) =>
+        await ProspectLog.CancelOpenMeetingsAsync(db, p, reason, now, CurrentUserId, await CurrentUserNameAsync());
 
     private static string? MeetingError(DateTime startsUtc, int? duration)
     {

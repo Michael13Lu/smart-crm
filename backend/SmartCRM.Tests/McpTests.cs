@@ -9,7 +9,8 @@ namespace SmartCRM.Tests;
 /// <summary>The MCP server at /mcp: personal keys, the JSON-RPC handshake and the tools an assistant calls.</summary>
 public class McpTests(CrmApp app) : IClassFixture<CrmApp>
 {
-    private record TokenInfo(Guid Id, string Name, string Hint, bool CanWrite, DateTime? LastUsedAt);
+    private record Rights(bool Notes, bool Businesses, bool Tasks);
+    private record TokenInfo(Guid Id, string Name, string Hint, Rights Rights, DateTime? LastUsedAt);
     private record CreatedToken(TokenInfo Info, string Token);
     private record ProspectDto(Guid Id, string Name);
     private record BoardDto(Guid Id, string Title);
@@ -17,9 +18,9 @@ public class McpTests(CrmApp app) : IClassFixture<CrmApp>
 
     private static string Unique(string s) => $"{s} {Guid.NewGuid():N}"[..(s.Length + 9)];
 
-    private async Task<string> NewKey(HttpClient owner, bool canWrite = false, string name = "Claude Code")
+    private async Task<string> NewKey(HttpClient owner, bool notes = false, bool businesses = false, string name = "Claude Code")
     {
-        var res = await owner.PostJson("/api/tokens", new { name, canWrite });
+        var res = await owner.PostJson("/api/tokens", new { name, rights = new { notes, businesses, tasks = false } });
         Assert.Equal(HttpStatusCode.Created, res.StatusCode);
         return (await res.Read<CreatedToken>()).Token;
     }
@@ -62,7 +63,7 @@ public class McpTests(CrmApp app) : IClassFixture<CrmApp>
         Assert.StartsWith("scrm_", created.Token);
         Assert.Equal("Muse", created.Info.Name);
         Assert.Equal(created.Token[^4..], created.Info.Hint);
-        Assert.False(created.Info.CanWrite);
+        Assert.Equal(new Rights(false, false, false), created.Info.Rights); // a new key only reads
 
         var listed = await manager.GetStringAsync("/api/tokens");
         Assert.Contains(created.Info.Hint, listed);
@@ -142,7 +143,15 @@ public class McpTests(CrmApp app) : IClassFixture<CrmApp>
 
         var tools = (await Rpc(assistant, "tools/list")).GetProperty("result").GetProperty("tools").EnumerateArray()
             .ToDictionary(t => t.GetProperty("name").GetString()!);
-        Assert.Equal(["add_note", "get_business", "list_diagrams", "read_diagram", "search_businesses", "search_notes"], tools.Keys.Order());
+        Assert.Equal(["add_business", "add_businesses", "add_note", "get_business", "list_diagrams", "read_diagram", "record_contact",
+            "search_businesses", "search_notes", "update_business"], tools.Keys.Order());
+        foreach (var write in new[] { "add_business", "add_businesses", "update_business", "record_contact" })
+        {
+            Assert.False(tools[write].GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean());
+            Assert.False(tools[write].GetProperty("annotations").GetProperty("destructiveHint").GetBoolean());
+        }
+        Assert.Equal("object", tools["add_businesses"].GetProperty("inputSchema").GetProperty("properties")
+            .GetProperty("businesses").GetProperty("items").GetProperty("type").GetString());
         Assert.False(tools["add_note"].GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean());
         Assert.True(tools["read_diagram"].GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean());
         Assert.Equal("text", tools["add_note"].GetProperty("inputSchema").GetProperty("required")[0].GetString());
@@ -215,9 +224,9 @@ public class McpTests(CrmApp app) : IClassFixture<CrmApp>
         // A reading key cannot write; a writing key adds to the Inbox
         var (refused, notAllowed) = await Call(readOnly, "add_note", new { text = "From Claude" });
         Assert.True(notAllowed);
-        Assert.Contains("can only read", refused);
+        Assert.Contains("may not add notes", refused);
 
-        var writer = Assistant(await NewKey(manager, canWrite: true));
+        var writer = Assistant(await NewKey(manager, notes: true));
         var (saved, failed) = await Call(writer, "add_note", new { text = "  Call the clinic manager on Sunday  " });
         Assert.False(failed);
         Assert.Contains("in the Inbox", saved);

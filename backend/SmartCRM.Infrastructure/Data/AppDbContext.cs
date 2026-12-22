@@ -31,6 +31,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Note> Notes => Set<Note>();
     public DbSet<Board> Boards => Set<Board>();
     public DbSet<AccessToken> AccessTokens => Set<AccessToken>();
+    public DbSet<AssistantAction> AssistantActions => Set<AssistantAction>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -227,6 +228,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.WebsiteSearchNote).HasMaxLength(100);
             e.Property(x => x.Email).HasMaxLength(200);
             e.Property(x => x.SocialUrl).HasMaxLength(500);
+            e.Property(x => x.Problem).HasMaxLength(1000);
+            e.Property(x => x.Offer).HasMaxLength(1000);
             e.Property(x => x.ContactPerson).HasMaxLength(150);
             e.Property(x => x.Language).HasMaxLength(2);
             e.Property(x => x.Source).HasMaxLength(100);
@@ -293,6 +296,22 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.HasIndex(x => x.Hash).IsUnique();
             e.HasIndex(x => x.UserId);
             e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // What assistants changed through MCP. Stays when the key is revoked; goes with the user.
+        builder.Entity<AssistantAction>(e =>
+        {
+            e.Property(x => x.UserId).IsRequired();
+            e.Property(x => x.TokenName).HasMaxLength(60).IsRequired();
+            e.Property(x => x.Tool).HasMaxLength(40).IsRequired();
+            e.Property(x => x.ObjectType).HasMaxLength(20).IsRequired();
+            e.Property(x => x.ObjectName).HasMaxLength(200).IsRequired();
+            e.Property(x => x.Summary).HasMaxLength(300).IsRequired();
+            e.Property(x => x.IdempotencyKey).HasMaxLength(100);
+            e.HasIndex(x => new { x.UserId, x.CreatedAt });
+            e.HasIndex(x => new { x.TokenId, x.Tool, x.IdempotencyKey }).IsUnique().HasFilter("\"IdempotencyKey\" IS NOT NULL");
+            e.HasOne(x => x.Token).WithMany().HasForeignKey(x => x.TokenId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
         // The communication log of a business: goes away with the business.

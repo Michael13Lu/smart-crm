@@ -32,6 +32,10 @@ export interface Prospect {
   source?: string | null;
   status: ProspectStatus;
   notes?: string | null;
+  /** The visible problem that makes it a candidate (often written by an assistant). */
+  problem?: string | null;
+  /** What to offer this business in particular (a note for the user; drafted messages use the group's offer). */
+  offer?: string | null;
   /** How promising, 0–100, from the user's own research. */
   score?: number | null;
   auditedAt?: string | null;
@@ -84,6 +88,8 @@ export interface SaveProspect {
   language?: ProspectLanguage;
   source?: string;
   notes?: string;
+  problem?: string;
+  offer?: string;
   status?: ProspectStatus;
   nextContactAt?: string | null;
   score?: number | null;

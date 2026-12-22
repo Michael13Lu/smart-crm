@@ -49,6 +49,8 @@ export function ProspectForm({ prospect, groups, defaultGroupId, placeId, defaul
     language: prospect?.language ?? "he",
     source: prospect?.source ?? "Google Maps",
     notes: prospect?.notes ?? (searchedFor ? `Found in a Google search: ${searchedFor}${defaultCity ? `, ${defaultCity}` : ""}.` : ""),
+    problem: prospect?.problem ?? "",
+    offer: prospect?.offer ?? "",
     status: prospect?.status,
     nextContactAt: prospect?.nextContactAt ?? null,
     score: prospect?.score ?? null,
@@ -290,6 +292,18 @@ Save it as a separate business anyway?`)) {
                 value={f.score ?? ""} onChange={(e) => set("score", num(e.target.value, 100))} />
             )}
           </div>
+        </div>
+      </div>
+      <div className="grid sm:grid-cols-2 gap-3">
+        <div>
+          <label className={label}>Problem</label>
+          <textarea rows={2} maxLength={1000} className={input} value={f.problem ?? ""} onChange={(e) => set("problem", e.target.value)}
+            placeholder="What they visibly lack: no online booking, calls only…" />
+        </div>
+        <div>
+          <label className={label}>What to offer</label>
+          <textarea rows={2} maxLength={1000} className={input} value={f.offer ?? ""} onChange={(e) => set("offer", e.target.value)}
+            placeholder="Your idea for this business (drafted messages still use the group's offer)" />
         </div>
       </div>
       <div>

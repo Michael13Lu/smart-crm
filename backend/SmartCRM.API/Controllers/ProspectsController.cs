@@ -20,20 +20,22 @@ public record ProspectDto(
     int? Score, WebsiteState WebsiteState, DateTime? WebsiteSearchedAt, string? WebsiteSearchNote,
     int? ScoreNeed, int? ScoreValue, int? ScoreReach, decimal? Rating, int? ReviewCount,
     bool DoNotContact, string? DoNotContactReason, DateTime? DoNotContactAt,
-    DateTime? NextMeetingAt, ContactOutcome? LastOutcome, string? PlaceId, string? Country);
+    DateTime? NextMeetingAt, ContactOutcome? LastOutcome, string? PlaceId, string? Country, string? Problem, string? Offer);
 
 /// <param name="NoWebsite">With an empty Website: true = looked for a site and found none, false = not looked yet,
 /// null = keep what is known (a new business: not looked yet).</param>
 /// <param name="NoWebsiteSource">Where the site was looked for (defaults to Source).</param>
 /// <param name="AllowDuplicate">Save even though it looks like a business already in the list (possible duplicates only).</param>
 /// <param name="PlaceId">Google place ID, when added from a Google search. Only on create; linking later is POST api/places/link.</param>
+/// <param name="Problem">The visible problem that makes it a candidate.</param>
+/// <param name="Offer">What to offer it (empty = the group's offer).</param>
 public record SaveProspectRequest(
     string Name, Guid? GroupId, string? City, string? Address, string? Phone, string? Website, string? Email,
     string? SocialUrl, string? ContactPerson, string? Language, string? Source, string? Notes,
     ProspectStatus? Status, DateTime? NextContactAt, int? Score = null,
     bool? NoWebsite = null, string? NoWebsiteSource = null, bool AllowDuplicate = false,
     int? ScoreNeed = null, int? ScoreValue = null, int? ScoreReach = null, decimal? Rating = null, int? ReviewCount = null,
-    string? PlaceId = null, string? Country = null);
+    string? PlaceId = null, string? Country = null, string? Problem = null, string? Offer = null);
 
 /// <summary>"I contacted them": by default a message with no answer yet.</summary>
 public record ContactedRequest(ContactKind? Kind = null, ContactOutcome? Outcome = null, string? Text = null);
@@ -66,6 +68,8 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
 {
     /// <summary>Days until the next contact after a message without an answer.</summary>
     public const int FollowUpDays = OutreachRules.FollowUpDays;
+    /// <summary>Longest problem or offer text of a business.</summary>
+    public const int MaxProblem = 1000;
 
     private string CurrentUserId =>
         User.FindFirstValue(ClaimTypes.NameIdentifier)
@@ -421,7 +425,7 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
     private async Task<HashSet<Guid>> DoNotContactIdsAsync(CancellationToken ct) =>
         (await db.Prospects.AsNoTracking().Where(p => p.DoNotContact).Select(p => p.Id).ToListAsync(ct)).ToHashSet();
 
-    private static ProspectKey KeyOf(SaveProspectRequest r, Guid id) =>
+    internal static ProspectKey KeyOf(SaveProspectRequest r, Guid id) =>
         ProspectMatcher.Key(id, r.Name ?? "", r.Phone, r.Website, r.Address, r.City);
 
     /// <summary>409 for the same business, or for a possible duplicate the user has not confirmed (possible = true).</summary>
@@ -480,14 +484,16 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
     /// One writer at a time when businesses are added, so two imports of the same file at once cannot both add it.
     /// A Postgres advisory lock that lives as long as the transaction (released on commit or rollback).
     /// </summary>
-    private async Task<IDbContextTransaction> LockProspectsAsync(CancellationToken ct)
+    private Task<IDbContextTransaction> LockProspectsAsync(CancellationToken ct) => LockProspectsAsync(db, ct);
+
+    internal static async Task<IDbContextTransaction> LockProspectsAsync(AppDbContext db, CancellationToken ct)
     {
         var tx = await db.Database.BeginTransactionAsync(ct);
         await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(7340021)", ct);
         return tx;
     }
 
-    private static void ClearAudit(Prospect p)
+    internal static void ClearAudit(Prospect p)
     {
         p.AuditedAt = null;
         p.SiteReachable = p.Https = p.MobileFriendly = p.HasBooking = p.HasContactForm = p.HasWhatsApp = null;
@@ -495,7 +501,7 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         p.AuditError = null;
     }
 
-    private static string? Validate(SaveProspectRequest r)
+    internal static string? Validate(SaveProspectRequest r)
     {
         if (string.IsNullOrWhiteSpace(r.Name)) return "Enter the business name.";
         if (!string.IsNullOrWhiteSpace(r.Website) && !SiteAuditor.TryNormalize(r.Website, out _)) return "The website should look like example.co.il.";
@@ -505,10 +511,11 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
             return "Scores must be between 0 and 100.";
         if (r.Rating is < 0 or > 5) return "The rating must be between 0 and 5.";
         if (r.ReviewCount is < 0) return "The number of reviews cannot be negative.";
+        if (r.Problem is { Length: > MaxProblem } || r.Offer is { Length: > MaxProblem }) return $"The problem and the offer can be up to {MaxProblem} characters each.";
         return null;
     }
 
-    private static void Apply(Prospect p, SaveProspectRequest r)
+    internal static void Apply(Prospect p, SaveProspectRequest r)
     {
         p.Name = Clean(r.Name, 200)!;
         p.GroupId = r.GroupId;
@@ -523,6 +530,8 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         p.Language = r.Language is { Length: > 0 } l ? l : p.Language;
         p.Source = Clean(r.Source, 100);
         p.Notes = Clean(r.Notes, 4000);
+        p.Problem = Clean(r.Problem, MaxProblem);
+        p.Offer = Clean(r.Offer, MaxProblem);
         p.ScoreNeed = r.ScoreNeed;
         p.ScoreValue = r.ScoreValue;
         p.ScoreReach = r.ScoreReach;
@@ -559,7 +568,7 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         }
     }
 
-    private static string? Clean(string? s, int max)
+    internal static string? Clean(string? s, int max)
     {
         var t = s?.Trim();
         return string.IsNullOrEmpty(t) ? null : t.Length <= max ? t : t[..max];
@@ -596,5 +605,5 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         p.WebsiteState, p.WebsiteSearchedAt, p.WebsiteSearchNote,
         p.ScoreNeed, p.ScoreValue, p.ScoreReach, p.Rating, p.ReviewCount,
         p.DoNotContact, p.DoNotContactReason, p.DoNotContactAt,
-        x?.NextMeetingAt, x?.LastOutcome, p.PlaceId, p.Country);
+        x?.NextMeetingAt, x?.LastOutcome, p.PlaceId, p.Country, p.Problem, p.Offer);
 }

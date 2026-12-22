@@ -1,13 +1,32 @@
 import api, { API_URL } from "@/lib/axios";
 
+/** What a key may do besides reading. Every key reads; a new key writes nothing until allowed. */
+export interface AccessRights {
+  notes: boolean;       // add notes
+  businesses: boolean;  // add and update businesses, write down contacts
+  tasks: boolean;       // add tasks, mark them done
+}
+
 /** A personal key an AI assistant (Claude, Meta Muse…) uses to reach the MCP server. */
 export interface AccessToken {
   id: string;
   name: string;
   hint: string;         // the key's last characters
-  canWrite: boolean;    // may add notes to the Inbox
+  rights: AccessRights;
   createdAt: string;
   lastUsedAt?: string | null;
+}
+
+/** One change an assistant made through MCP. */
+export interface AssistantAction {
+  id: string;
+  keyName: string;
+  tool: string;
+  objectType: string;   // business, contact, note
+  objectId?: string | null;
+  objectName: string;
+  summary: string;
+  createdAt: string;
 }
 
 /** The address assistants connect to. */
@@ -19,11 +38,19 @@ export const tokensService = {
     return data;
   },
   /** The key itself comes only in this answer. */
-  async create(name: string, canWrite: boolean): Promise<{ info: AccessToken; token: string }> {
-    const { data } = await api.post("/api/tokens", { name, canWrite });
+  async create(name: string, rights: AccessRights): Promise<{ info: AccessToken; token: string }> {
+    const { data } = await api.post("/api/tokens", { name, rights });
+    return data;
+  },
+  async setRights(id: string, rights: AccessRights): Promise<AccessToken> {
+    const { data } = await api.put<AccessToken>(`/api/tokens/${id}/rights`, rights);
     return data;
   },
   async revoke(id: string): Promise<void> {
     await api.delete(`/api/tokens/${id}`);
+  },
+  async actions(limit = 30): Promise<AssistantAction[]> {
+    const { data } = await api.get<AssistantAction[]>("/api/tokens/actions", { params: { limit } });
+    return data;
   },
 };

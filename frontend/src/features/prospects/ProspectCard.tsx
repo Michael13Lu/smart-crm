@@ -170,6 +170,12 @@ export function ProspectCard({ prospect: p, groups, now, canEdit, onChanged, onR
         {p.auditError && <span className="text-xs text-gray-500">{p.auditError}</span>}
       </div>
 
+      {(p.problem || p.offer) && (
+        <dl className="mt-2 grid sm:grid-cols-2 gap-x-4 gap-y-1 text-sm">
+          {p.problem && <div><dt className="text-xs font-medium text-gray-500">Problem</dt><dd className="text-gray-700 whitespace-pre-line">{p.problem}</dd></div>}
+          {p.offer && <div><dt className="text-xs font-medium text-gray-500">What to offer</dt><dd className="text-gray-700 whitespace-pre-line">{p.offer}</dd></div>}
+        </dl>
+      )}
       {p.notes && <p className="text-sm text-gray-700 mt-2 whitespace-pre-line">{p.notes}</p>}
 
       <div className="flex flex-wrap items-center gap-2 mt-3">

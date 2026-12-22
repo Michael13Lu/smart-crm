@@ -64,6 +64,10 @@ public class Prospect
     public string? Source { get; set; }
     public ProspectStatus Status { get; set; } = ProspectStatus.Found;
     public string? Notes { get; set; }
+    /// <summary>The visible problem that makes the business a candidate: "no online booking, calls only".</summary>
+    public string? Problem { get; set; }
+    /// <summary>What to offer this business in particular, a note for the user. Drafted messages keep using the group's offer.</summary>
+    public string? Offer { get; set; }
     /// <summary>How promising the business looks, 0–100 (null = not rated). With all three parts set it is computed from them.</summary>
     public int? Score { get; set; }
     /// <summary>How much they need what I do, 0–100: no site, no booking, an old site…</summary>

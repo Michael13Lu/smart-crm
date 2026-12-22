@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -11,7 +12,7 @@ namespace SmartCRM.API.Controllers;
 
 /// <summary>
 /// The MCP server (Model Context Protocol, Streamable HTTP transport, stateless): lets an AI assistant such as Claude
-/// or Meta Muse read the user's notes, diagrams and businesses and add notes to the Inbox.
+/// or Meta Muse read the user's notes, diagrams and businesses, add notes, and fill the outreach funnel (businesses and contacts).
 /// The assistant connects with a personal key from Settings (Authorization: Bearer scrm_…), never with a login token.
 /// Every request is one JSON-RPC message answered with one JSON body; there is no event stream and no session.
 /// </summary>
@@ -21,7 +22,10 @@ public partial class McpController(AppDbContext db) : ControllerBase
 {
     /// <summary>Protocol versions this server speaks, newest first.</summary>
     public static readonly string[] Versions = ["2025-11-25", "2025-06-18", "2025-03-26"];
-    public const int MaxBody = 64 * 1024;
+    /// <summary>A list of 50 businesses fits easily.</summary>
+    public const int MaxBody = 256 * 1024;
+    /// <summary>Calls one key may make in a minute.</summary>
+    public const int RequestsPerMinute = 120;
     public const int MaxListed = 50;
     /// <summary>A note's text in a list is cut here (the whole note is up to 10,000 characters).</summary>
     public const int MaxListedText = 2000;
@@ -34,9 +38,16 @@ public partial class McpController(AppDbContext db) : ControllerBase
         - Businesses: local businesses in his outreach funnel (Found → Researched → Contacted → Replied → Meeting → Proposal → Won/Lost).
         Never suggest contacting a business marked doNotContact. Do not invent numbers he did not give.
         Ids from one tool can be passed to another (businessId, diagram id).
+        With a key that may write businesses: add candidates (add_businesses takes a whole list and never adds one twice),
+        keep their stage and next step (update_business), and write down contacts he had (record_contact).
+        Nothing is ever sent to a business from here: he writes to them himself and decides.
         """;
 
-    private sealed record Caller(Guid TokenId, string UserId, bool CanWrite);
+    /// <summary>The key that called: whose data, and what it may write besides reading.</summary>
+    private sealed record Caller(Guid TokenId, string TokenName, string UserId, bool Notes, bool Businesses, bool Tasks);
+
+    /// <summary>Calls per key in the current minute (one server instance; a restart simply starts counting again).</summary>
+    private static readonly ConcurrentDictionary<Guid, (long Minute, int Count)> Calls = new();
 
     /// <summary>No event stream: everything is answered on the POST.</summary>
     [HttpGet, HttpDelete]
@@ -58,6 +69,11 @@ public partial class McpController(AppDbContext db) : ControllerBase
         {
             Response.Headers.WWWAuthenticate = "Bearer realm=\"Smart CRM\", error=\"invalid_token\"";
             return Unauthorized(new { message = "Connect with a key from Smart CRM → Settings → AI assistants (Authorization: Bearer scrm_…)." });
+        }
+        if (TooManyCalls(caller.TokenId))
+        {
+            Response.Headers.RetryAfter = "60";
+            return Rpc(Error(null, -32000, $"Too many calls: at most {RequestsPerMinute} a minute per key. Wait a minute."), 429);
         }
 
         if (Request.ContentLength > MaxBody) return Rpc(Error(null, -32600, "The request is too big."), 413);
@@ -141,15 +157,22 @@ public partial class McpController(AppDbContext db) : ControllerBase
             readOnly: true,
             ("id", Text("The diagram's id from list_diagrams."), true)),
         Tool("search_businesses", "Search businesses",
-            "Businesses in the outreach funnel: status, score 0–100, website, when to contact next, and doNotContact.",
+            "Businesses in the outreach funnel: status, score 0–100, website, when to contact next. " +
+            "Those who asked not to be contacted are left out unless includeDoNotContact is true.",
             readOnly: true,
             ("query", Text("Words in the name or the city."), false),
             ("status", Choice("Only this status.", Enum.GetNames<ProspectStatus>()), false),
+            ("group", Text("Only this group, by name, e.g. \"Clinics & dentists\"."), false),
+            ("city", Text("Only this city."), false),
+            ("minScore", Number("Only with a score of at least this, 0–100."), false),
+            ("dueBefore", Text("Only those whose next contact is due before this ISO 8601 time: who to follow up today."), false),
+            ("includeDoNotContact", Bool("Include businesses that asked not to be contacted (default false)."), false),
             ("limit", Number($"How many, 1–{MaxListed} (default 20)."), false)),
         Tool("get_business", "Get a business",
             "Everything about one business: details, the website check, the last contacts, and the user's notes and diagrams about it.",
             readOnly: true,
             ("id", Text("The business's id from search_businesses."), true)),
+        .. BusinessTools(),
     ];
 
     private async Task<JsonNode> CallTool(Caller caller, JsonObject p, CancellationToken ct)
@@ -166,6 +189,10 @@ public partial class McpController(AppDbContext db) : ControllerBase
                 "read_diagram" => await ReadDiagram(caller, args, ct),
                 "search_businesses" => await SearchBusinesses(args, ct),
                 "get_business" => await GetBusiness(caller, args, ct),
+                "add_business" => await AddBusiness(caller, args, ct),
+                "add_businesses" => await AddBusinesses(caller, args, ct),
+                "update_business" => await UpdateBusiness(caller, args, ct),
+                "record_contact" => await RecordContact(caller, args, ct),
                 _ => throw new RpcException(-32602, $"Unknown tool: {name}"),
             };
             return ToolResult(result is string s ? s : JsonSerializer.Serialize(result, JsonOut), isError: false);
@@ -215,8 +242,7 @@ public partial class McpController(AppDbContext db) : ControllerBase
 
     private async Task<object> AddNote(Caller c, JsonObject a, CancellationToken ct)
     {
-        if (!c.CanWrite)
-            throw new ToolProblem("This key can only read. The user can make a key that may add notes in Smart CRM → Settings → AI assistants.");
+        Require(c.Notes, "add notes");
         var text = Str(a, "text") ?? throw new ToolProblem("Give the note's text.");
         if (text.Length > NotesController.MaxText) throw new ToolProblem($"A note can be up to {NotesController.MaxText} characters.");
         var topic = Topic(a);
@@ -233,8 +259,10 @@ public partial class McpController(AppDbContext db) : ControllerBase
             topic = await db.Notes.Where(n => n.UserId == c.UserId && n.Topic != null && n.Topic.ToLower() == lower).Select(n => n.Topic).FirstOrDefaultAsync(ct) ?? topic;
         }
 
+        await CheckDailyLimit(c, 1, ct);
         var note = new Note { UserId = c.UserId, Text = text, Source = NoteSource.Assistant, ProspectId = pid, Topic = topic };
         db.Notes.Add(note);
+        Audit(c, "add_note", "note", note.Id, text.Length > 80 ? text[..80] + "…" : text, business is not null ? $"added under {business}" : topic is not null ? $"added under {topic}" : "added to the Inbox");
         await db.SaveChangesAsync(ct);
         return new
         {
@@ -287,6 +315,19 @@ public partial class McpController(AppDbContext db) : ControllerBase
                 throw new ToolProblem($"status must be one of {string.Join(", ", Enum.GetNames<ProspectStatus>())}.");
             query = query.Where(p => p.Status == status);
         }
+        if (Str(a, "group") is { } group)
+        {
+            var g = group.ToLower();
+            query = query.Where(p => p.Group != null && p.Group.Name.ToLower() == g);
+        }
+        if (Str(a, "city") is { } city)
+        {
+            var c = city.ToLower();
+            query = query.Where(p => p.City != null && p.City.ToLower().Contains(c));
+        }
+        if (a.ContainsKey("minScore") && IntArg(a, "minScore") is { } min) query = query.Where(p => p.Score != null && p.Score >= min);
+        if (DateArg(a, "dueBefore") is { } due) query = query.Where(p => p.NextContactAt != null && p.NextContactAt <= due);
+        if (BoolArg(a, "includeDoNotContact") != true) query = query.Where(p => !p.DoNotContact);
         var list = await query.OrderByDescending(p => p.UpdatedAt).Take(Limit(a))
             .Select(p => new
             {
@@ -319,6 +360,7 @@ public partial class McpController(AppDbContext db) : ControllerBase
             status = p.Status.ToString(), score = p.Score, scoreNeed = p.ScoreNeed, scoreValue = p.ScoreValue, scoreReach = p.ScoreReach,
             website = p.Website, websiteState = p.WebsiteState.ToString(), socialUrl = p.SocialUrl, contactPerson = p.ContactPerson,
             rating = p.Rating, reviewCount = p.ReviewCount, source = p.Source, about = p.Notes,
+            problem = p.Problem, offer = p.Offer ?? p.Group?.OfferEn,
             doNotContact = p.DoNotContact, doNotContactReason = p.DoNotContactReason,
             websiteCheck = p.AuditedAt is null ? null : new
             {
@@ -355,7 +397,14 @@ public partial class McpController(AppDbContext db) : ControllerBase
             token.LastUsedAt = DateTime.UtcNow;
             await db.SaveChangesAsync(ct);
         }
-        return new Caller(token.Id, token.UserId, token.CanWrite);
+        return new Caller(token.Id, token.Name, token.UserId, token.CanWriteNotes, token.CanWriteBusinesses, token.CanWriteTasks);
+    }
+
+    private static bool TooManyCalls(Guid tokenId)
+    {
+        var minute = DateTime.UtcNow.Ticks / TimeSpan.TicksPerMinute;
+        var now = Calls.AddOrUpdate(tokenId, (minute, 1), (_, x) => x.Minute == minute ? (minute, x.Count + 1) : (minute, 1));
+        return now.Count > RequestsPerMinute;
     }
 
     private static bool AllowedOrigin(string origin)
