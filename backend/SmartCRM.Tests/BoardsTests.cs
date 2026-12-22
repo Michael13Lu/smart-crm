@@ -100,6 +100,8 @@ public class BoardsTests(CrmApp app) : IClassFixture<CrmApp>
         Assert.Contains("Calls the clinic → Nobody answers (busy hours)", system); // the whole board as context
         Assert.Contains("Nobody answers [problem]", system);
         Assert.Contains("topic “Dental”", system);
+        Assert.Contains("No numbers he did not give you", system); // the mentor must not make up percentages
+        Assert.Contains("Do not recommend other companies' products", system); // he builds the solutions himself
         Assert.Equal(3, turns.Count);
         Assert.Contains("Selected on the board:\nNobody answers [problem]", turns[^1].Text);
 

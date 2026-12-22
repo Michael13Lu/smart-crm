@@ -5,6 +5,7 @@ import { Check, Copy, Loader2, NotebookPen, RotateCcw, Send, X } from "lucide-re
 import { boardsService, type ChatTurn } from "@/services/boards.service";
 import { notesService } from "@/services/notes.service";
 import { apiError } from "@/services/projects.service";
+import { Markdown, plainText } from "./Markdown";
 
 /** Questions a beginner consultant asks most; the answer comes in the question's language. */
 const QUICK = [
@@ -77,7 +78,7 @@ export function DiscussPanel({ boardId, boardTitle, selection, prospectId, topic
     const text = [
       `💬 «${boardTitle}»${asked?.selection ? `\nВыделено:\n${asked.selection}` : ""}`,
       asked ? `\nВопрос: ${asked.text}` : "",
-      `\nОтвет (${answer.model ?? "model"}):\n${answer.text}`,
+      `\nОтвет (${answer.model ?? "model"}):\n${plainText(answer.text)}`,
     ].join("").slice(0, 10000);
     try {
       await notesService.create({ text, prospectId, topic: prospectId ? null : topic });
@@ -122,7 +123,7 @@ export function DiscussPanel({ boardId, boardTitle, selection, prospectId, topic
           </div>
         ) : (
           <div key={i} className="rounded-lg border border-gray-100 px-3 py-2 space-y-1.5">
-            <p className="text-gray-800 whitespace-pre-line break-words">{t.text}</p>
+            <div className="text-gray-800 break-words"><Markdown text={t.text} /></div>
             <div className="flex flex-wrap items-center gap-2 text-[11px] text-gray-400">
               <span title={t.fallback}>{t.model}{t.fallback ? " (fallback)" : ""}</span>
               <button onClick={() => copy(i)} className="inline-flex items-center gap-0.5 hover:text-indigo-700">
