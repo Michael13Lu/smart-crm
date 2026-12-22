@@ -67,6 +67,27 @@ const fitOptions = { padding: "8%" as const, maxZoom: 1.2 };
 const deleteKeys = ["Delete", "Backspace"];
 const sameSet = (a: Set<string>, b: string[]) => a.size === b.length && b.every((x) => a.has(x));
 
+// A new block goes to the nearest place to the centre where it does not cover another block
+const SPOTS = (() => {
+  const spots: { x: number; y: number }[] = [];
+  for (let row = -6; row <= 6; row++) for (let col = -3; col <= 3; col++) spots.push({ x: col * 240, y: row * 80 });
+  // nearest first; on a tie below before above, right before left
+  return spots.sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y) || b.y - a.y || b.x - a.x);
+})();
+
+function freeSpot(nodes: { position: { x: number; y: number }; measured?: { width?: number; height?: number } }[], start: { x: number; y: number }) {
+  const W = 200, H = 50, GAP = 20;
+  const busy = (p: { x: number; y: number }) => nodes.some((n) => {
+    const w = n.measured?.width ?? W, h = n.measured?.height ?? H;
+    return p.x < n.position.x + w + GAP && p.x + W + GAP > n.position.x && p.y < n.position.y + h + GAP && p.y + H + GAP > n.position.y;
+  });
+  for (const s of SPOTS) {
+    const p = { x: start.x + s.x, y: start.y + s.y };
+    if (!busy(p)) return p;
+  }
+  return { x: start.x + Math.round(Math.random() * 120 - 60), y: start.y + Math.round(Math.random() * 120 - 60) };
+}
+
 /** An arrow without chosen sides (from a template) goes from the side that faces the other block. */
 function sides(from?: { x: number; y: number }, to?: { x: number; y: number }): [string, string] {
   if (!from || !to) return ["right", "left"];
@@ -184,13 +205,12 @@ function Canvas({ board }: { board: Board }) {
   function addBlock(tone: BlockTone) {
     const box = wrapper.current?.getBoundingClientRect();
     const center = box ? flow.screenToFlowPosition({ x: box.left + box.width / 2, y: box.top + box.height / 2 }) : { x: 0, y: 0 };
-    const jitter = () => Math.round(Math.random() * 60 - 30);
-    const block: Block = {
-      id: newId(), type: "block", selected: true,
-      position: { x: Math.round(center.x - 100 + jitter()), y: Math.round(center.y - 25 + jitter()) },
-      data: { label: tone === "title" ? "Heading" : "", tone },
-    };
-    setNodes((ns) => [...ns.map((n) => ({ ...n, selected: false })), block]);
+    const id = newId();
+    setNodes((ns) => {
+      const position = freeSpot(ns, { x: Math.round(center.x - 100), y: Math.round(center.y - 25) });
+      const block: Block = { id, type: "block", selected: true, position, data: { label: tone === "title" ? "Heading" : "", tone } };
+      return [...ns.map((n) => ({ ...n, selected: false })), block];
+    });
   }
 
   function setTone(tone: BlockTone) {
