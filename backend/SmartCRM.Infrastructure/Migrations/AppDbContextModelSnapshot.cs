@@ -1731,8 +1731,15 @@ namespace SmartCRM.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("ByAssistant")
+                        .HasColumnType("boolean");
+
                     b.Property<Guid>("ProspectId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("Source")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
 
                     b.Property<Guid>("TraitId")
                         .HasColumnType("uuid");

@@ -42,15 +42,31 @@ public partial class McpController
             ("howToCheck", Text($"For a card: where to check it. Up to {TraitIdea.MaxHowToCheck} characters."), false)),
         Tool("set_characteristics", "Set characteristics of a business",
             $"Marks what one business has, up to {MaxTraitValues} characteristics at once, by name: yes/no, a number, a text, " +
-            "or one of the options. null makes one \"not checked\" again. Mark only what you actually saw (site, reviews, a call): " +
-            "unknown stays not checked, which is not \"no\". All values are checked first: if one is wrong, nothing changes.",
+            "or one of the options. null makes one \"not checked\" again. Mark only what you actually saw, and say where (source): " +
+            "unknown stays not checked, which is not \"no\". The user sees your values marked as the assistant's until confirmed; " +
+            "a value the user marked himself is kept (keptByUser). All values are checked first: if one is wrong, nothing changes.",
             readOnly: false,
             ("businessId", Text("The business."), true),
             ("values", new JsonObject
             {
                 ["type"] = "object", ["additionalProperties"] = new JsonObject { ["type"] = new JsonArray("string", "number", "boolean", "null") },
                 ["description"] = "Characteristic name → value, e.g. {\"Parking\": \"yes\", \"Staff\": 4}.",
-            }, true)),
+            }, true),
+            ("source", Text($"Where you saw them, e.g. \"the website, contact page\" or \"Google Maps hours\". Up to {ProspectTraitValue.MaxSource} characters. Needed for every value unless sources gives it."), false),
+            ("sources", new JsonObject
+            {
+                ["type"] = "object", ["additionalProperties"] = new JsonObject { ["type"] = "string" },
+                ["description"] = "Characteristic name → where you saw that one, when they differ.",
+            }, false)),
+        Tool("get_check_queue", "Characteristics to check",
+            "Which businesses still have characteristics not checked, with what you need to check them: each characteristic's " +
+            "kind, why it matters and how to check it (from its brainstorm card), and each business's website, social page, " +
+            "Google Maps link, phone and what is not checked yet. Businesses that asked not to be contacted are left out. " +
+            "Then set_characteristics with source.",
+            readOnly: true,
+            ("group", Text("Only this group's businesses (by name)."), false),
+            ("characteristic", Text("Only this characteristic (by name)."), false),
+            ("limit", Number($"How many businesses, 1–{MaxListed} (default 20)."), false)),
     ];
 
     // ── list_characteristics ──────────────────────────────────────
@@ -165,10 +181,17 @@ public partial class McpController
         if (given.Count > MaxTraitValues) throw new ToolProblem($"Up to {MaxTraitValues} characteristics at once.");
         var p = await db.Prospects.FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new ToolProblem("No business with that id.");
         var traits = await ProspectTraitRules.For(db.ProspectTraits.AsNoTracking(), p.Id, p.GroupId).ToListAsync(ct);
+        var source = Str(a, "source");
+        var sources = a["sources"] switch
+        {
+            null => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+            JsonObject o => o.ToDictionary(x => x.Key.Trim(), x => x.Value is JsonValue v && v.TryGetValue<string>(out var t) ? t.Trim() : "", StringComparer.OrdinalIgnoreCase),
+            _ => throw new ToolProblem("sources must be an object: characteristic name → where you saw it."),
+        };
 
         // Check everything first: one wrong value changes nothing
         var problems = new List<string>();
-        var wanted = new List<(ProspectTrait Trait, string? Value)>();
+        var wanted = new List<(ProspectTrait Trait, string? Value, string? Source)>();
         foreach (var (name, node) in given)
         {
             var trait = traits.FirstOrDefault(t => string.Equals(t.Name, name.Trim(), StringComparison.OrdinalIgnoreCase));
@@ -183,30 +206,105 @@ public partial class McpController
                 _ => "\u0000",
             };
             var (value, error) = raw == "\u0000" ? (null, $"“{trait.Name}” needs a text, number, true/false or null.") : ProspectTraitRules.Normalize(trait, raw);
+            var seen = sources.GetValueOrDefault(name.Trim()) is { Length: > 0 } own ? own : source;
+            if (error is null && value is not null && seen is null) error = $"“{trait.Name}”: say where you saw it (source)";
+            if (error is null && seen is { Length: > ProspectTraitValue.MaxSource }) error = $"“{trait.Name}”: the source can be up to {ProspectTraitValue.MaxSource} characters";
             if (error is not null) problems.Add(error);
-            else wanted.Add((trait, value));
+            else wanted.Add((trait, value, seen));
         }
         if (problems.Count > 0)
             throw new ToolProblem("Nothing changed. " + string.Join("; ", problems) +
                                   $". Its characteristics: {(traits.Count == 0 ? "none yet (add_characteristic)" : string.Join(", ", traits.Select(t => t.Name)))}.");
 
         await CheckDailyLimit(c, 1, ct);
-        var before = await db.ProspectTraitValues.AsNoTracking().Where(v => v.ProspectId == id).ToDictionaryAsync(v => v.TraitId, v => v.Value, ct);
+        var before = await db.ProspectTraitValues.AsNoTracking().Where(v => v.ProspectId == id).ToDictionaryAsync(v => v.TraitId, ct);
         var changes = new List<string>();
-        foreach (var (trait, value) in wanted)
-            if (await ProspectTraitRules.SetAsync(db, id, trait.Id, value, Signature(c), ct))
-                changes.Add($"{trait.Name}: {before.GetValueOrDefault(trait.Id) ?? "not checked"} → {value ?? "not checked"}");
+        var kept = new List<string>();
+        foreach (var (trait, value, seen) in wanted)
+        {
+            // What the user marked himself stays: the assistant tells him instead
+            if (before.GetValueOrDefault(trait.Id) is { ByAssistant: false } mine && mine.Value != value)
+            {
+                kept.Add($"{trait.Name}: the user marked {mine.Value}");
+                continue;
+            }
+            if (await ProspectTraitRules.SetAsync(db, id, trait.Id, value, Signature(c), ct, byAssistant: true, source: seen))
+                changes.Add($"{trait.Name}: {before.GetValueOrDefault(trait.Id)?.Value ?? "not checked"} → {value ?? "not checked"}");
+        }
         if (changes.Count > 0)
         {
             p.UpdatedAt = DateTime.UtcNow;
             Audit(c, "set_characteristics", "business", p.Id, p.Name, string.Join("; ", changes));
-            await db.SaveChangesAsync(ct);
         }
+        await db.SaveChangesAsync(ct); // a source seen again is saved even when no value changed
         var now = await ProspectTraitRules.ForBusinessAsync(db, id, p.GroupId, ct);
         return new
         {
-            businessId = p.Id, business = p.Name, changes, @checked = now.Count(t => t.Value is not null), total = now.Count,
+            businessId = p.Id, business = p.Name, changes, keptByUser = kept.Count > 0 ? kept : null,
+            @checked = now.Count(t => t.Value is not null), total = now.Count,
             notChecked = now.Where(t => t.Value is null).Select(t => t.Name),
+            note = kept.Count > 0 ? "The user marked these himself: tell him what you saw instead of changing them." : null,
+        };
+    }
+
+    // ── get_check_queue ───────────────────────────────────────────
+
+    private async Task<object> GetCheckQueue(JsonObject a, CancellationToken ct)
+    {
+        var group = Str(a, "group") is { } g ? await GroupNamed(g, ct) : null;
+        var limit = Limit(a);
+        var traits = await db.ProspectTraits.AsNoTracking().Where(t => t.ProspectId == null && (group == null || t.GroupId == null || t.GroupId == group.Id))
+            .OrderBy(t => t.SortOrder).ThenBy(t => t.Name).ToListAsync(ct);
+        if (Str(a, "characteristic") is { } name)
+        {
+            traits = traits.Where(t => string.Equals(t.Name, name.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+            if (traits.Count == 0) throw new ToolProblem($"No characteristic \"{name}\"{(group is null ? "" : $" for the group {group.Name}")}: see list_characteristics.");
+        }
+        if (traits.Count == 0)
+            return new { remaining = 0, characteristics = Array.Empty<object>(), businesses = Array.Empty<object>(),
+                         note = "No characteristics yet: they are brainstormed first (get_brainstorm, propose_characteristics) and accepted by the user." };
+
+        var ids = traits.Select(t => t.Id).ToList();
+        var cards = await db.TraitIdeas.AsNoTracking().Where(i => i.TraitId != null && ids.Contains(i.TraitId.Value))
+            .Select(i => new { TraitId = i.TraitId!.Value, i.Why, i.HowToCheck }).ToListAsync(ct);
+        var prospects = await db.Prospects.AsNoTracking().Where(p => !p.DoNotContact && (group == null || p.GroupId == group.Id))
+            .Select(p => new
+            {
+                p.Id, p.Name, p.GroupId, p.City, p.Address, p.Status, p.Website, p.SocialUrl, p.Phone, p.PlaceId, p.Rating, p.ReviewCount,
+                Done = p.TraitValues.Where(v => ids.Contains(v.TraitId)).Select(v => v.TraitId).ToList(),
+            }).ToListAsync(ct);
+
+        var rows = prospects.Select(p =>
+            {
+                var theirs = traits.Where(t => t.GroupId is null || t.GroupId == p.GroupId).ToList();
+                return (P: p, Missing: theirs.Where(t => !p.Done.Contains(t.Id)).Select(t => t.Name).ToList(), Total: theirs.Count);
+            })
+            .Where(r => r.Missing.Count > 0)
+            .OrderByDescending(r => r.Missing.Count).ThenBy(r => r.P.Name).ToList();
+        return new
+        {
+            remaining = rows.Count,
+            characteristics = traits.Select(t =>
+            {
+                var card = cards.FirstOrDefault(x => x.TraitId == t.Id);
+                return new
+                {
+                    name = t.Name, kind = ProspectTraitRules.KindName(t.Kind), options = t.Kind == TraitKind.Choice ? t.Options : null,
+                    forWhom = t.GroupId is null ? "all businesses" : "the group", why = card?.Why, howToCheck = card?.HowToCheck,
+                    notChecked = rows.Count(r => r.Missing.Contains(t.Name)),
+                };
+            }),
+            businesses = rows.Take(limit).Select(r => new
+            {
+                id = r.P.Id, name = r.P.Name, city = r.P.City, address = r.P.Address, stage = r.P.Status.ToString(),
+                website = r.P.Website, social = r.P.SocialUrl, phone = r.P.Phone,
+                googleMaps = r.P.PlaceId is null ? null : $"https://www.google.com/maps/place/?q=place_id:{r.P.PlaceId}",
+                rating = r.P.Rating, reviews = r.P.ReviewCount,
+                notChecked = r.Missing, @checked = r.Total - r.Missing.Count, total = r.Total,
+            }),
+            note = rows.Count == 0
+                ? "Everything is checked."
+                : "Check what you can actually see, then set_characteristics with source. Leave unknown ones not checked: a call can settle them.",
         };
     }
 
@@ -225,5 +323,6 @@ public partial class McpController
         {
             name = t.Name, kind = t.Kind, value = t.Value ?? ProspectTraitRules.NotChecked,
             options = t.Kind == "choice" ? t.Options : null, scope = t.Scope, checkedAt = t.UpdatedAt, by = t.UpdatedBy,
+            confirmedByUser = t.Value is null ? (bool?)null : !t.ByAssistant, source = t.Source,
         }).ToList();
 }

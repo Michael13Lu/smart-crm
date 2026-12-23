@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ChevronDown, ChevronRight, ListChecks, Loader2, Plus, Trash2 } from "lucide-react";
+import { Bot, Check, ChevronDown, ChevronRight, ListChecks, Loader2, Plus, Trash2 } from "lucide-react";
 import { prospectTraitsService, type BusinessTrait, type Prospect, type ProspectGroup } from "@/services/prospects.service";
 import { apiError } from "@/services/projects.service";
 import { TraitForm } from "./TraitsManager";
@@ -34,10 +34,11 @@ export function BusinessTraits({ prospect: p, groups, canEdit, defaultOpen }: Pr
 
   const total = traits?.length ?? p.traitsTotal ?? 0;
   const done = traits ? traits.filter((t) => t.value !== null).length : p.traitsChecked ?? 0;
+  const toConfirm = traits?.filter((t) => t.value !== null && t.byAssistant).length ?? 0;
   if (!open && total === 0 && !defaultOpen) return null;
 
-  async function set(t: BusinessTrait, value: string | null) {
-    if ((value ?? "") === (t.value ?? "")) return;
+  async function set(t: BusinessTrait, value: string | null, confirm = false) {
+    if (!confirm && (value ?? "") === (t.value ?? "")) return;
     setBusy(t.traitId);
     setError("");
     try {
@@ -75,6 +76,11 @@ export function BusinessTraits({ prospect: p, groups, canEdit, defaultOpen }: Pr
           <span className={`px-1.5 rounded-full ${done === total ? "bg-emerald-50 text-emerald-700" : "bg-gray-100 text-gray-600"}`}
             title="Checked of all its characteristics">{done}/{total}</span>
         )}
+        {toConfirm > 0 && (
+          <span className="inline-flex items-center gap-0.5 px-1.5 rounded-full bg-sky-50 text-sky-700" title="Marked by an AI assistant, not confirmed yet">
+            <Bot className="w-3 h-3" />{toConfirm}
+          </span>
+        )}
       </button>
 
       {open && (
@@ -86,7 +92,7 @@ export function BusinessTraits({ prospect: p, groups, canEdit, defaultOpen }: Pr
           )}
           {traits?.map((t) => (
             <div key={t.traitId} className="flex flex-wrap items-center gap-2"
-              title={t.updatedAt ? `Marked by ${t.updatedBy || "someone"} on ${new Date(t.updatedAt).toLocaleDateString()}` : "Not checked yet"}>
+              title={t.updatedAt ? `Marked by ${t.updatedBy || "someone"} on ${new Date(t.updatedAt).toLocaleDateString()}${t.source ? `. Seen: ${t.source}` : ""}` : "Not checked yet"}>
               <span className="text-sm text-gray-800 min-w-[140px]">{t.name}</span>
               {t.scope === "business" && <span className="text-[11px] text-gray-400">only this business</span>}
               {t.kind === "yes_no" ? (
@@ -102,6 +108,19 @@ export function BusinessTraits({ prospect: p, groups, canEdit, defaultOpen }: Pr
                 </select>
               ) : (
                 <FreeValue key={`${t.traitId}:${t.value}`} trait={t} disabled={!canEdit || busy !== null} className={field} onSave={(v) => set(t, v)} />
+              )}
+              {t.value !== null && t.byAssistant && (
+                <span className="inline-flex items-center gap-1 text-[11px] text-sky-700 max-w-full">
+                  <Bot className="w-3 h-3 shrink-0" />
+                  <span className="truncate max-w-[260px]">{t.updatedBy}{t.source ? `: ${t.source}` : ""}</span>
+                  {canEdit && (
+                    <button onClick={() => set(t, t.value, true)} disabled={busy !== null}
+                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-sky-200 hover:bg-sky-50 disabled:opacity-60"
+                      title="It is right: make it yours">
+                      <Check className="w-3 h-3" /> Confirm
+                    </button>
+                  )}
+                </span>
               )}
               {busy === t.traitId && <Loader2 className="w-3.5 h-3.5 animate-spin text-gray-400" />}
               {canEdit && t.scope === "business" && (

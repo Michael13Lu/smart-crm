@@ -48,7 +48,8 @@ public partial class McpController(AppDbContext db) : ControllerBase
         check_website opens businesses' sites (up to 20 at once) and notes what they miss.
         convert_to_client, add_order and update_order (payments too) work with clients and the user's own orders; get_income_summary sums the money.
         The user describes businesses with characteristics (list_characteristics): set_characteristics marks what a business has,
-        and search_businesses with characteristic + characteristicValue "not_checked" finds who still needs checking.
+        and search_businesses with characteristic + characteristicValue "not_checked" finds who still needs checking;
+        get_check_queue lists what is left to check with how to check it. Say where you saw each value (source): the user confirms them.
         New characteristics for a group or for all businesses are brainstormed on a board: get_brainstorm reads it,
         propose_characteristics puts candidate cards on it, add_card_argument argues for or against one; only the user accepts or rejects.
         Messages are never sent by Smart CRM: the user sends them himself, then the contact is written down with record_contact.
@@ -235,6 +236,7 @@ public partial class McpController(AppDbContext db) : ControllerBase
                 "list_characteristics" => await ListCharacteristics(args, ct),
                 "add_characteristic" => await AddCharacteristic(caller, args, ct),
                 "set_characteristics" => await SetCharacteristics(caller, args, ct),
+                "get_check_queue" => await GetCheckQueue(args, ct),
                 "get_brainstorm" => await GetBrainstorm(args, ct),
                 "propose_characteristics" => await ProposeCharacteristics(caller, args, ct),
                 "add_card_argument" => await AddCardArgument(caller, args, ct),

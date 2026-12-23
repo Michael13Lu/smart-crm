@@ -39,6 +39,7 @@ public class ProspectTrait
 public class ProspectTraitValue
 {
     public const int MaxValue = 500;
+    public const int MaxSource = 300;
 
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid ProspectId { get; set; }
@@ -48,5 +49,9 @@ public class ProspectTraitValue
     /// <summary>"yes"/"no", a number written with a dot, a text, or one of the options.</summary>
     public string Value { get; set; } = string.Empty;
     public string UpdatedByName { get; set; } = string.Empty;
+    /// <summary>An AI assistant marked it, and no person has confirmed it since.</summary>
+    public bool ByAssistant { get; set; }
+    /// <summary>Where the assistant saw it (the website, Google Maps, reviews…); null when a person marked it.</summary>
+    public string? Source { get; set; }
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }

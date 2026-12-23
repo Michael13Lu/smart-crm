@@ -441,6 +441,10 @@ export interface BusinessTrait {
   value: string | null;
   updatedAt?: string | null;
   updatedBy?: string | null;
+  /** An AI assistant marked it and no person has confirmed it yet. */
+  byAssistant?: boolean;
+  /** Where the assistant saw it. */
+  source?: string | null;
 }
 
 export const TRAIT_KIND_LABEL: Record<TraitKind, string> = { yes_no: "Yes / no", number: "Number", text: "Text", choice: "Choice" };

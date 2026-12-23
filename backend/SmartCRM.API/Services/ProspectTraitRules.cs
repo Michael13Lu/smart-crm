@@ -7,8 +7,9 @@ using SmartCRM.Infrastructure.Data;
 namespace SmartCRM.API.Services;
 
 /// <summary>One characteristic as one business has it: null Value = not checked yet.</summary>
+/// <param name="ByAssistant">An AI assistant marked it and no person has confirmed it yet; Source says where it saw it.</param>
 public record BusinessTraitDto(Guid TraitId, string Name, string Kind, List<string> Options, string Scope, string? GroupName,
-    string? Value, DateTime? UpdatedAt, string? UpdatedBy);
+    string? Value, DateTime? UpdatedAt, string? UpdatedBy, bool ByAssistant = false, string? Source = null);
 
 /// <summary>
 /// The rules of the user's characteristics, shared by the site and the MCP tools: who has a characteristic (all businesses,
@@ -141,17 +142,20 @@ public static class ProspectTraitRules
         return traits.Select(t =>
         {
             var v = values.GetValueOrDefault(t.Id);
-            return new BusinessTraitDto(t.Id, t.Name, KindName(t.Kind), t.Options, Scope(t), t.Group?.Name, v?.Value, v?.UpdatedAt, v?.UpdatedByName);
+            return new BusinessTraitDto(t.Id, t.Name, KindName(t.Kind), t.Options, Scope(t), t.Group?.Name, v?.Value, v?.UpdatedAt, v?.UpdatedByName,
+                v?.ByAssistant ?? false, v?.Source);
         }).ToList();
     }
 
     /// <summary>
     /// Writes what a business has (null = not checked): one row per business and characteristic.
-    /// Returns whether anything changed.
+    /// A person setting the value an assistant marked confirms it (it is the person's now). Returns whether anything changed.
     /// </summary>
-    public static async Task<bool> SetAsync(AppDbContext db, Guid prospectId, Guid traitId, string? value, string by, CancellationToken ct)
+    public static async Task<bool> SetAsync(AppDbContext db, Guid prospectId, Guid traitId, string? value, string by, CancellationToken ct,
+        bool byAssistant = false, string? source = null)
     {
         var row = await db.ProspectTraitValues.FirstOrDefaultAsync(v => v.ProspectId == prospectId && v.TraitId == traitId, ct);
+        source = byAssistant && !string.IsNullOrWhiteSpace(source) ? Cut(source.Trim(), ProspectTraitValue.MaxSource) : null;
         if (value is null)
         {
             if (row is null) return false;
@@ -160,17 +164,31 @@ public static class ProspectTraitRules
         }
         if (row is null)
         {
-            db.ProspectTraitValues.Add(new ProspectTraitValue { ProspectId = prospectId, TraitId = traitId, Value = value, UpdatedByName = Cut(by) });
+            db.ProspectTraitValues.Add(new ProspectTraitValue
+            {
+                ProspectId = prospectId, TraitId = traitId, Value = value, UpdatedByName = Cut(by), ByAssistant = byAssistant, Source = source,
+            });
             return true;
         }
-        if (row.Value == value) return false;
+        if (row.Value == value)
+        {
+            if (row.ByAssistant == byAssistant)
+            {
+                if (byAssistant && source is not null) row.Source = source; // seen again, maybe elsewhere
+                return false;
+            }
+            // A person confirms what the assistant marked; an assistant never takes a person's value over
+            if (byAssistant) return false;
+        }
         row.Value = value;
         row.UpdatedByName = Cut(by);
+        row.ByAssistant = byAssistant;
+        row.Source = source;
         row.UpdatedAt = DateTime.UtcNow;
         return true;
     }
 
-    private static string Cut(string s) => s.Length > 100 ? s[..100] : s;
+    private static string Cut(string s, int max = 100) => s.Length > max ? s[..max] : s;
 
     /// <summary>One writer of characteristics at a time, so two with the same name cannot be added at once.</summary>
     public static async Task<IDbContextTransaction> LockAsync(AppDbContext db, CancellationToken ct)

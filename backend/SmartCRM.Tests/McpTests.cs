@@ -144,11 +144,12 @@ public class McpTests(CrmApp app) : IClassFixture<CrmApp>
         var tools = (await Rpc(assistant, "tools/list")).GetProperty("result").GetProperty("tools").EnumerateArray()
             .ToDictionary(t => t.GetProperty("name").GetString()!);
         Assert.Equal(["add_business", "add_businesses", "add_card_argument", "add_characteristic", "add_group", "add_note", "add_order", "add_task", "check_website", "complete_task",
-            "convert_to_client", "get_brainstorm", "get_business", "get_income_summary", "get_outreach_queue",
+            "convert_to_client", "get_brainstorm", "get_business", "get_check_queue", "get_income_summary", "get_outreach_queue",
             "get_today", "list_characteristics", "list_diagrams", "list_groups", "list_orders", "list_tasks", "propose_characteristics", "read_diagram", "record_contact", "save_outreach_draft",
             "search_businesses", "search_clients", "search_find_work", "search_notes", "set_characteristics", "update_business", "update_order"], tools.Keys.Order());
         Assert.True(tools["list_characteristics"].GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean());
         Assert.True(tools["get_brainstorm"].GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean());
+        Assert.True(tools["get_check_queue"].GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean());
         Assert.True(tools["get_income_summary"].GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean());
         Assert.True(tools["get_outreach_queue"].GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean());
         Assert.True(tools["list_groups"].GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean());

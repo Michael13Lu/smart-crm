@@ -278,6 +278,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         {
             e.Property(x => x.Value).HasMaxLength(ProspectTraitValue.MaxValue).IsRequired();
             e.Property(x => x.UpdatedByName).HasMaxLength(100).IsRequired();
+            e.Property(x => x.Source).HasMaxLength(ProspectTraitValue.MaxSource);
             e.HasIndex(x => new { x.ProspectId, x.TraitId }).IsUnique();
             e.HasIndex(x => x.TraitId);
             e.HasOne(x => x.Prospect).WithMany(p => p.TraitValues).HasForeignKey(x => x.ProspectId).OnDelete(DeleteBehavior.Cascade);

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 
@@ -12,7 +13,7 @@ namespace SmartCRM.Tests;
 public class McpTraitTests(CrmApp app) : IClassFixture<CrmApp>
 {
     private record CreatedToken(string Token);
-    private record BusinessTrait(Guid TraitId, string Name, string? Value, string? UpdatedBy);
+    private record BusinessTrait(Guid TraitId, string Name, string? Value, string? UpdatedBy, bool ByAssistant, string? Source);
 
     private static string Unique(string s) => $"{s} {Guid.NewGuid():N}"[..(s.Length + 9)];
 
@@ -98,7 +99,7 @@ public class McpTraitTests(CrmApp app) : IClassFixture<CrmApp>
         var a = S(await Ok(muse, "add_business", new { name = Unique("Salon A"), city }), "id");
         var b = S(await Ok(muse, "add_business", new { name = Unique("Salon B"), city }), "id");
 
-        var set = await Ok(muse, "set_characteristics", new { businessId = a, values = new Dictionary<string, object?> { [parkingName] = true, [styleName] = "classic", [staffName] = 4 } });
+        var set = await Ok(muse, "set_characteristics", new { businessId = a, values = new Dictionary<string, object?> { [parkingName] = true, [styleName] = "classic", [staffName] = 4 }, source = "The website, about page" });
         Assert.Equal(3, set.GetProperty("changes").GetArrayLength());
         Assert.Contains(set.GetProperty("changes").EnumerateArray(), x => x.GetString() == $"{styleName}: not checked → Classic");
 
@@ -122,6 +123,8 @@ public class McpTraitTests(CrmApp app) : IClassFixture<CrmApp>
         Assert.All(business.GetProperty("characteristics").EnumerateArray().Where(t => S(t, "name") == parkingName), t => Assert.Equal("not_checked", S(t, "value")));
         var aTraits = await (await manager.GetAsync($"/api/prospects/{a}/traits")).Read<List<BusinessTrait>>();
         Assert.Equal("Muse (AI assistant)", aTraits.Single(t => t.Name == parkingName).UpdatedBy);
+        Assert.True(aTraits.Single(t => t.Name == parkingName).ByAssistant);
+        Assert.Equal("The website, about page", aTraits.Single(t => t.Name == parkingName).Source);
 
         // null makes it not checked again
         var cleared = await Ok(muse, "set_characteristics", new { businessId = a, values = new Dictionary<string, object?> { [parkingName] = null } });
@@ -147,14 +150,14 @@ public class McpTraitTests(CrmApp app) : IClassFixture<CrmApp>
         Assert.Equal("group", S(trait, "scope"));
         var inGroup = S(await Ok(muse, "add_business", new { name = Unique("Bakery"), group = groupName }), "id");
         var outside = S(await Ok(muse, "add_business", new { name = Unique("Garage") }), "id");
-        await Ok(muse, "set_characteristics", new { businessId = inGroup, values = new Dictionary<string, object?> { [oven] = "Wood-fired" } });
+        await Ok(muse, "set_characteristics", new { businessId = inGroup, values = new Dictionary<string, object?> { [oven] = "Wood-fired" }, source = "Instagram photos" });
         Assert.Contains("no such characteristic", await Refused(muse, "set_characteristics", new { businessId = outside, values = new Dictionary<string, object?> { [oven] = "Gas" } }));
         var listed = await Ok(muse, "list_characteristics", new { group = groupName });
         Assert.Contains(listed.GetProperty("characteristics").EnumerateArray(), t => S(t, "name") == oven && t.GetProperty("checked").GetInt32() == 1);
 
         var own = await Ok(muse, "add_characteristic", new { name = "Has a dog", businessId = outside });
         Assert.Equal("business", S(own, "scope"));
-        await Ok(muse, "set_characteristics", new { businessId = outside, values = new Dictionary<string, object?> { ["has a dog"] = "yes" } });
+        await Ok(muse, "set_characteristics", new { businessId = outside, values = new Dictionary<string, object?> { ["has a dog"] = "yes" }, sources = new Dictionary<string, string> { ["Has a dog"] = "Google reviews" } });
 
         Assert.Contains("No group", await Refused(muse, "add_characteristic", new { name = "x", group = "Nowhere at all" }));
         Assert.Contains("at least two options", await Refused(muse, "add_characteristic", new { name = "y", kind = "choice" }));
@@ -239,7 +242,7 @@ public class McpTraitTests(CrmApp app) : IClassFixture<CrmApp>
         var accept = await manager.PostAsync($"/api/trait-ideas/{S(emergencyCard, "id")}/accept", null);
         Assert.True(accept.IsSuccessStatusCode);
         var business = S(await Ok(muse, "add_business", new { name = Unique("Electrician"), group = groupName }), "id");
-        await Ok(muse, "set_characteristics", new { businessId = business, values = new Dictionary<string, object?> { [emergency] = "yes" } });
+        await Ok(muse, "set_characteristics", new { businessId = business, values = new Dictionary<string, object?> { [emergency] = "yes" }, source = "Google Maps: open 24 hours" });
         var decided = (await Ok(muse, "get_brainstorm", new { group = groupName })).GetProperty("cards").EnumerateArray().ToList();
         Assert.Equal("accepted", S(decided.Single(c => S(c, "name") == emergency), "status"));
         Assert.Equal("Too few of them do solar", S(decided.Single(c => S(c, "name") == solar), "reason"));
@@ -253,5 +256,68 @@ public class McpTraitTests(CrmApp app) : IClassFixture<CrmApp>
         var actions = await (await manager.GetAsync("/api/tokens/actions?limit=200")).Read<List<JsonElement>>();
         Assert.Contains(actions, x => x.GetProperty("tool").GetString() == "propose_characteristics" && x.GetProperty("objectId").GetString() == S(emergencyCard, "id"));
         Assert.Contains(actions, x => x.GetProperty("tool").GetString() == "add_card_argument");
+    }
+
+    [Fact]
+    public async Task Muse_checks_from_the_queue_says_where_it_saw_each_value_and_the_person_confirms_or_overrides()
+    {
+        var manager = await app.ClientFor(CrmApp.Manager);
+        var muse = await Key(manager);
+        var groupName = Unique("Plumbers");
+        var groupId = Guid.Parse(S(await Ok(muse, "add_group", new { name = groupName }), "id"));
+
+        // An accepted card: its "why" and "how to check" come with the queue
+        var hours = Unique("Night hours");
+        var card = await Ok(muse, "add_characteristic", new { name = hours, group = groupName, why = "Night work → a missed-call bot", howToCheck = "Google Maps hours" });
+        await Accept(manager, card);
+        var vans = Unique("Vans");
+        await SiteTrait(manager, vans, "number", groupId: groupId);
+        var city = Unique("Town");
+        var a = S(await Ok(muse, "add_business", new { name = "A " + Unique("Plumber"), group = groupName, city, website = "https://a.example" }), "id");
+        var b = S(await Ok(muse, "add_business", new { name = "B " + Unique("Plumber"), group = groupName, city }), "id");
+        var away = S(await Ok(muse, "add_business", new { name = "C " + Unique("Plumber"), group = groupName, city }), "id");
+        await Ok(muse, "update_business", new { id = away, doNotContact = true, doNotContactReason = "Asked not to" });
+
+        var queue = await Ok(muse, "get_check_queue", new { group = groupName });
+        Assert.Equal(2, queue.GetProperty("remaining").GetInt32());
+        var hoursRow = queue.GetProperty("characteristics").EnumerateArray().Single(t => S(t, "name") == hours);
+        Assert.Equal("Google Maps hours", S(hoursRow, "howToCheck"));
+        Assert.Equal("Night work → a missed-call bot", S(hoursRow, "why"));
+        Assert.Equal(2, hoursRow.GetProperty("notChecked").GetInt32());
+        var listed = queue.GetProperty("businesses").EnumerateArray().ToList();
+        Assert.DoesNotContain(listed, x => S(x, "id") == away);
+        Assert.Equal("https://a.example", S(listed.Single(x => S(x, "id") == a), "website"));
+        Assert.All(listed, x => Assert.Contains(vans, x.GetProperty("notChecked").EnumerateArray().Select(n => n.GetString())));
+
+        // A value needs a source; with one it is the assistant's until the person confirms it
+        Assert.Contains("say where you saw it", await Refused(muse, "set_characteristics", new { businessId = a, values = new Dictionary<string, object?> { [hours] = "yes" } }));
+        await Ok(muse, "set_characteristics", new { businessId = a, values = new Dictionary<string, object?> { [hours] = "yes", [vans] = 3 },
+            source = "Google Maps", sources = new Dictionary<string, string> { [vans] = "Photos on the website" } });
+        var marked = await (await manager.GetAsync($"/api/prospects/{a}/traits")).Read<List<BusinessTrait>>();
+        Assert.Equal("Google Maps", marked.Single(t => t.Name == hours).Source);
+        Assert.Equal("Photos on the website", marked.Single(t => t.Name == vans).Source);
+        Assert.All(marked.Where(t => t.Name == hours || t.Name == vans), t => Assert.True(t.ByAssistant));
+        var seen = (await Ok(muse, "get_business", new { id = a })).GetProperty("characteristics").EnumerateArray().Single(t => S(t, "name") == hours);
+        Assert.False(seen.GetProperty("confirmedByUser").GetBoolean());
+
+        // Only b is left, with one characteristic
+        var after = await Ok(muse, "get_check_queue", new { group = groupName, characteristic = hours.ToLower() });
+        Assert.Equal([b], after.GetProperty("businesses").EnumerateArray().Select(x => S(x, "id")));
+        Assert.Contains("No characteristic", await Refused(muse, "get_check_queue", new { group = groupName, characteristic = "Nothing like it" }));
+
+        // The person confirms one (the same value) and overrides the other: the assistant keeps away from both
+        var hoursId = marked.Single(t => t.Name == hours).TraitId;
+        var vansId = marked.Single(t => t.Name == vans).TraitId;
+        Assert.True((await manager.PutAsJsonAsync($"/api/prospects/{a}/traits/{hoursId}", new { value = "yes" })).IsSuccessStatusCode);
+        Assert.True((await manager.PutAsJsonAsync($"/api/prospects/{a}/traits/{vansId}", new { value = "5" })).IsSuccessStatusCode);
+        var mine = await (await manager.GetAsync($"/api/prospects/{a}/traits")).Read<List<BusinessTrait>>();
+        Assert.All(mine.Where(t => t.Name == hours || t.Name == vans), t => { Assert.False(t.ByAssistant); Assert.Null(t.Source); Assert.NotEqual("Muse (AI assistant)", t.UpdatedBy); });
+        var again = await Ok(muse, "set_characteristics", new { businessId = a, values = new Dictionary<string, object?> { [vans] = 2, [hours] = null }, source = "Facebook" });
+        Assert.Equal(2, again.GetProperty("keptByUser").GetArrayLength());
+        Assert.Contains("tell him", S(again, "note"));
+        Assert.Equal(0, again.GetProperty("changes").GetArrayLength());
+        var still = await (await manager.GetAsync($"/api/prospects/{a}/traits")).Read<List<BusinessTrait>>();
+        Assert.Equal("5", still.Single(t => t.Name == vans).Value);
+        Assert.Equal("yes", still.Single(t => t.Name == hours).Value);
     }
 }
