@@ -26,6 +26,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<ProspectDraft> ProspectDrafts => Set<ProspectDraft>();
     public DbSet<ProspectTrait> ProspectTraits => Set<ProspectTrait>();
     public DbSet<ProspectTraitValue> ProspectTraitValues => Set<ProspectTraitValue>();
+    public DbSet<TraitIdea> TraitIdeas => Set<TraitIdea>();
+    public DbSet<TraitIdeaComment> TraitIdeaComments => Set<TraitIdeaComment>();
     public DbSet<ServiceOffer> ServiceOffers => Set<ServiceOffer>();
     public DbSet<PlacesUsage> PlacesUsage => Set<PlacesUsage>();
     public DbSet<PlacesSettings> PlacesSettings => Set<PlacesSettings>();
@@ -280,6 +282,31 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.HasIndex(x => x.TraitId);
             e.HasOne(x => x.Prospect).WithMany(p => p.TraitValues).HasForeignKey(x => x.ProspectId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(x => x.Trait).WithMany(t => t.Values).HasForeignKey(x => x.TraitId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<TraitIdea>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(ProspectTrait.MaxName).IsRequired();
+            e.Property(x => x.Kind).HasConversion<string>().HasMaxLength(10);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(12);
+            e.Property(x => x.Why).HasMaxLength(TraitIdea.MaxWhy);
+            e.Property(x => x.HowToCheck).HasMaxLength(TraitIdea.MaxHowToCheck);
+            e.Property(x => x.Reason).HasMaxLength(TraitIdea.MaxReason);
+            e.Property(x => x.ProposedBy).HasMaxLength(TraitIdea.MaxBy).IsRequired();
+            e.Property(x => x.DecidedBy).HasMaxLength(TraitIdea.MaxBy);
+            e.HasIndex(x => x.GroupId);
+            // A group's board goes with the group; an accepted card stays when its characteristic is deleted
+            e.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Trait).WithMany().HasForeignKey(x => x.TraitId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        builder.Entity<TraitIdeaComment>(e =>
+        {
+            e.Property(x => x.Stance).HasConversion<string>().HasMaxLength(10);
+            e.Property(x => x.Text).HasMaxLength(TraitIdeaComment.MaxText).IsRequired();
+            e.Property(x => x.AuthorName).HasMaxLength(TraitIdea.MaxBy).IsRequired();
+            e.HasIndex(x => x.IdeaId);
+            e.HasOne(x => x.Idea).WithMany(i => i.Comments).HasForeignKey(x => x.IdeaId).OnDelete(DeleteBehavior.Cascade);
         });
 
         builder.Entity<ProspectGroup>(e =>

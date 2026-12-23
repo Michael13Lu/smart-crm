@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
+import Link from "next/link";
+import { Lightbulb, Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
 import {
   prospectTraitsService, TRAIT_KIND_LABEL, type ProspectGroup, type ProspectTrait, type SaveProspectTrait, type TraitKind,
 } from "@/services/prospects.service";
@@ -66,7 +67,13 @@ export function TraitsManager({ groups, canEdit, onChanged, onClose }: Props) {
             list by them above. Unknown stays “not checked”, which is not “no”.
           </p>
         </div>
-        <button onClick={onClose} className="p-1 text-gray-400 hover:text-gray-700" aria-label="Close"><X className="w-4 h-4" /></button>
+        <div className="flex items-center gap-1 shrink-0">
+          <Link href="/prospects/brainstorm" title="Think together with a model which characteristics matter for one kind of business; you accept them"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg border border-amber-200 bg-amber-50 text-amber-900 hover:bg-amber-100">
+            <Lightbulb className="w-3.5 h-3.5" /> Brainstorm
+          </Link>
+          <button onClick={onClose} className="p-1 text-gray-400 hover:text-gray-700" aria-label="Close"><X className="w-4 h-4" /></button>
+        </div>
       </div>
 
       {error && <p className="text-sm text-red-700">{error}</p>}
@@ -75,7 +82,10 @@ export function TraitsManager({ groups, canEdit, onChanged, onClose }: Props) {
 
       {sections.map((s) => (
         <div key={s.key}>
-          <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">{s.title}</p>
+          <div className="flex items-center gap-2">
+            <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">{s.title}</p>
+            <Link href={`/prospects/brainstorm/${s.key}`} className="text-xs text-amber-700 hover:underline">brainstorm</Link>
+          </div>
           <div className="divide-y divide-gray-100">
             {s.items.map((t) => editing === t.id ? (
               <TraitForm key={t.id} groups={groups} initial={{ name: t.name, kind: t.kind, options: t.options, groupId: t.groupId }} fixedScope
