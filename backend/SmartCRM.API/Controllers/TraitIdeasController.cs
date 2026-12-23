@@ -52,11 +52,11 @@ public record BrainstormDiscussDto(string Answer, string Model, string Provider,
 public partial class TraitIdeasController(AppDbContext db, JobAnalyzers analyzers, LeadSearchService search, ILogger<TraitIdeasController> log)
     : ControllerBase
 {
-    public const int MaxIdeas = 200;
+    public const int MaxIdeas = TraitIdeaRules.MaxIdeas;
     public const int MaxSuggestions = 6;
     public const int MaxContext = 12_000;
     public const int SampleBusinesses = 25;
-    private const int MaxPosition = 100_000;
+    private const int MaxPosition = TraitIdeaRules.MaxPosition;
 
     private string CurrentUserId =>
         User.FindFirstValue(ClaimTypes.NameIdentifier)
@@ -71,7 +71,9 @@ public partial class TraitIdeasController(AppDbContext db, JobAnalyzers analyzer
 
     /// <summary>Every board: all businesses first, then each active group, with how many cards are open, accepted and rejected.</summary>
     [HttpGet("boards")]
-    public async Task<ActionResult<IEnumerable<BrainstormSummaryDto>>> Boards(CancellationToken ct)
+    public async Task<ActionResult<IEnumerable<BrainstormSummaryDto>>> Boards(CancellationToken ct) => await BoardsAsync(db, ct);
+
+    internal static async Task<List<BrainstormSummaryDto>> BoardsAsync(AppDbContext db, CancellationToken ct)
     {
         var groups = await db.ProspectGroups.AsNoTracking().Where(g => g.IsActive).OrderBy(g => g.SortOrder).ThenBy(g => g.Name)
             .Select(g => new { g.Id, g.Name, Count = g.Prospects.Count }).ToListAsync(ct);
@@ -89,11 +91,11 @@ public partial class TraitIdeasController(AppDbContext db, JobAnalyzers analyzer
     [HttpGet("board")]
     public async Task<ActionResult<BrainstormDto>> Board([FromQuery] Guid? groupId, CancellationToken ct)
     {
-        var board = await LoadBoardAsync(groupId, ct);
+        var board = await LoadBoardAsync(db, groupId, ct);
         return board is null ? NotFound() : board;
     }
 
-    private async Task<BrainstormDto?> LoadBoardAsync(Guid? groupId, CancellationToken ct)
+    internal static async Task<BrainstormDto?> LoadBoardAsync(AppDbContext db, Guid? groupId, CancellationToken ct)
     {
         string title;
         int businesses;
@@ -125,63 +127,16 @@ public partial class TraitIdeasController(AppDbContext db, JobAnalyzers analyzer
     private async Task<TraitIdeaDto> OneAsync(Guid id, CancellationToken ct) =>
         ToDto(await db.TraitIdeas.AsNoTracking().Include(i => i.Comments).FirstAsync(i => i.Id == id, ct));
 
-    /// <summary>The checked text of a card, or the problem with it.</summary>
-    internal static string? CheckCard(string? why, string? howToCheck, out string? cleanWhy, out string? cleanHow)
-    {
-        cleanWhy = string.IsNullOrWhiteSpace(why) ? null : why.Trim();
-        cleanHow = string.IsNullOrWhiteSpace(howToCheck) ? null : howToCheck.Trim();
-        if (cleanWhy is { Length: > TraitIdea.MaxWhy }) return $"“Why it matters” can be up to {TraitIdea.MaxWhy} characters.";
-        if (cleanHow is { Length: > TraitIdea.MaxHowToCheck }) return $"“How to check” can be up to {TraitIdea.MaxHowToCheck} characters.";
-        return null;
-    }
-
-    /// <summary>Why this name cannot go on the board: a card with it is there, or these businesses already have such a characteristic.</summary>
-    internal static async Task<string?> ClashAsync(AppDbContext db, string name, Guid? groupId, Guid? except, CancellationToken ct)
-    {
-        var lower = name.Trim().ToLower();
-        var card = await db.TraitIdeas.AsNoTracking().Where(i => i.GroupId == groupId && i.Id != except && i.Name.ToLower() == lower)
-            .Select(i => new { i.Name, i.Status, i.Reason, i.TraitId }).FirstOrDefaultAsync(ct);
-        if (card is not null)
-            return card.Status switch
-            {
-                TraitIdeaStatus.Rejected => $"“{card.Name}” is already on the board, rejected: {card.Reason}. Reopen that card to discuss it again.",
-                TraitIdeaStatus.Accepted when card.TraitId is not null => $"“{card.Name}” was already accepted on this board.",
-                _ => $"“{card.Name}” is already on the board.",
-            };
-        if (await ProspectTraitRules.SameNameAsync(db, name, groupId, null, null, ct) is { } same)
-            return $"There is already a characteristic “{same.Name}” ({ProspectTraitsController.Where(same)}).";
-        return null;
-    }
-
     [HttpPost]
     [Authorize(Roles = "Admin,Manager")]
     public async Task<ActionResult<TraitIdeaDto>> Create([FromBody] SaveTraitIdeaRequest r, CancellationToken ct)
     {
-        var kind = ProspectTraitRules.ParseKind(r.Kind);
-        if (kind is null) return Problem400($"The kind is one of: {string.Join(", ", ProspectTraitRules.KindNames)}.");
-        if (ProspectTraitRules.CheckDefinition(r.Name, kind.Value, r.Options, out var options) is { } bad) return Problem400(bad);
-        if (CheckCard(r.Why, r.HowToCheck, out var why, out var how) is { } badText) return Problem400(badText);
         var model = string.IsNullOrWhiteSpace(r.FromModel) ? null : r.FromModel.Trim();
         if (model is { Length: > 80 }) return Problem400("The model's name is too long.");
-
-        await using var tx = await ProspectTraitRules.LockAsync(db, ct);
-        if (r.GroupId is { } g && !await db.ProspectGroups.AnyAsync(x => x.Id == g, ct)) return Problem400("No such group.");
-        if (await db.TraitIdeas.CountAsync(i => i.GroupId == r.GroupId, ct) >= MaxIdeas)
-            return Problem400($"This board already has {MaxIdeas} cards: delete the ones you no longer need.");
-        if (await ClashAsync(db, r.Name!, r.GroupId, null, ct) is { } clash) return Problem400(clash);
-
         var me = await MyNameAsync(ct);
-        var idea = new TraitIdea
-        {
-            GroupId = r.GroupId, Name = r.Name!.Trim(), Kind = kind.Value, Options = options, Why = why, HowToCheck = how,
-            ProposedBy = model is null ? me : $"{model} (AI), put on the board by {me}", ByAssistant = model is not null,
-            X = Math.Clamp(r.X ?? 0, -MaxPosition, MaxPosition), Y = Math.Clamp(r.Y ?? 0, -MaxPosition, MaxPosition),
-        };
-        idea.ProposedBy = idea.ProposedBy[..Math.Min(idea.ProposedBy.Length, TraitIdea.MaxBy)];
-        db.TraitIdeas.Add(idea);
-        await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
-        return Ok(await OneAsync(idea.Id, ct));
+        var (idea, error) = await TraitIdeaRules.CreateAsync(db, new NewTraitIdea(r.Name, r.Kind, r.Options, r.Why, r.HowToCheck), r.GroupId,
+            model is null ? me : $"{model} (AI), put on the board by {me}", model is not null, r.X, r.Y, ct);
+        return error is not null ? Problem400(error) : Ok(await OneAsync(idea!.Id, ct));
     }
 
     /// <summary>Changes what the card says. An accepted card is a characteristic now: change that instead.</summary>
@@ -189,19 +144,17 @@ public partial class TraitIdeasController(AppDbContext db, JobAnalyzers analyzer
     [Authorize(Roles = "Admin,Manager")]
     public async Task<ActionResult<TraitIdeaDto>> Update(Guid id, [FromBody] SaveTraitIdeaRequest r, CancellationToken ct)
     {
-        var kind = ProspectTraitRules.ParseKind(r.Kind);
-        if (kind is null) return Problem400($"The kind is one of: {string.Join(", ", ProspectTraitRules.KindNames)}.");
-        if (ProspectTraitRules.CheckDefinition(r.Name, kind.Value, r.Options, out var options) is { } bad) return Problem400(bad);
-        if (CheckCard(r.Why, r.HowToCheck, out var why, out var how) is { } badText) return Problem400(badText);
+        if (TraitIdeaRules.Check(new NewTraitIdea(r.Name, r.Kind, r.Options, r.Why, r.HowToCheck), out var kind, out var options, out var why, out var how) is { } bad)
+            return Problem400(bad);
 
         await using var tx = await ProspectTraitRules.LockAsync(db, ct);
         var idea = await db.TraitIdeas.FirstOrDefaultAsync(i => i.Id == id, ct);
         if (idea is null) return NotFound();
         if (idea.Status == TraitIdeaStatus.Accepted && idea.TraitId is not null)
             return Problem400("This card is accepted: change the characteristic itself (Characteristics).");
-        if (await ClashAsync(db, r.Name!, idea.GroupId, idea.Id, ct) is { } clash) return Problem400(clash);
+        if (await TraitIdeaRules.ClashAsync(db, r.Name!, idea.GroupId, idea.Id, ct) is { } clash) return Problem400(clash);
         idea.Name = r.Name!.Trim();
-        idea.Kind = kind.Value;
+        idea.Kind = kind;
         idea.Options = options;
         idea.Why = why;
         idea.HowToCheck = how;
@@ -303,16 +256,10 @@ public partial class TraitIdeasController(AppDbContext db, JobAnalyzers analyzer
     [Authorize(Roles = "Admin,Manager")]
     public async Task<ActionResult<TraitIdeaDto>> Comment(Guid id, [FromBody] TraitIdeaCommentRequest r, CancellationToken ct)
     {
-        if (!Enum.TryParse<TraitIdeaStance>(r.Stance ?? "note", ignoreCase: true, out var stance) || !Enum.IsDefined(stance))
-            return Problem400("The stance is one of: for, against, note.");
-        var text = (r.Text ?? "").Trim();
-        if (text.Length == 0) return Problem400("Write the argument first.");
-        if (text.Length > TraitIdeaComment.MaxText) return Problem400($"An argument can be up to {TraitIdeaComment.MaxText} characters.");
+        if (TraitIdeaRules.Stance(r.Stance) is not { } stance) return Problem400("The stance is one of: for, against, note.");
         var idea = await db.TraitIdeas.FirstOrDefaultAsync(i => i.Id == id, ct);
         if (idea is null) return NotFound();
-        db.TraitIdeaComments.Add(new TraitIdeaComment { IdeaId = id, Stance = stance, Text = text, AuthorName = await MyNameAsync(ct) });
-        if (idea.Status == TraitIdeaStatus.Proposed) idea.Status = TraitIdeaStatus.Discussing;
-        idea.UpdatedAt = DateTime.UtcNow;
+        if (TraitIdeaRules.AddComment(db, idea, stance, r.Text, await MyNameAsync(ct), byAssistant: false) is { } bad) return Problem400(bad);
         await db.SaveChangesAsync(ct);
         return Ok(await OneAsync(id, ct));
     }
@@ -340,7 +287,7 @@ public partial class TraitIdeasController(AppDbContext db, JobAnalyzers analyzer
         if (history.Any(t => t.Text is null || t.Text.Length > BoardsController.MaxTurn || t.Role is not ("user" or "assistant")))
             return Problem400("The conversation could not be read: start a new one.");
 
-        var board = await LoadBoardAsync(r.GroupId, ct);
+        var board = await LoadBoardAsync(db, r.GroupId, ct);
         if (board is null) return NotFound();
         TraitIdeaDto? focus = null;
         if (r.IdeaId is { } ideaId && (focus = board.Ideas.FirstOrDefault(i => i.Id == ideaId)) is null) return Problem400("That card is not on this board.");
@@ -372,8 +319,8 @@ public partial class TraitIdeasController(AppDbContext db, JobAnalyzers analyzer
     {
         var kind = ProspectTraitRules.ParseKind(s.Kind);
         string? problem = kind is null ? "unknown kind" : ProspectTraitRules.CheckDefinition(s.Name, kind.Value, s.Options, out _);
-        if (problem is null && CheckCard(s.Why, s.HowToCheck, out _, out _) is { } badText) problem = badText;
-        if (problem is null) problem = await ClashAsync(db, s.Name, groupId, null, ct);
+        if (problem is null && TraitIdeaRules.CheckCard(s.Why, s.HowToCheck, out _, out _) is { } badText) problem = badText;
+        if (problem is null) problem = await TraitIdeaRules.ClashAsync(db, s.Name, groupId, null, ct);
         var options = kind == TraitKind.Choice ? s.Options : [];
         return s with { Kind = kind is null ? s.Kind : ProspectTraitRules.KindName(kind.Value), Options = options, Problem = problem };
     }

@@ -201,6 +201,8 @@ public class McpGroupTests(CrmApp app) : IClassFixture<CrmApp>
                      ("add_order", new { title = "Viewer order" }),
                      ("update_order", new { orderId = Guid.NewGuid().ToString(), nextAction = "x" }),
                      ("add_characteristic", new { name = "Viewer trait" }),
+                     ("propose_characteristics", new { cards = new[] { new { name = "Viewer card", why = "x" } } }),
+                     ("add_card_argument", new { cardId = Guid.NewGuid().ToString(), text = "x" }),
                      ("set_characteristics", new { businessId = Guid.NewGuid().ToString(), values = new { Parking = "yes" } }),
                  })
         {

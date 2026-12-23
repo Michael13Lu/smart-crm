@@ -5,7 +5,10 @@ using System.Text.Json;
 
 namespace SmartCRM.Tests;
 
-/// <summary>The MCP tools for characteristics: list, add, mark a business, and search by them.</summary>
+/// <summary>
+/// The MCP tools for characteristics: list, add, mark a business, and search by them; and the brainstorm board, where an
+/// assistant proposes and argues, and only a person accepts.
+/// </summary>
 public class McpTraitTests(CrmApp app) : IClassFixture<CrmApp>
 {
     private record CreatedToken(string Token);
@@ -48,6 +51,20 @@ public class McpTraitTests(CrmApp app) : IClassFixture<CrmApp>
     }
 
     private static string S(JsonElement e, string name) => e.GetProperty(name).GetString()!;
+
+    /// <summary>The person accepts the card on the site: then it is a characteristic.</summary>
+    private static async Task Accept(HttpClient person, JsonElement card)
+    {
+        var res = await person.PostAsync($"/api/trait-ideas/{S(card, "cardId")}/accept", null);
+        Assert.True(res.IsSuccessStatusCode, await res.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>A characteristic the person adds on the site.</summary>
+    private static async Task SiteTrait(HttpClient person, string name, string kind, string[]? options = null, Guid? groupId = null)
+    {
+        var res = await person.PostJson("/api/prospect-traits", new { name, kind, options, groupId });
+        Assert.True(res.IsSuccessStatusCode, await res.Content.ReadAsStringAsync());
+    }
     private static List<string> Ids(JsonElement search) => search.GetProperty("businesses").EnumerateArray().Select(b => S(b, "id")).ToList();
 
     [Fact]
@@ -56,16 +73,23 @@ public class McpTraitTests(CrmApp app) : IClassFixture<CrmApp>
         var manager = await app.ClientFor(CrmApp.Manager);
         var muse = await Key(manager);
         var parkingName = Unique("Parking");
-        var parking = await Ok(muse, "add_characteristic", new { name = parkingName });
-        Assert.True(parking.GetProperty("created").GetBoolean());
-        Assert.Equal("yes_no", S(parking, "kind"));
+        // For all businesses the person decides: it goes on the board as a card
+        var card = await Ok(muse, "add_characteristic", new { name = parkingName, why = "No parking: clients come by bus" });
+        Assert.True(card.GetProperty("proposed").GetBoolean());
+        Assert.Equal("All businesses", S(card, "board"));
+        Assert.Equal("proposed", S(card, "status"));
+        Assert.Contains("set_characteristics cannot use it", S(card, "note"));
+        var onBoard = await Ok(muse, "add_characteristic", new { name = parkingName.ToLower() });
+        Assert.True(onBoard.GetProperty("alreadyOnBoard").GetBoolean());
+        Assert.Equal(S(card, "cardId"), S(onBoard, "cardId"));
+        await Accept(manager, card);
         var again = await Ok(muse, "add_characteristic", new { name = parkingName.ToLower() });
         Assert.True(again.GetProperty("alreadyExists").GetBoolean());
-        Assert.Equal(S(parking, "id"), S(again, "id"));
+        Assert.Equal("yes_no", S(again, "kind"));
         var styleName = Unique("Style");
-        await Ok(muse, "add_characteristic", new { name = styleName, kind = "choice", options = new[] { "Modern", "Classic" } });
+        await SiteTrait(manager, styleName, "choice", ["Modern", "Classic"]);
         var staffName = Unique("Staff");
-        await Ok(muse, "add_characteristic", new { name = staffName, kind = "number" });
+        await SiteTrait(manager, staffName, "number");
 
         var listed = await Ok(muse, "list_characteristics", new { });
         Assert.Contains(listed.GetProperty("characteristics").EnumerateArray(), t => S(t, "name") == styleName && t.GetProperty("options").GetArrayLength() == 2);
@@ -105,7 +129,7 @@ public class McpTraitTests(CrmApp app) : IClassFixture<CrmApp>
 
         var actions = await (await manager.GetAsync("/api/tokens/actions?limit=200")).Read<List<JsonElement>>();
         Assert.Contains(actions, x => x.GetProperty("tool").GetString() == "set_characteristics" && x.GetProperty("objectId").GetString() == a);
-        Assert.Contains(actions, x => x.GetProperty("tool").GetString() == "add_characteristic");
+        Assert.Contains(actions, x => x.GetProperty("tool").GetString() == "add_characteristic" && x.GetProperty("objectId").GetString() == S(card, "cardId"));
     }
 
     [Fact]
@@ -116,6 +140,9 @@ public class McpTraitTests(CrmApp app) : IClassFixture<CrmApp>
         var groupName = Unique("Bakeries");
         await Ok(muse, "add_group", new { name = groupName });
         var oven = Unique("Oven");
+        var card = await Ok(muse, "add_characteristic", new { name = oven, kind = "text", group = groupName });
+        Assert.Equal(groupName, S(card, "board"));
+        await Accept(manager, card);
         var trait = await Ok(muse, "add_characteristic", new { name = oven, kind = "text", group = groupName });
         Assert.Equal("group", S(trait, "scope"));
         var inGroup = S(await Ok(muse, "add_business", new { name = Unique("Bakery"), group = groupName }), "id");
@@ -136,5 +163,95 @@ public class McpTraitTests(CrmApp app) : IClassFixture<CrmApp>
         Assert.Contains("may not add or change businesses", await Refused(reader, "add_characteristic", new { name = "z" }));
         Assert.Contains("may not add or change businesses", await Refused(reader, "set_characteristics", new { businessId = inGroup, values = new Dictionary<string, object?> { [oven] = "Gas" } }));
         Assert.False((await Call(reader, "list_characteristics")).IsError);
+    }
+
+    [Fact]
+    public async Task Muse_reads_the_board_proposes_cards_and_argues_and_only_the_person_decides()
+    {
+        var manager = await app.ClientFor(CrmApp.Manager);
+        var muse = await Key(manager);
+        var groupName = Unique("Electricians");
+        var groupId = S(await Ok(muse, "add_group", new { name = groupName }), "id");
+        var empty = await Ok(muse, "get_brainstorm", new { group = groupName });
+        Assert.Equal(groupName, S(empty, "board"));
+        Assert.Equal(0, empty.GetProperty("cards").GetArrayLength());
+        Assert.Contains("propose_characteristics", S(empty, "note"));
+        Assert.Contains(empty.GetProperty("otherBoards").EnumerateArray(), b => S(b, "board") == "All businesses");
+
+        var licence = Unique("Licence");
+        await SiteTrait(manager, licence, "yes_no", groupId: Guid.Parse(groupId));
+        var emergency = Unique("Emergency calls");
+        var solar = Unique("Solar panels");
+        var proposed = await Ok(muse, "propose_characteristics", new
+        {
+            group = groupName,
+            cards = new object[]
+            {
+                new { name = emergency, why = "Works at night → offer a missed-call bot", howToCheck = "Google Maps hours" },
+                new { name = solar, kind = "choice", options = new[] { "Installs", "Repairs", "No" }, why = "Solar → a quote form" },
+                new { name = "No reason given" },
+                new { name = licence, why = "Already a characteristic" },
+                new { name = "Size", kind = "choice", options = new[] { "Only one" }, why = "x" },
+            },
+        });
+        Assert.Equal([emergency, solar], proposed.GetProperty("added").EnumerateArray().Select(x => S(x, "name")));
+        var skipped = proposed.GetProperty("skipped").EnumerateArray().ToList();
+        Assert.Equal(3, skipped.Count);
+        Assert.Contains("why", S(skipped[0], "problem"));
+        Assert.Contains("already a characteristic", S(skipped[1], "problem"));
+        Assert.Contains("at least two options", S(skipped[2], "problem"));
+        Assert.Contains("accepts or rejects", S(proposed, "note"));
+
+        // The board shows them, signed by the key, and they do not cover each other
+        var board = await Ok(muse, "get_brainstorm", new { group = groupName });
+        Assert.Contains(board.GetProperty("characteristics").EnumerateArray(), t => S(t, "name") == licence);
+        var cards = board.GetProperty("cards").EnumerateArray().ToList();
+        Assert.All(cards, c => Assert.Equal("Muse (AI assistant)", S(c, "proposedBy")));
+        var emergencyCard = cards.Single(c => S(c, "name") == emergency);
+        var solarCard = cards.Single(c => S(c, "name") == solar);
+        Assert.Equal("proposed", S(emergencyCard, "status"));
+        var site = JsonDocument.Parse(await (await manager.GetAsync($"/api/trait-ideas/board?groupId={groupId}")).Content.ReadAsStringAsync()).RootElement;
+        var placed = site.GetProperty("ideas").EnumerateArray().ToList();
+        Assert.All(placed, i => Assert.True(i.GetProperty("byAssistant").GetBoolean()));
+        Assert.NotEqual((placed[0].GetProperty("x").GetInt32(), placed[0].GetProperty("y").GetInt32()),
+                        (placed[1].GetProperty("x").GetInt32(), placed[1].GetProperty("y").GetInt32()));
+
+        // An argument moves the card to discussing
+        var argued = await Ok(muse, "add_card_argument", new { cardId = S(emergencyCard, "id"), stance = "against", text = "Hard to check from outside" });
+        Assert.Equal("discussing", S(argued, "status"));
+        Assert.Contains("stance", await Refused(muse, "add_card_argument", new { cardId = S(emergencyCard, "id"), stance = "maybe", text = "x" }));
+        Assert.Contains("No card", await Refused(muse, "add_card_argument", new { cardId = Guid.NewGuid().ToString(), text = "x" }));
+        var withArgument = (await Ok(muse, "get_brainstorm", new { group = groupName })).GetProperty("cards").EnumerateArray().Single(c => S(c, "name") == emergency);
+        var argument = withArgument.GetProperty("arguments")[0];
+        Assert.Equal("against", S(argument, "stance"));
+        Assert.Equal("Muse (AI assistant)", S(argument, "by"));
+
+        // The person rejects one: proposing it again is refused with the reason
+        var rejected = await manager.PostJson($"/api/trait-ideas/{S(solarCard, "id")}/reject", new { reason = "Too few of them do solar" });
+        Assert.True(rejected.IsSuccessStatusCode);
+        var again = await Ok(muse, "propose_characteristics", new { group = groupName, cards = new[] { new { name = solar.ToUpper(), why = "again" } } });
+        Assert.Contains("Too few of them do solar", S(again.GetProperty("skipped")[0], "problem"));
+        var viaAdd = await Ok(muse, "add_characteristic", new { name = solar, group = groupName });
+        Assert.Equal("rejected", S(viaAdd, "status"));
+        Assert.Contains("Too few of them do solar", S(viaAdd, "note"));
+
+        // The person accepts the other one: now it is the group's characteristic
+        var accept = await manager.PostAsync($"/api/trait-ideas/{S(emergencyCard, "id")}/accept", null);
+        Assert.True(accept.IsSuccessStatusCode);
+        var business = S(await Ok(muse, "add_business", new { name = Unique("Electrician"), group = groupName }), "id");
+        await Ok(muse, "set_characteristics", new { businessId = business, values = new Dictionary<string, object?> { [emergency] = "yes" } });
+        var decided = (await Ok(muse, "get_brainstorm", new { group = groupName })).GetProperty("cards").EnumerateArray().ToList();
+        Assert.Equal("accepted", S(decided.Single(c => S(c, "name") == emergency), "status"));
+        Assert.Equal("Too few of them do solar", S(decided.Single(c => S(c, "name") == solar), "reason"));
+
+        Assert.Contains("No group", await Refused(muse, "get_brainstorm", new { group = "Nowhere at all" }));
+        Assert.Contains("Up to 6", await Refused(muse, "propose_characteristics", new { cards = Enumerable.Range(0, 7).Select(i => new { name = $"c{i}", why = "x" }) }));
+        var reader = await Key(manager, businesses: false);
+        Assert.Contains("may not add or change businesses", await Refused(reader, "propose_characteristics", new { cards = new[] { new { name = "z", why = "x" } } }));
+        Assert.False((await Call(reader, "get_brainstorm")).IsError);
+
+        var actions = await (await manager.GetAsync("/api/tokens/actions?limit=200")).Read<List<JsonElement>>();
+        Assert.Contains(actions, x => x.GetProperty("tool").GetString() == "propose_characteristics" && x.GetProperty("objectId").GetString() == S(emergencyCard, "id"));
+        Assert.Contains(actions, x => x.GetProperty("tool").GetString() == "add_card_argument");
     }
 }

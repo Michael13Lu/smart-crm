@@ -47,8 +47,10 @@ public partial class McpController(AppDbContext db) : ControllerBase
         get_outreach_queue says who to write to today; save_outreach_draft leaves a personal message in the business's card.
         check_website opens businesses' sites (up to 20 at once) and notes what they miss.
         convert_to_client, add_order and update_order (payments too) work with clients and the user's own orders; get_income_summary sums the money.
-        The user describes businesses with characteristics (list_characteristics, add_characteristic): set_characteristics marks what a business has,
+        The user describes businesses with characteristics (list_characteristics): set_characteristics marks what a business has,
         and search_businesses with characteristic + characteristicValue "not_checked" finds who still needs checking.
+        New characteristics for a group or for all businesses are brainstormed on a board: get_brainstorm reads it,
+        propose_characteristics puts candidate cards on it, add_card_argument argues for or against one; only the user accepts or rejects.
         Messages are never sent by Smart CRM: the user sends them himself, then the contact is written down with record_contact.
         Nothing is ever sent to a business from here: he writes to them himself and decides.
         """;
@@ -193,6 +195,7 @@ public partial class McpController(AppDbContext db) : ControllerBase
         .. SiteTools(),
         .. OrderTools(),
         .. TraitTools(),
+        .. BrainstormTools(),
     ];
 
     private async Task<JsonNode> CallTool(Caller caller, JsonObject p, CancellationToken ct)
@@ -232,6 +235,9 @@ public partial class McpController(AppDbContext db) : ControllerBase
                 "list_characteristics" => await ListCharacteristics(args, ct),
                 "add_characteristic" => await AddCharacteristic(caller, args, ct),
                 "set_characteristics" => await SetCharacteristics(caller, args, ct),
+                "get_brainstorm" => await GetBrainstorm(args, ct),
+                "propose_characteristics" => await ProposeCharacteristics(caller, args, ct),
+                "add_card_argument" => await AddCardArgument(caller, args, ct),
                 _ => throw new RpcException(-32602, $"Unknown tool: {name}"),
             };
             return ToolResult(result is string s ? s : JsonSerializer.Serialize(result, JsonOut), isError: false);
