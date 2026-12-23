@@ -46,7 +46,7 @@ export function ProspectDetail({ id }: { id: string }) {
         <ArrowLeft className="w-4 h-4" /> All businesses
       </Link>
 
-      <ProspectCard prospect={p} groups={groups} now={now} canEdit={isManager}
+      <ProspectCard prospect={p} groups={groups} now={now} canEdit={isManager} traitsOpen
         onChanged={(x) => { setP(x); setLogKey((n) => n + 1); }} onRemoved={() => router.push("/prospects")} />
 
       <DoNotContactPanel prospect={p} canEdit={isManager} onChanged={refreshAll} />

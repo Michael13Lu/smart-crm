@@ -21,7 +21,7 @@ public record ProspectDto(
     int? ScoreNeed, int? ScoreValue, int? ScoreReach, decimal? Rating, int? ReviewCount,
     bool DoNotContact, string? DoNotContactReason, DateTime? DoNotContactAt,
     DateTime? NextMeetingAt, ContactOutcome? LastOutcome, string? PlaceId, string? Country, string? Problem, string? Offer,
-    int DraftCount = 0);
+    int DraftCount = 0, int TraitsChecked = 0, int TraitsTotal = 0);
 
 /// <param name="NoWebsite">With an empty Website: true = looked for a site and found none, false = not looked yet,
 /// null = keep what is known (a new business: not looked yet).</param>
@@ -83,7 +83,8 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
     [HttpGet]
     public async Task<ActionResult<IEnumerable<ProspectDto>>> GetAll(
         [FromQuery] ProspectStatus? status, [FromQuery] Guid? groupId, [FromQuery] bool noGroup = false, [FromQuery] bool due = false,
-        [FromQuery] string? q = null, [FromQuery] bool unscored = false, [FromQuery] bool meetings = false, [FromQuery] bool doNotContact = false)
+        [FromQuery] string? q = null, [FromQuery] bool unscored = false, [FromQuery] bool meetings = false, [FromQuery] bool doNotContact = false,
+        [FromQuery] Guid? traitId = null, [FromQuery] string? traitValue = null)
     {
         var now = DateTime.UtcNow;
         var query = db.Prospects.AsNoTracking().Include(p => p.Group).AsQueryable();
@@ -95,6 +96,14 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
                                           && p.Status != ProspectStatus.Won && p.Status != ProspectStatus.Lost);
         if (meetings) query = query.Where(p => p.Meetings.Any(m => m.State == MeetingState.Scheduled));
         if (doNotContact) query = query.Where(p => p.DoNotContact);
+        if (traitId is not null)
+        {
+            // Who has a characteristic, who does not, who is not checked yet
+            var trait = await db.ProspectTraits.AsNoTracking().FirstOrDefaultAsync(t => t.Id == traitId);
+            if (trait is null) return BadRequest(new { message = "No such characteristic." });
+            try { query = ProspectTraitRules.Filter(query, [trait], string.IsNullOrWhiteSpace(traitValue) ? ProspectTraitRules.Checked : traitValue); }
+            catch (ArgumentException e) { return BadRequest(new { message = e.Message }); }
+        }
         if (!string.IsNullOrWhiteSpace(q))
         {
             var like = $"%{q.Trim()}%";
@@ -583,7 +592,7 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
     }
 
     /// <summary>What the card shows from the log and the meetings: the next planned meeting and the latest answer.</summary>
-    private sealed record Extras(DateTime? NextMeetingAt, ContactOutcome? LastOutcome, int DraftCount);
+    private sealed record Extras(DateTime? NextMeetingAt, ContactOutcome? LastOutcome, int DraftCount, int TraitsChecked, int TraitsTotal);
 
     private async Task<Dictionary<Guid, Extras>> ExtrasAsync(List<Guid> ids)
     {
@@ -600,10 +609,21 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         var drafts = await db.ProspectDrafts.AsNoTracking().Where(d => ids.Contains(d.ProspectId))
             .GroupBy(d => d.ProspectId).Select(g => new { g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.Key, x => x.Count);
-        return ids.Distinct().ToDictionary(id => id, id => new Extras(
-            meetings.TryGetValue(id, out var at) ? at : null,
-            outcomes.TryGetValue(id, out var o) ? o : null,
-            drafts.GetValueOrDefault(id)));
+        // How many of its characteristics each business is checked for
+        var traits = await db.ProspectTraits.AsNoTracking().Select(t => new { t.Id, t.GroupId, t.ProspectId }).ToListAsync();
+        var groupOf = await db.Prospects.AsNoTracking().Where(p => ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.GroupId);
+        var values = (await db.ProspectTraitValues.AsNoTracking().Where(v => ids.Contains(v.ProspectId)).Select(v => new { v.ProspectId, v.TraitId }).ToListAsync())
+            .ToLookup(v => v.ProspectId, v => v.TraitId);
+        return ids.Distinct().ToDictionary(id => id, id =>
+        {
+            var group = groupOf.GetValueOrDefault(id);
+            var mine = traits.Where(t => t.ProspectId == id || (t.ProspectId == null && (t.GroupId == null || t.GroupId == group))).Select(t => t.Id).ToHashSet();
+            return new Extras(
+                meetings.TryGetValue(id, out var at) ? at : null,
+                outcomes.TryGetValue(id, out var o) ? o : null,
+                drafts.GetValueOrDefault(id),
+                values[id].Count(mine.Contains), mine.Count);
+        });
     }
 
     private async Task<ProspectDto> DtoAsync(Prospect p) =>
@@ -617,5 +637,6 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         p.WebsiteState, p.WebsiteSearchedAt, p.WebsiteSearchNote,
         p.ScoreNeed, p.ScoreValue, p.ScoreReach, p.Rating, p.ReviewCount,
         p.DoNotContact, p.DoNotContactReason, p.DoNotContactAt,
-        x?.NextMeetingAt, x?.LastOutcome, p.PlaceId, p.Country, p.Problem, p.Offer, x?.DraftCount ?? 0);
+        x?.NextMeetingAt, x?.LastOutcome, p.PlaceId, p.Country, p.Problem, p.Offer, x?.DraftCount ?? 0,
+        x?.TraitsChecked ?? 0, x?.TraitsTotal ?? 0);
 }

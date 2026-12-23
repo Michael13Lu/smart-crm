@@ -24,6 +24,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<ProspectContact> ProspectContacts => Set<ProspectContact>();
     public DbSet<ProspectMeeting> ProspectMeetings => Set<ProspectMeeting>();
     public DbSet<ProspectDraft> ProspectDrafts => Set<ProspectDraft>();
+    public DbSet<ProspectTrait> ProspectTraits => Set<ProspectTrait>();
+    public DbSet<ProspectTraitValue> ProspectTraitValues => Set<ProspectTraitValue>();
     public DbSet<ServiceOffer> ServiceOffers => Set<ServiceOffer>();
     public DbSet<PlacesUsage> PlacesUsage => Set<PlacesUsage>();
     public DbSet<PlacesSettings> PlacesSettings => Set<PlacesSettings>();
@@ -257,6 +259,27 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.AuthorName).HasMaxLength(100).IsRequired();
             e.HasIndex(x => new { x.ProspectId, x.Channel }).IsUnique();
             e.HasOne(x => x.Prospect).WithMany(p => p.Drafts).HasForeignKey(x => x.ProspectId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<ProspectTrait>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(ProspectTrait.MaxName).IsRequired();
+            e.Property(x => x.Kind).HasConversion<string>().HasMaxLength(10);
+            e.HasIndex(x => x.GroupId);
+            e.HasIndex(x => x.ProspectId);
+            // A group's or a business's own characteristics go with it
+            e.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Prospect).WithMany().HasForeignKey(x => x.ProspectId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<ProspectTraitValue>(e =>
+        {
+            e.Property(x => x.Value).HasMaxLength(ProspectTraitValue.MaxValue).IsRequired();
+            e.Property(x => x.UpdatedByName).HasMaxLength(100).IsRequired();
+            e.HasIndex(x => new { x.ProspectId, x.TraitId }).IsUnique();
+            e.HasIndex(x => x.TraitId);
+            e.HasOne(x => x.Prospect).WithMany(p => p.TraitValues).HasForeignKey(x => x.ProspectId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Trait).WithMany(t => t.Values).HasForeignKey(x => x.TraitId).OnDelete(DeleteBehavior.Cascade);
         });
 
         builder.Entity<ProspectGroup>(e =>

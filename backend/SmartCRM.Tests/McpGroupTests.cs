@@ -200,6 +200,8 @@ public class McpGroupTests(CrmApp app) : IClassFixture<CrmApp>
                      ("convert_to_client", new { businessId = Guid.NewGuid().ToString() }),
                      ("add_order", new { title = "Viewer order" }),
                      ("update_order", new { orderId = Guid.NewGuid().ToString(), nextAction = "x" }),
+                     ("add_characteristic", new { name = "Viewer trait" }),
+                     ("set_characteristics", new { businessId = Guid.NewGuid().ToString(), values = new { Parking = "yes" } }),
                  })
         {
             var (_, text, failed) = await Call(key, tool, args);
@@ -213,6 +215,7 @@ public class McpGroupTests(CrmApp app) : IClassFixture<CrmApp>
         Assert.False((await Call(key, "list_groups")).IsError);
         Assert.False((await Call(key, "get_today")).IsError);
         Assert.False((await Call(key, "get_income_summary")).IsError);
+        Assert.False((await Call(key, "list_characteristics")).IsError);
     }
 
     private static StringContent JsonContent(object body) =>

@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using SmartCRM.API.Services;
 using SmartCRM.Core.Entities;
 using SmartCRM.Infrastructure.Data;
 
@@ -46,6 +47,8 @@ public partial class McpController(AppDbContext db) : ControllerBase
         get_outreach_queue says who to write to today; save_outreach_draft leaves a personal message in the business's card.
         check_website opens businesses' sites (up to 20 at once) and notes what they miss.
         convert_to_client, add_order and update_order (payments too) work with clients and the user's own orders; get_income_summary sums the money.
+        The user describes businesses with characteristics (list_characteristics, add_characteristic): set_characteristics marks what a business has,
+        and search_businesses with characteristic + characteristicValue "not_checked" finds who still needs checking.
         Messages are never sent by Smart CRM: the user sends them himself, then the contact is written down with record_contact.
         Nothing is ever sent to a business from here: he writes to them himself and decides.
         """;
@@ -175,6 +178,8 @@ public partial class McpController(AppDbContext db) : ControllerBase
             ("minScore", Number("Only with a score of at least this, 0–100."), false),
             ("dueBefore", Text("Only those whose next contact is due before this ISO 8601 time: who to follow up today."), false),
             ("includeDoNotContact", Bool("Include businesses that asked not to be contacted (default false)."), false),
+            ("characteristic", Text("Only businesses that have this characteristic (by name, from list_characteristics)…"), false),
+            ("characteristicValue", Text("…and for it: not_checked, checked, or a value such as yes, no, 4 or an option. Needed with characteristic."), false),
             ("limit", Number($"How many, 1–{MaxListed} (default 20)."), false)),
         Tool("get_business", "Get a business",
             "Everything about one business: details, the website check, the last contacts, and the user's notes and diagrams about it.",
@@ -187,6 +192,7 @@ public partial class McpController(AppDbContext db) : ControllerBase
         .. OutreachTools(),
         .. SiteTools(),
         .. OrderTools(),
+        .. TraitTools(),
     ];
 
     private async Task<JsonNode> CallTool(Caller caller, JsonObject p, CancellationToken ct)
@@ -223,6 +229,9 @@ public partial class McpController(AppDbContext db) : ControllerBase
                 "add_order" => await AddOrder(caller, args, ct),
                 "update_order" => await UpdateOrder(caller, args, ct),
                 "get_income_summary" => await GetIncomeSummary(caller, args, ct),
+                "list_characteristics" => await ListCharacteristics(args, ct),
+                "add_characteristic" => await AddCharacteristic(caller, args, ct),
+                "set_characteristics" => await SetCharacteristics(caller, args, ct),
                 _ => throw new RpcException(-32602, $"Unknown tool: {name}"),
             };
             return ToolResult(result is string s ? s : JsonSerializer.Serialize(result, JsonOut), isError: false);
@@ -358,6 +367,17 @@ public partial class McpController(AppDbContext db) : ControllerBase
         if (a.ContainsKey("minScore") && IntArg(a, "minScore") is { } min) query = query.Where(p => p.Score != null && p.Score >= min);
         if (DateArg(a, "dueBefore") is { } due) query = query.Where(p => p.NextContactAt != null && p.NextContactAt <= due);
         if (BoolArg(a, "includeDoNotContact") != true) query = query.Where(p => !p.DoNotContact);
+        if (Str(a, "characteristic") is { } traitName)
+        {
+            var state = Str(a, "characteristicValue")
+                        ?? throw new ToolProblem($"Give characteristicValue: {ProspectTraitRules.NotChecked}, {ProspectTraitRules.Checked} or a value.");
+            var lower = traitName.ToLower();
+            var traits = await db.ProspectTraits.AsNoTracking().Where(t => t.Name.ToLower() == lower).ToListAsync(ct);
+            if (traits.Count == 0) throw new ToolProblem($"No characteristic \"{traitName}\": see list_characteristics.");
+            try { query = ProspectTraitRules.Filter(query, traits, state); }
+            catch (ArgumentException e) { throw new ToolProblem(e.Message); }
+        }
+        else if (a.ContainsKey("characteristicValue")) throw new ToolProblem("Give characteristic with characteristicValue.");
         var list = await query.OrderByDescending(p => p.UpdatedAt).Take(Limit(a))
             .Select(p => new
             {
@@ -401,7 +421,7 @@ public partial class McpController(AppDbContext db) : ControllerBase
                 onlineBooking = p.HasBooking, contactForm = p.HasContactForm, whatsApp = p.HasWhatsApp, copyrightYear = p.CopyrightYear,
             },
             contactCount = p.ContactCount, lastContactAt = p.LastContactAt, nextContactAt = p.NextContactAt,
-            lastContacts = contacts, drafts, myNotes = notes, myDiagrams = diagrams,
+            lastContacts = contacts, drafts, characteristics = await TraitsOf(p, ct), myNotes = notes, myDiagrams = diagrams,
         };
     }
 

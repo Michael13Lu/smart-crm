@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { BarChart3, CalendarClock, FileUp, Layers, Loader2, MapPinned, Package, Plus, Search } from "lucide-react";
+import { BarChart3, CalendarClock, FileUp, Layers, ListChecks, Loader2, MapPinned, Package, Plus, Search } from "lucide-react";
 import {
-  prospectGroupsService, prospectsService, type Meeting, type Prospect, type ProspectGroup, type ProspectStats, type ProspectStatus,
+  prospectGroupsService, prospectsService, prospectTraitsService, type Meeting, type Prospect, type ProspectGroup, type ProspectStats,
+  type ProspectStatus, type ProspectTrait,
 } from "@/services/prospects.service";
 import { apiError } from "@/services/projects.service";
 import { useAuth } from "@/lib/auth-context";
@@ -14,6 +15,7 @@ import { GroupsManager } from "./GroupsManager";
 import { ImportDialog } from "./ImportDialog";
 import { OffersManager } from "./OffersManager";
 import { FunnelPanel } from "./FunnelPanel";
+import { TraitsManager } from "./TraitsManager";
 import { STATUS_LABEL, STATUSES } from "./constants";
 import { israelDateTime } from "@/lib/israelTime";
 
@@ -28,7 +30,10 @@ export function ProspectsView() {
   const [group, setGroup] = useState("");
   const [groups, setGroups] = useState<ProspectGroup[]>([]);
   const [managing, setManaging] = useState(false);
-  const [panel, setPanel] = useState<"offers" | "funnel" | null>(null);
+  const [panel, setPanel] = useState<"offers" | "funnel" | "traits" | null>(null);
+  const [traits, setTraits] = useState<ProspectTrait[]>([]);
+  /** Filter by a characteristic: its id and "checked", "not_checked" or a value. */
+  const [byTrait, setByTrait] = useState<{ id: string; value: string } | null>(null);
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [q, setQ] = useState("");
   const [query, setQuery] = useState("");
@@ -52,20 +57,24 @@ export function ProspectsView() {
         groupId: group && group !== "none" ? group : undefined,
         noGroup: group === "none" || undefined,
         q: query || undefined,
+        traitId: byTrait?.id,
+        traitValue: byTrait?.value,
       }),
       prospectsService.stats(),
       prospectGroupsService.list(),
       prospectsService.openMeetings(),
-    ]).then(([list, s, g, m]) => {
+      prospectTraitsService.list(),
+    ]).then(([list, s, g, m, t]) => {
       if (cancelled) return;
       setItems(list);
       setStats(s);
       setGroups(g);
       setMeetings(m);
+      setTraits(t);
       setNow(Date.now());
     }).catch((e) => { if (!cancelled) setError(apiError(e, "Failed to load businesses.")); });
     return () => { cancelled = true; };
-  }, [filter, group, query, reload]);
+  }, [filter, group, query, byTrait, reload]);
 
   const refresh = useCallback(() => setReload((n) => n + 1), []);
 
@@ -109,6 +118,11 @@ export function ProspectsView() {
           className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50">
           <Layers className="w-4 h-4" /> Groups
         </button>
+        <button onClick={() => setPanel((v) => (v === "traits" ? null : "traits"))}
+          className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50"
+          title="Your own characteristics of businesses: parking, Saturday hours, staff…">
+          <ListChecks className="w-4 h-4" /> Characteristics
+        </button>
         <button onClick={() => setPanel((v) => (v === "offers" ? null : "offers"))}
           className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50"
           title="What you sell, with prices: used in meeting preparation">
@@ -146,6 +160,18 @@ export function ProspectsView() {
 
       {panel === "offers" && <OffersManager canEdit={isManager} onClose={() => setPanel(null)} />}
       {panel === "funnel" && <FunnelPanel onClose={() => setPanel(null)} />}
+      {panel === "traits" && (
+        <TraitsManager groups={groups} canEdit={isManager} onClose={() => setPanel(null)}
+          onChanged={() => {
+            // A deleted characteristic cannot stay in the filter
+            prospectTraitsService.list().then((t) => { setTraits(t); setByTrait((f) => (f && t.some((x) => x.id === f.id) ? f : null)); }).catch(() => {});
+            refresh();
+          }} />
+      )}
+
+      {traits.length > 0 && (
+        <TraitFilter traits={traits} value={byTrait} onChange={(f) => { setItems(null); setByTrait(f); }} />
+      )}
 
       {/* Planned meetings, soonest first; past ones still need a summary */}
       {meetings.length > 0 && (
@@ -223,6 +249,36 @@ export function ProspectsView() {
             <ProspectCard key={p.id} prospect={p} groups={groups} now={now} canEdit={isManager} onChanged={changed} onRemoved={removed} />
           ))}
         </div>
+      )}
+    </div>
+  );
+}
+
+/** Filter the list by one characteristic: who has it, who does not, who is not checked yet. */
+function TraitFilter({ traits, value, onChange }: {
+  traits: ProspectTrait[];
+  value: { id: string; value: string } | null;
+  onChange: (f: { id: string; value: string } | null) => void;
+}) {
+  const trait = traits.find((t) => t.id === value?.id);
+  const choices: [string, string][] = [["not_checked", "Not checked"], ["checked", "Checked"]];
+  if (trait?.kind === "yes_no") choices.push(["yes", "Yes"], ["no", "No"]);
+  if (trait?.kind === "choice") choices.push(...trait.options.map((o): [string, string] => [o, o]));
+  const select = "px-3 py-1.5 text-sm border border-gray-200 rounded-lg bg-white max-w-[260px]";
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <span className="text-gray-500">Characteristic</span>
+      <select className={select} value={value?.id ?? ""}
+        onChange={(e) => onChange(e.target.value ? { id: e.target.value, value: "not_checked" } : null)}>
+        <option value="">Any</option>
+        {traits.map((t) => (
+          <option key={t.id} value={t.id}>{t.name}{t.groupName ? ` (${t.groupName})` : ""} — checked {t.checked}/{t.applies}</option>
+        ))}
+      </select>
+      {value && (
+        <select className={select} value={value.value} onChange={(e) => onChange({ id: value.id, value: e.target.value })}>
+          {choices.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+        </select>
       )}
     </div>
   );

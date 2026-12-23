@@ -12,6 +12,7 @@ import {
 import { apiError } from "@/services/projects.service";
 import { ProspectForm } from "./ProspectForm";
 import { AssistantDrafts } from "./AssistantDrafts";
+import { BusinessTraits } from "./BusinessTraits";
 import { FINDING_LABEL, OUTCOME_LABEL, OUTCOME_STYLE, STATUS_LABEL, STATUS_STYLE, scoreStyle } from "./constants";
 import { israelDateTime } from "@/lib/israelTime";
 
@@ -22,6 +23,8 @@ interface Props {
   canEdit: boolean;
   onChanged: (p: Prospect) => void;
   onRemoved: (id: string) => void;
+  /** The business's own page: its characteristics start open. */
+  traitsOpen?: boolean;
 }
 
 function siteHref(site: string) {
@@ -34,7 +37,7 @@ function days(iso: string, now: number) {
   return d > 0 ? `in ${d} ${d === 1 ? "day" : "days"}` : `${-d} ${d === -1 ? "day" : "days"} overdue`;
 }
 
-export function ProspectCard({ prospect: p, groups, now, canEdit, onChanged, onRemoved }: Props) {
+export function ProspectCard({ prospect: p, groups, now, canEdit, onChanged, onRemoved, traitsOpen }: Props) {
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -223,6 +226,8 @@ export function ProspectCard({ prospect: p, groups, now, canEdit, onChanged, onR
       </div>
 
       {error && <p className="text-sm text-red-700 mt-2">{error}</p>}
+
+      <BusinessTraits prospect={p} groups={groups} canEdit={canEdit} defaultOpen={traitsOpen} />
 
       {(p.draftCount ?? 0) > 0 && <AssistantDrafts prospect={p} canEdit={canEdit} />}
 

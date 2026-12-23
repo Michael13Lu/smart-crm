@@ -48,6 +48,9 @@ export interface Prospect {
   offer?: string | null;
   /** How many messages AI assistants prepared for this business (one per channel). */
   draftCount?: number;
+  /** Of the characteristics this business has, how many are checked. */
+  traitsChecked?: number;
+  traitsTotal?: number;
   /** How promising, 0–100, from the user's own research. */
   score?: number | null;
   auditedAt?: string | null;
@@ -222,7 +225,13 @@ export function duplicateConflict(e: unknown): { message: string; possible: bool
 }
 
 export const prospectsService = {
-  async list(params: { status?: ProspectStatus; groupId?: string; noGroup?: boolean; due?: boolean; unscored?: boolean; meetings?: boolean; doNotContact?: boolean; q?: string }): Promise<Prospect[]> {
+  async list(params: {
+    status?: ProspectStatus; groupId?: string; noGroup?: boolean; due?: boolean; unscored?: boolean; meetings?: boolean; doNotContact?: boolean; q?: string;
+    /** Only businesses that have this characteristic… */
+    traitId?: string;
+    /** …and for it: "not_checked", "checked" or a value. */
+    traitValue?: string;
+  }): Promise<Prospect[]> {
     const { data } = await api.get<Prospect[]>("/api/prospects", { params });
     return data;
   },
@@ -389,6 +398,77 @@ export const prospectGroupsService = {
   },
   async remove(id: string): Promise<void> {
     await api.delete(`/api/prospect-groups/${id}`);
+  },
+};
+
+export type TraitKind = "yes_no" | "number" | "text" | "choice";
+export type TraitScope = "all" | "group" | "business";
+
+/** A characteristic the user describes businesses with: for all, one group, or one business. */
+export interface ProspectTrait {
+  id: string;
+  name: string;
+  kind: TraitKind;
+  options: string[];
+  scope: TraitScope;
+  groupId?: string | null;
+  groupName?: string | null;
+  prospectId?: string | null;
+  prospectName?: string | null;
+  sortOrder: number;
+  /** How many businesses have it, and how many of them are checked. */
+  applies: number;
+  checked: number;
+}
+
+export interface SaveProspectTrait {
+  name: string;
+  kind: TraitKind;
+  options?: string[];
+  groupId?: string | null;
+  prospectId?: string | null;
+  sortOrder?: number | null;
+}
+
+/** One characteristic of one business: value null = not checked yet ("yes"/"no" for yes_no). */
+export interface BusinessTrait {
+  traitId: string;
+  name: string;
+  kind: TraitKind;
+  options: string[];
+  scope: TraitScope;
+  groupName?: string | null;
+  value: string | null;
+  updatedAt?: string | null;
+  updatedBy?: string | null;
+}
+
+export const TRAIT_KIND_LABEL: Record<TraitKind, string> = { yes_no: "Yes / no", number: "Number", text: "Text", choice: "Choice" };
+
+export const prospectTraitsService = {
+  async list(): Promise<ProspectTrait[]> {
+    const { data } = await api.get<ProspectTrait[]>("/api/prospect-traits");
+    return data;
+  },
+  async create(body: SaveProspectTrait): Promise<ProspectTrait> {
+    const { data } = await api.post<ProspectTrait>("/api/prospect-traits", body);
+    return data;
+  },
+  async update(id: string, body: SaveProspectTrait): Promise<ProspectTrait> {
+    const { data } = await api.put<ProspectTrait>(`/api/prospect-traits/${id}`, body);
+    return data;
+  },
+  async remove(id: string): Promise<void> {
+    await api.delete(`/api/prospect-traits/${id}`);
+  },
+  async forBusiness(prospectId: string): Promise<BusinessTrait[]> {
+    const { data } = await api.get<BusinessTrait[]>(`/api/prospects/${prospectId}/traits`);
+    return data;
+  },
+  /** value null or "" = not checked. Returns the business's characteristics again. */
+  async set(prospectId: string, traitId: string, value: string | null): Promise<BusinessTrait[]> {
+    const { data } = await api.put<BusinessTrait[]>(`/api/prospects/${prospectId}/traits/${traitId}`, { value });
+    return data;
   },
 };
 

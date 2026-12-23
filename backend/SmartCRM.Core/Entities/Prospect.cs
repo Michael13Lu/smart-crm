@@ -116,6 +116,8 @@ public class Prospect
     public ICollection<ProspectContact> Contacts { get; set; } = [];
     public ICollection<ProspectMeeting> Meetings { get; set; } = [];
     public ICollection<ProspectDraft> Drafts { get; set; } = [];
+    /// <summary>What it has for the user's characteristics (only those checked).</summary>
+    public ICollection<ProspectTraitValue> TraitValues { get; set; } = [];
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
