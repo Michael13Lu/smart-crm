@@ -39,6 +39,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<AccessToken> AccessTokens => Set<AccessToken>();
     public DbSet<AssistantCode> AssistantCodes => Set<AssistantCode>();
     public DbSet<AssistantAction> AssistantActions => Set<AssistantAction>();
+    public DbSet<DevRequest> DevRequests => Set<DevRequest>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -384,6 +385,23 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.CodeChallenge).HasMaxLength(43).IsRequired();
             e.HasIndex(x => x.Hash).IsUnique();
             e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // Assistants' advice for the developer: private to its owner, stays when the key is revoked
+        builder.Entity<DevRequest>(e =>
+        {
+            e.Property(x => x.UserId).IsRequired();
+            e.Property(x => x.AuthorName).HasMaxLength(60).IsRequired();
+            e.Property(x => x.Title).HasMaxLength(DevRequest.MaxTitle).IsRequired();
+            e.Property(x => x.What).HasMaxLength(DevRequest.MaxWhat).IsRequired();
+            e.Property(x => x.Why).HasMaxLength(DevRequest.MaxWhy).IsRequired();
+            e.Property(x => x.Place).HasMaxLength(DevRequest.MaxPlace);
+            e.Property(x => x.Answer).HasMaxLength(DevRequest.MaxAnswer);
+            e.Property(x => x.Priority).HasConversion<string>().HasMaxLength(10);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(10);
+            e.HasIndex(x => new { x.UserId, x.CreatedAt });
+            e.HasOne(x => x.Token).WithMany().HasForeignKey(x => x.TokenId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
         // What assistants changed through MCP. Stays when the key is revoked; goes with the user.

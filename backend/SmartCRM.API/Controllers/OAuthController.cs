@@ -122,6 +122,7 @@ public class OAuthController(AppDbContext db, AssistantOAuth oauth) : Controller
             CanWriteBusinesses = rights.Businesses,
             CanWriteTasks = rights.Tasks,
             CanWriteOrders = rights.Orders,
+            CanLeaveRequests = rights.Requests,
             ExpiresAt = DateTime.UtcNow + AssistantOAuth.CodeLife,
         });
         await db.SaveChangesAsync(ct);
@@ -184,6 +185,7 @@ public class OAuthController(AppDbContext db, AssistantOAuth oauth) : Controller
         token.CanWriteBusinesses = code.CanWriteBusinesses;
         token.CanWriteTasks = code.CanWriteTasks;
         token.CanWriteOrders = code.CanWriteOrders;
+        token.CanLeaveRequests = code.CanLeaveRequests;
         await db.SaveChangesAsync(ct);
         return Ok(new Dictionary<string, object>
         {

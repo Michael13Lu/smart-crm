@@ -6,6 +6,7 @@ export interface AccessRights {
   businesses: boolean;  // add and update businesses, write down contacts
   tasks: boolean;       // add tasks, mark them done
   orders: boolean;      // turn businesses into clients, add and update own orders, write down payments
+  requests: boolean;    // leave requests to change Smart CRM for its developer, answer those of others
 }
 
 /** A personal key an AI assistant (Claude, Meta Muse…) uses to reach the MCP server. */

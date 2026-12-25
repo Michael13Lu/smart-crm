@@ -56,13 +56,15 @@ public partial class McpController(AppDbContext db) : ControllerBase
         propose_characteristics puts candidate cards on it, add_card_argument argues for or against one; only the user accepts or rejects.
         Demos are example pages of invented businesses, per group, that the user shows to real ones: list_demos, get_demo, save_demo.
         An assistant prepares a demo hidden; only the user publishes it on the site.
+        What needs a change in Smart CRM's code (the structure of a demo, a new page or function) you cannot do yourself:
+        when the user agrees, leave it for the developer with leave_dev_request; list_dev_requests shows the answers.
         Messages are never sent by Smart CRM: the user sends them himself, then the contact is written down with record_contact.
         Nothing is ever sent to a business from here: he writes to them himself and decides.
         """;
 
     /// <summary>The key that called: whose data, and what it may write besides reading.</summary>
     /// <param name="Editor">The key's owner is an Admin or a Manager: on the site only they add and change businesses, tasks and groups.</param>
-    private sealed record Caller(Guid TokenId, string TokenName, string UserId, bool Notes, bool Businesses, bool Tasks, bool Editor, bool Orders = false);
+    private sealed record Caller(Guid TokenId, string TokenName, string UserId, bool Notes, bool Businesses, bool Tasks, bool Editor, bool Orders = false, bool Requests = false);
 
     /// <summary>Calls per key in the current minute (one server instance; a restart simply starts counting again).</summary>
     private static readonly ConcurrentDictionary<Guid, (long Minute, int Count)> Calls = new();
@@ -204,6 +206,7 @@ public partial class McpController(AppDbContext db) : ControllerBase
         .. TraitTools(),
         .. BrainstormTools(),
         .. DemoTools(),
+        .. DevRequestTools(),
     ];
 
     private async Task<JsonNode> CallTool(Caller caller, JsonObject p, CancellationToken ct)
@@ -250,6 +253,9 @@ public partial class McpController(AppDbContext db) : ControllerBase
                 "list_demos" => await ListDemos(args, ct),
                 "get_demo" => await GetDemo(args, ct),
                 "save_demo" => await SaveDemo(caller, args, ct),
+                "leave_dev_request" => await LeaveDevRequest(caller, args, ct),
+                "list_dev_requests" => await ListDevRequests(caller, args, ct),
+                "answer_dev_request" => await AnswerDevRequest(caller, args, ct),
                 _ => throw new RpcException(-32602, $"Unknown tool: {name}"),
             };
             return ToolResult(result is string s ? s : JsonSerializer.Serialize(result, JsonOut), isError: false);
@@ -475,7 +481,7 @@ public partial class McpController(AppDbContext db) : ControllerBase
                             join r in db.Roles on ur.RoleId equals r.Id
                             where ur.UserId == token.UserId && (r.Name == "Admin" || r.Name == "Manager")
                             select ur).AnyAsync(ct);
-        return new Caller(token.Id, token.Name, token.UserId, token.CanWriteNotes, token.CanWriteBusinesses, token.CanWriteTasks, editor, token.CanWriteOrders);
+        return new Caller(token.Id, token.Name, token.UserId, token.CanWriteNotes, token.CanWriteBusinesses, token.CanWriteTasks, editor, token.CanWriteOrders, token.CanLeaveRequests);
     }
 
     private static bool TooManyCalls(Guid tokenId)

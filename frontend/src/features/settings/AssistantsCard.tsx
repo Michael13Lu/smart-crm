@@ -99,7 +99,7 @@ export function AssistantsCard() {
       </h2>
       <p className="text-sm text-gray-500 mb-4">
         Let Claude, Meta Muse or another assistant that supports MCP read your notes, diagrams, businesses, demos, tasks and orders. Every key reads;
-        tick what else it may do — add notes to your <b>Inbox</b>, add businesses and keep their stage and contacts, prepare demos (hidden until you publish them), keep tasks, add orders and write down payments. Nothing is
+        tick what else it may do — add notes to your <b>Inbox</b>, add businesses and keep their stage and contacts, prepare demos (hidden until you publish them), keep tasks, add orders and write down payments, leave requests to change Smart CRM itself for its developer. Nothing is
         ever sent to a business from here. Make a key for each place you use it. A key is shown once, so copy it right away;
         revoke it here when you no longer need it.
       </p>
