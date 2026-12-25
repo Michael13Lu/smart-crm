@@ -1,15 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { Rubik } from "next/font/google";
-import {
-  Bookmark, CheckCircle2, ClipboardList, Heart, HeartPulse, House, Info, MapPin, MessageCircle, Phone, Scissors, Send, Star, UtensilsCrossed, Wrench, Zap,
-} from "lucide-react";
-import type { DemoAccent, DemoContent, DemoIcon, DemoLanguage } from "./types";
+import { Karantina, Rubik } from "next/font/google";
+import { HeartPulse, House, MessageCircle, Phone, Scissors, Star, UtensilsCrossed, Wrench, Zap } from "lucide-react";
+import type { DemoAccent, DemoContent, DemoIcon } from "./types";
 import { PostArt } from "./PostArt";
-import { RequestForm, requestTitle } from "./RequestForm";
+import { PHONE_PATTERN, ReadyMessage, WriteBar, useCallNotice, useRequest } from "./request";
 
 const rubik = Rubik({ subsets: ["hebrew", "cyrillic", "latin"], display: "swap" });
+const poster = Karantina({ subsets: ["hebrew", "latin"], weight: "700", display: "swap" });
 
 const ICONS: Record<DemoIcon, React.ComponentType<{ className?: string }>> = {
   bolt: Zap, wrench: Wrench, scissors: Scissors, health: HeartPulse, food: UtensilsCrossed, home: House, star: Star,
@@ -24,137 +22,120 @@ const COLORS: Record<DemoAccent, [string, string, string]> = {
   violet: ["#a78bfa", "#ede9fe", "#1c1236"],
 };
 
-const TEXTS: Record<DemoLanguage, Record<"badge" | "whatsapp" | "call" | "services" | "feed" | "feedNote" | "steps" | "ready" | "before" | "after" | "inactive" | "footer", string>> = {
-  he: {
-    badge: "דף לדוגמה, העסק אינו אמיתי", whatsapp: "שלחו הודעה בוואטסאפ", call: "התקשרו", services: "במה אפשר לעזור", feed: "מהעמוד שלנו",
-    feedNote: "כך נראים הפוסטים בפייסבוק ובאינסטגרם", steps: "איך זה עובד", ready: "צריכים עזרה? דברו איתנו", before: "לפני", after: "אחרי",
-    inactive: "זו רק דוגמה. בדף האמיתי הכפתור יפתח שיחה עם העסק.", footer: "זהו דף לדוגמה. כך יכול להיראות הדף של העסק שלכם.",
-  },
-  ru: {
-    badge: "Страница-пример, бизнес вымышленный", whatsapp: "Написать в WhatsApp", call: "Позвонить", services: "Чем можем помочь", feed: "Наша лента",
-    feedNote: "Так выглядят посты в Facebook и Instagram", steps: "Как это работает", ready: "Нужна помощь? Напишите нам", before: "До", after: "После",
-    inactive: "Это только пример. На настоящей странице кнопка откроет разговор с бизнесом.", footer: "Это страница-пример. Так может выглядеть страница вашего бизнеса.",
-  },
-  en: {
-    badge: "Example page, not a real business", whatsapp: "Message on WhatsApp", call: "Call", services: "How we can help", feed: "From our page",
-    feedNote: "This is how posts look on Facebook and Instagram", steps: "How it works", ready: "Need help? Talk to us", before: "Before", after: "After",
-    inactive: "This is only an example. On the real page this button opens a chat with the business.", footer: "This is an example page. Your business's page could look like this.",
-  },
-};
+function colorsOf(c: DemoContent) {
+  const [accent, soft, ink] = COLORS[c.accent];
+  return { "--a": accent, "--a-soft": soft, "--ink": ink } as React.CSSProperties;
+}
+
+const GREEN = "inline-flex min-h-13 items-center justify-center gap-2.5 bg-[#25d366] px-6 py-3 text-base font-semibold text-[#06281a] transition hover:brightness-95";
 
 /**
- * The example page of an invented business. Its layout follows the width of its own box (container queries),
- * so the CRM's preview shows a phone and a computer truthfully. The buttons only explain that this is an example;
- * the request form shows the WhatsApp message it makes.
+ * The example page of a business, as a tradesman's printed poster: flat accent color, a huge narrow headline, and the request as a paper order slip.
+ * Sizes follow the page's own width (container queries), so the preview in the CRM shows a phone and a computer truthfully.
  */
 export function DemoPage({ content: c }: { content: DemoContent }) {
-  const [notice, setNotice] = useState(0);
-  const request = useRef<HTMLElement>(null);
-  const t = TEXTS[c.language];
+  const { box, ...q } = useRequest(c);
+  const { t, r, set } = q;
+  const { call, notice } = useCallNotice(t.call);
   const Icon = ICONS[c.icon];
-  const [accent, soft, ink] = COLORS[c.accent];
-
-  useEffect(() => {
-    if (!notice) return;
-    const timer = setTimeout(() => setNotice(0), 4500);
-    return () => clearTimeout(timer);
-  }, [notice]);
-
-  const inactive = () => setNotice((n) => n + 1);
-  const whatsapp = (
-    <button type="button" onClick={inactive}
-      className="inline-flex min-h-13 items-center justify-center gap-2.5 rounded-2xl bg-[#25d366] px-6 py-3.5 text-base font-semibold text-[#06281a] shadow-lg transition hover:-translate-y-0.5 hover:shadow-xl active:translate-y-0">
-      <MessageCircle className="h-5 w-5" /> {t.whatsapp}
-    </button>
-  );
-  const heading = "text-3xl font-bold tracking-tight text-slate-900 @3xl:text-4xl";
+  // The poster face has no Cyrillic: Russian keeps the text face, a size smaller
+  const wide = c.language === "ru";
+  const display = wide ? "font-extrabold tracking-tight" : poster.className;
+  const h1 = wide ? "text-4xl leading-[1.05] @3xl:text-6xl" : "text-[4.1rem] leading-[.86] @3xl:text-[7.5rem] @3xl:leading-[.82]";
+  const h2 = wide ? "text-3xl @3xl:text-5xl" : "text-6xl leading-none @3xl:text-8xl";
+  const line = "mt-1 w-full border-0 border-b-2 border-slate-400 bg-transparent px-0 py-2 text-base text-slate-900 placeholder:text-slate-500 focus:border-slate-900 focus:outline-none focus-visible:bg-[var(--a-soft)]";
+  // One post is shown large with its drawing, the rest are plain text
+  const first = c.posts.find((p) => p.art === "before_after") ?? c.posts[0];
+  const posts = c.posts.filter((p) => p !== first);
 
   return (
-    <div lang={c.language} dir={c.language === "he" ? "rtl" : "ltr"} className={`@container relative min-h-full bg-white text-slate-800 ${rubik.className}`}
-      style={{ "--a": accent, "--a-soft": soft, "--ink": ink } as React.CSSProperties}>
-      <p className="flex items-center justify-center gap-1.5 px-4 py-2 text-center text-xs font-medium" style={{ background: accent, color: ink }}>
-        <Info className="h-3.5 w-3.5 shrink-0" /> {t.badge}
-      </p>
+    <div lang={c.language} dir={c.language === "he" ? "rtl" : "ltr"} className={`@container relative min-h-full bg-white text-slate-900 ${rubik.className}`} style={colorsOf(c)}>
+      <p className="px-4 py-1.5 text-center text-xs text-white" style={{ background: "var(--ink)" }}>{t.badge}</p>
 
-      <header className="relative overflow-hidden text-white" style={{ background: ink }}>
-        <div aria-hidden className="absolute -top-40 end-[-6rem] h-[30rem] w-[30rem] rounded-full opacity-30" style={{ background: accent, filter: "blur(110px)" }} />
-        <div aria-hidden className="absolute inset-0 opacity-[.07]" style={{ backgroundImage: "radial-gradient(#fff 1px, transparent 1px)", backgroundSize: "22px 22px" }} />
-        <div className="relative mx-auto max-w-6xl px-5 pb-16 pt-6 @3xl:px-10 @3xl:pb-24">
-          <div className="flex items-center gap-3">
-            <span className="flex h-11 w-11 items-center justify-center rounded-2xl" style={{ background: accent, color: ink }}><Icon className="h-6 w-6" /></span>
-            <span className="min-w-0 break-words text-lg font-semibold">{c.businessName}</span>
+      <header style={{ background: "var(--a)", color: "var(--ink)" }}>
+        <div className="mx-auto max-w-6xl px-5 pb-10 @3xl:px-10 @3xl:pb-16">
+          <div className="flex items-center justify-between gap-4 border-b-2 border-current py-3">
+            <span className="flex min-w-0 items-center gap-2 font-bold"><Icon className="h-5 w-5 shrink-0" /> <span className="truncate">{c.businessName}</span></span>
+            {c.phone && <button type="button" onClick={call} className="inline-flex min-h-11 shrink-0 items-center gap-2 font-bold"><Phone className="h-4 w-4" /> <span dir="ltr">{c.phone}</span></button>}
           </div>
-          <div className="mt-12 grid items-center gap-12 @4xl:mt-16 @4xl:grid-cols-[1.25fr_1fr]">
+          <div className="grid gap-7 pt-7 @4xl:grid-cols-[1.2fr_1fr] @4xl:gap-14 @4xl:pt-12">
             <div>
-              {c.area && (
-                <p className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3.5 py-1.5 text-sm"><MapPin className="h-4 w-4" style={{ color: accent }} /> {c.area}</p>
+              <h1 className={`text-balance break-words ${display} ${h1}`}>{c.headline}</h1>
+              {c.about && <p className="mt-5 hidden max-w-lg whitespace-pre-line text-lg leading-relaxed @4xl:block">{c.about}</p>}
+              {c.area && <p className="mt-3 text-lg font-bold @4xl:mt-5">{c.area}</p>}
+            </div>
+
+            <div ref={box} className="self-start bg-white p-5 text-slate-900 @3xl:p-7"
+              style={{ maskImage: "radial-gradient(circle at 10px 0, transparent 5px, #000 5.5px)", maskSize: "20px 100%", maskRepeat: "repeat-x", paddingTop: "1.75rem" }}>
+              {q.ready ? <ReadyMessage q={q} button={GREEN} /> : (
+                <form onSubmit={q.submit}>
+                  <h2 className="text-xl font-bold">{t.title}</h2>
+                  {q.services.length > 0 && (
+                    <div role="group" aria-label={t.service} className="mt-3 flex flex-wrap gap-2">
+                      {q.services.map((s, i) => {
+                        const on = r.service === s.title;
+                        return (
+                          <button key={i} type="button" aria-pressed={on} onClick={() => set({ service: on ? "" : s.title })}
+                            className={`min-h-10 max-w-full break-words border-2 px-3 py-1 text-sm font-medium transition ${on ? "text-white" : "border-slate-300 hover:border-slate-900"}`}
+                            style={on ? { background: "var(--ink)", borderColor: "var(--ink)" } : undefined}>{s.title}</button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <label className="mt-4 block text-sm font-medium text-slate-700">{t.details}
+                    <textarea rows={2} maxLength={500} placeholder={t.detailsHint} value={r.details} onChange={(e) => set({ details: e.target.value })} className={`${line} resize-none`} />
+                  </label>
+                  <div className="mt-3 grid grid-cols-2 gap-5">
+                    <label className="block text-sm font-medium text-slate-700">{t.name}
+                      <input required pattern=".*\S.*" maxLength={60} autoComplete="name" value={r.name} onChange={(e) => set({ name: e.target.value })} className={line} />
+                    </label>
+                    <label className="block text-sm font-medium text-slate-700">{t.phone}
+                      <input required type="tel" dir="ltr" pattern={PHONE_PATTERN} title={t.phoneHint} maxLength={25} autoComplete="tel" value={r.phone}
+                        onChange={(e) => set({ phone: e.target.value })} className={`${line} ${c.language === "he" ? "text-right" : ""}`} />
+                    </label>
+                  </div>
+                  <button type="submit" className={`${GREEN} mt-5 w-full`}><MessageCircle className="h-5 w-5" /> {t.submit}</button>
+                </form>
               )}
-              <h1 className="mt-5 text-balance break-words text-4xl font-bold leading-[1.15] tracking-tight @3xl:text-6xl">{c.headline}</h1>
-              {c.about && <p className="mt-5 max-w-xl whitespace-pre-line text-lg leading-relaxed text-white/80">{c.about}</p>}
-              <div className="mt-8 flex flex-col gap-3 @md:flex-row">
-                {whatsapp}
-                {c.phone && (
-                  <button type="button" onClick={inactive} className="inline-flex min-h-13 items-center justify-center gap-2.5 rounded-2xl border border-white/25 px-6 py-3.5 text-base font-medium transition hover:bg-white/10">
-                    <Phone className="h-5 w-5" /> <span dir="ltr">{c.phone}</span>
-                  </button>
-                )}
-              </div>
-              <button type="button" onClick={() => request.current?.scrollIntoView()}
-                className="mt-4 inline-flex min-h-11 items-center gap-2 text-start font-medium text-white underline decoration-white/40 underline-offset-4 hover:decoration-white">
-                <ClipboardList className="h-5 w-5 shrink-0" style={{ color: accent }} /> {requestTitle(c.language)}
-              </button>
             </div>
-            <div aria-hidden className="relative mx-auto hidden h-80 w-80 items-center justify-center @4xl:flex">
-              <div className="absolute inset-0 rounded-full border border-white/10" />
-              <div className="absolute inset-8 rounded-full border border-white/15" />
-              <div className="absolute inset-16 rounded-full opacity-40" style={{ background: accent, filter: "blur(30px)" }} />
-              <span className="relative flex h-40 w-40 rotate-6 items-center justify-center rounded-[2.5rem] shadow-2xl" style={{ background: accent, color: ink }}><Icon className="h-20 w-20" /></span>
-            </div>
+            {c.about && <p className="whitespace-pre-line leading-relaxed @4xl:hidden">{c.about}</p>}
           </div>
         </div>
       </header>
 
-      {c.services.length > 0 && (
-        <section className="mx-auto max-w-6xl px-5 py-16 @3xl:px-10 @3xl:py-24">
-          <h2 className={heading}>{t.services}</h2>
-          <div className="mt-8 grid gap-3 @lg:grid-cols-2 @lg:gap-4 @4xl:grid-cols-3">
-            {c.services.map((s, i) => (
-              <div key={i} className="flex gap-4 rounded-3xl border border-slate-200 p-5 transition hover:-translate-y-1 hover:shadow-lg @lg:p-6">
-                <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0" style={{ color: ink, fill: accent }} />
-                <div className="min-w-0">
-                  <h3 className="break-words text-lg font-semibold text-slate-900">{s.title}</h3>
-                  {s.text && <p className="mt-1 leading-relaxed text-slate-600">{s.text}</p>}
-                </div>
-              </div>
+      {q.services.length > 0 && (
+        <section className="mx-auto max-w-6xl px-5 py-14 @3xl:px-10 @3xl:py-24">
+          <h2 className={`${display} ${h2}`}>{t.services}</h2>
+          <ul className="mt-6 border-t-2 border-slate-900 @3xl:mt-10">
+            {q.services.map((s, i) => (
+              <li key={i} className="grid gap-1 border-b border-slate-300 py-4 @3xl:grid-cols-[1fr_1.4fr_auto] @3xl:items-baseline @3xl:gap-8 @3xl:py-5">
+                <h3 className="break-words text-xl font-bold @3xl:text-2xl">{s.title}</h3>
+                <p className="leading-relaxed text-slate-600">{s.text}</p>
+                <button type="button" onClick={() => q.open(s.title)} aria-label={`${t.ask}: ${s.title}`} className="min-h-11 justify-self-start font-medium underline decoration-2 underline-offset-4" style={{ textDecorationColor: "var(--a)" }}>{t.ask}</button>
+              </li>
             ))}
-          </div>
+          </ul>
         </section>
       )}
 
       {c.posts.length > 0 && (
-        <section className="py-16 @3xl:py-24" style={{ background: `color-mix(in srgb, ${soft} 45%, #fff)` }}>
-          <div className="mx-auto max-w-6xl">
-            <div className="px-5 @3xl:px-10">
-              <h2 className={heading}>{t.feed}</h2>
-              <p className="mt-2 text-slate-600">{t.feedNote}</p>
-            </div>
-            <div tabIndex={0} role="group" aria-label={t.feed}
-              className="mt-8 flex snap-x snap-mandatory gap-4 overflow-x-auto scroll-px-5 px-5 pb-4 @2xl:grid @2xl:grid-cols-2 @2xl:gap-6 @2xl:overflow-visible @3xl:px-10 @5xl:grid-cols-3">
-              {c.posts.map((p, i) => (
-                <article key={i} className="w-[84%] shrink-0 snap-start overflow-hidden rounded-3xl bg-white shadow-sm ring-1 ring-slate-200 @2xl:w-auto">
-                  <div className="flex items-center gap-3 p-4">
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full" style={{ background: ink, color: accent }}><Icon className="h-5 w-5" /></span>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold text-slate-900">{c.businessName}</p>
-                      {c.area && <p className="truncate text-xs text-slate-500">{c.area}</p>}
-                    </div>
-                    {p.label && <span className="max-w-[45%] truncate rounded-full px-3 py-1 text-xs font-medium" style={{ background: soft, color: ink }}>{p.label}</span>}
-                  </div>
-                  <div className="aspect-[4/3] overflow-hidden"><PostArt art={p.art} icon={Icon} before={t.before} after={t.after} /></div>
-                  <div className="p-4">
-                    <div aria-hidden className="flex gap-4 text-slate-700"><Heart className="h-6 w-6" /><MessageCircle className="h-6 w-6" /><Send className="h-6 w-6" /><Bookmark className="ms-auto h-6 w-6" /></div>
-                    <p className="mt-3 whitespace-pre-line break-words leading-relaxed text-slate-700">{p.text}</p>
-                  </div>
+        <section className="text-white" style={{ background: "var(--ink)" }}>
+          <div className="mx-auto max-w-6xl px-5 py-14 @3xl:px-10 @3xl:py-24">
+            <h2 className={`${display} ${h2}`} style={{ color: "var(--a)" }}>{t.feed}</h2>
+            {first && (
+              <article className="mt-8 grid gap-5 @3xl:grid-cols-[1.4fr_1fr] @3xl:items-end @3xl:gap-10">
+                <div className="aspect-[4/3] overflow-hidden"><PostArt art={first.art} icon={Icon} before={t.before} after={t.after} /></div>
+                <div>
+                  {first.label && <h3 className="text-2xl font-bold">{first.label}</h3>}
+                  <p className="mt-2 whitespace-pre-line text-lg leading-relaxed text-white/85">{first.text}</p>
+                </div>
+              </article>
+            )}
+            <div className="mt-10 gap-10 @2xl:columns-2">
+              {posts.map((p, i) => (
+                <article key={i} className="mb-8 break-inside-avoid border-t-2 pt-4" style={{ borderColor: "var(--a)" }}>
+                  {p.label && <h3 className="text-xl font-bold">{p.label}</h3>}
+                  <p className="mt-2 whitespace-pre-line break-words leading-relaxed text-white/85">{p.text}</p>
                 </article>
               ))}
             </div>
@@ -163,35 +144,28 @@ export function DemoPage({ content: c }: { content: DemoContent }) {
       )}
 
       {c.steps.length > 0 && (
-        <section className="mx-auto max-w-6xl px-5 py-16 @3xl:px-10 @3xl:py-24">
-          <h2 className={heading}>{t.steps}</h2>
-          <ol className="mt-8 grid gap-4 @3xl:auto-cols-fr @3xl:grid-flow-col">
+        <section className="mx-auto max-w-6xl px-5 py-14 @3xl:px-10 @3xl:py-24">
+          <h2 className={`${display} ${h2}`}>{t.steps}</h2>
+          <ol className="mt-8 grid gap-6 @3xl:auto-cols-fr @3xl:grid-flow-col @3xl:gap-10">
             {c.steps.map((s, i) => (
-              <li key={i} className="flex items-center gap-4 rounded-3xl p-5 @3xl:flex-col @3xl:items-start @3xl:p-7" style={{ background: soft }}>
-                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-xl font-bold" style={{ background: ink, color: accent }}>{i + 1}</span>
-                <span className="min-w-0 break-words text-lg font-medium text-slate-900">{s}</span>
+              <li key={i} className="flex items-baseline gap-4 @3xl:block">
+                <span className={`${display} ${h2}`} style={{ WebkitTextStroke: "2px var(--ink)", color: "var(--a)" }}>{i + 1}</span>
+                <span className="block min-w-0 break-words text-xl font-medium @3xl:mt-3">{s}</span>
               </li>
             ))}
           </ol>
         </section>
       )}
 
-      <section ref={request} style={{ background: `color-mix(in srgb, ${soft} 45%, #fff)` }}>
-        <div className="mx-auto max-w-6xl px-5 py-16 @3xl:px-10 @3xl:py-24"><RequestForm content={c} /></div>
-      </section>
-
-      <footer className="px-5 py-16 text-center text-white" style={{ background: ink }}>
-        <h2 className="text-balance text-3xl font-bold @3xl:text-4xl">{t.ready}</h2>
-        <div className="mt-7 hidden @md:block">{whatsapp}</div>
-        <p className="mt-8 text-sm text-white/70">{t.footer}</p>
+      <footer className="py-14" style={{ background: "var(--a)", color: "var(--ink)" }}>
+        <div className="mx-auto max-w-6xl px-5 @3xl:px-10">
+          {c.phone && <button type="button" onClick={call} dir="ltr" className={`block ${display} ${wide ? "text-4xl @3xl:text-7xl" : "text-7xl leading-none @3xl:text-9xl"}`}>{c.phone}</button>}
+          <div className="hidden @4xl:block"><button type="button" onClick={() => q.open()} className={`${GREEN} mt-6`}><MessageCircle className="h-5 w-5" /> {t.write}</button></div>
+          <p className="mt-6 text-sm">{t.footer}</p>
+        </div>
       </footer>
-
-      {/* On a phone the way to write is always at hand */}
-      <div className="sticky bottom-0 z-10 grid border-t border-slate-200 bg-white/95 p-3 backdrop-blur @md:hidden">{whatsapp}</div>
-
-      <div role="status" className="pointer-events-none sticky bottom-24 z-20 flex h-0 items-end justify-center px-5">
-        {notice > 0 && <p className="max-w-sm rounded-2xl bg-slate-900 px-5 py-3.5 text-center text-sm text-white shadow-2xl ring-1 ring-white/15">{t.inactive}</p>}
-      </div>
+      <WriteBar q={q} button={GREEN} />
+      {notice}
     </div>
   );
 }
