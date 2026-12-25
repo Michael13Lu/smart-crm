@@ -88,14 +88,26 @@ export function DemosView() {
       {demos && sections.map((s) => {
         const items = demos.filter((d) => (d.groupId ?? "any") === s.key);
         const groupId = s.key === "any" ? null : s.key;
+        const published = items.filter((d) => d.isPublished).length;
+        // Green: there is a demo to show; amber: only hidden ones, still to publish
+        const look = published > 0 ? { box: "border-emerald-300 bg-emerald-50/60 border-s-4 border-s-emerald-500", badge: "bg-emerald-600 text-white" }
+          : items.length > 0 ? { box: "border-amber-300 bg-amber-50/60 border-s-4 border-s-amber-400", badge: "bg-amber-200 text-amber-950" }
+          : { box: "border-gray-100 bg-white", badge: "" };
         const start = (title: string, slug: string, content: SaveDemo["content"]) => {
           setChoosing(null);
           setDraft({ body: { groupId, title, slug: demos.some((d) => d.slug === slug) ? "" : slug, isPublished: false, content } });
         };
         return (
-          <section key={s.key} className="rounded-xl border border-gray-100 bg-white p-4">
+          <section key={s.key} className={`rounded-xl border p-4 ${look.box}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-gray-900" dir="auto">{s.name}</h3>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-semibold text-gray-900" dir="auto">{s.name}</h3>
+                {items.length > 0 && (
+                  <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${look.badge}`}>
+                    {published > 0 ? `${published} ${published === 1 ? "demo" : "demos"} to show` : `${items.length} hidden`}
+                  </span>
+                )}
+              </div>
               {isManager && (
                 <button onClick={() => setChoosing(choosing === s.key ? null : s.key)} aria-expanded={choosing === s.key}
                   className="inline-flex items-center gap-1 rounded-lg border border-dashed border-gray-300 px-3 py-1.5 text-xs text-gray-700 hover:bg-gray-50">
