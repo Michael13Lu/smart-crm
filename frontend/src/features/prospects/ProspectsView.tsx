@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { BarChart3, CalendarClock, FileUp, Layers, ListChecks, Loader2, MapPinned, Package, Plus, Search } from "lucide-react";
+import { BarChart3, CalendarClock, FileUp, Layers, ListChecks, Loader2, MapPinned, MonitorSmartphone, Package, Plus, Search } from "lucide-react";
 import {
   prospectGroupsService, prospectsService, prospectTraitsService, type Meeting, type Prospect, type ProspectGroup, type ProspectStats,
   type ProspectStatus, type ProspectTrait,
@@ -128,6 +128,11 @@ export function ProspectsView() {
           title="What you sell, with prices: used in meeting preparation">
           <Package className="w-4 h-4" /> Offers
         </button>
+        <Link href="/prospects/demos"
+          className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50"
+          title="Example pages for each group, to show to businesses">
+          <MonitorSmartphone className="w-4 h-4" /> Demos
+        </Link>
         <button onClick={() => setPanel((v) => (v === "funnel" ? null : "funnel"))}
           className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50">
           <BarChart3 className="w-4 h-4" /> Funnel

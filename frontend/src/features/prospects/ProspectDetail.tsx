@@ -13,6 +13,7 @@ import { ContactLog } from "./ContactLog";
 import { MeetingsSection } from "./MeetingsSection";
 import { ProspectNotes } from "@/features/notes/NotesView";
 import { BoardsList } from "@/features/boards/BoardsList";
+import { GroupDemos } from "@/features/demos/GroupDemos";
 
 /** One business: its card, the meetings (prepared before, summed up after) and the communication log. */
 export function ProspectDetail({ id }: { id: string }) {
@@ -50,6 +51,7 @@ export function ProspectDetail({ id }: { id: string }) {
         onChanged={(x) => { setP(x); setLogKey((n) => n + 1); }} onRemoved={() => router.push("/prospects")} />
 
       <DoNotContactPanel prospect={p} canEdit={isManager} onChanged={refreshAll} />
+      {!p.doNotContact && <GroupDemos groupId={p.groupId} />}
 
       <div className="grid gap-4 lg:grid-cols-5">
         <div className="lg:col-span-3 space-y-4">

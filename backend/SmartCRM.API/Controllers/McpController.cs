@@ -54,6 +54,8 @@ public partial class McpController(AppDbContext db) : ControllerBase
         get_check_queue lists what is left to check with how to check it. Say where you saw each value (source): the user confirms them.
         New characteristics for a group or for all businesses are brainstormed on a board: get_brainstorm reads it,
         propose_characteristics puts candidate cards on it, add_card_argument argues for or against one; only the user accepts or rejects.
+        Demos are example pages of invented businesses, per group, that the user shows to real ones: list_demos, get_demo, save_demo.
+        An assistant prepares a demo hidden; only the user publishes it on the site.
         Messages are never sent by Smart CRM: the user sends them himself, then the contact is written down with record_contact.
         Nothing is ever sent to a business from here: he writes to them himself and decides.
         """;
@@ -201,6 +203,7 @@ public partial class McpController(AppDbContext db) : ControllerBase
         .. OrderTools(),
         .. TraitTools(),
         .. BrainstormTools(),
+        .. DemoTools(),
     ];
 
     private async Task<JsonNode> CallTool(Caller caller, JsonObject p, CancellationToken ct)
@@ -244,6 +247,9 @@ public partial class McpController(AppDbContext db) : ControllerBase
                 "get_brainstorm" => await GetBrainstorm(args, ct),
                 "propose_characteristics" => await ProposeCharacteristics(caller, args, ct),
                 "add_card_argument" => await AddCardArgument(caller, args, ct),
+                "list_demos" => await ListDemos(args, ct),
+                "get_demo" => await GetDemo(args, ct),
+                "save_demo" => await SaveDemo(caller, args, ct),
                 _ => throw new RpcException(-32602, $"Unknown tool: {name}"),
             };
             return ToolResult(result is string s ? s : JsonSerializer.Serialize(result, JsonOut), isError: false);

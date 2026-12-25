@@ -541,6 +541,49 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.ToTable("Deals");
                 });
 
+            modelBuilder.Entity("SmartCRM.Core.Entities.Demo", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("GroupId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsPublished")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Slug")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .IsConcurrencyToken()
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GroupId");
+
+                    b.HasIndex("Slug")
+                        .IsUnique();
+
+                    b.ToTable("Demos");
+                });
+
             modelBuilder.Entity("SmartCRM.Core.Entities.EstimateItem", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2315,6 +2358,16 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.Navigation("AssignedTo");
 
                     b.Navigation("Lead");
+                });
+
+            modelBuilder.Entity("SmartCRM.Core.Entities.Demo", b =>
+                {
+                    b.HasOne("SmartCRM.Core.Entities.ProspectGroup", "Group")
+                        .WithMany()
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Group");
                 });
 
             modelBuilder.Entity("SmartCRM.Core.Entities.EstimateItem", b =>

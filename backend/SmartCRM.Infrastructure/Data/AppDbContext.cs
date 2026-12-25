@@ -28,6 +28,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<ProspectTraitValue> ProspectTraitValues => Set<ProspectTraitValue>();
     public DbSet<TraitIdea> TraitIdeas => Set<TraitIdea>();
     public DbSet<TraitIdeaComment> TraitIdeaComments => Set<TraitIdeaComment>();
+    public DbSet<Demo> Demos => Set<Demo>();
     public DbSet<ServiceOffer> ServiceOffers => Set<ServiceOffer>();
     public DbSet<PlacesUsage> PlacesUsage => Set<PlacesUsage>();
     public DbSet<PlacesSettings> PlacesSettings => Set<PlacesSettings>();
@@ -319,6 +320,17 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.OfferRu).HasMaxLength(600);
             e.Property(x => x.OfferEn).HasMaxLength(600);
             e.HasData(ProspectGroupDefaults.All);
+        });
+
+        // Example pages: a demo outlives its group (it moves to "any business"), so finished work is not lost
+        builder.Entity<Demo>(e =>
+        {
+            e.Property(x => x.Title).HasMaxLength(Demo.MaxTitle).IsRequired();
+            e.Property(x => x.Slug).HasMaxLength(Demo.MaxSlug).IsRequired();
+            e.HasIndex(x => x.Slug).IsUnique();
+            e.Property(x => x.Content).IsRequired();
+            e.Property(x => x.UpdatedAt).IsConcurrencyToken(); // an assistant never changes a demo published a moment ago
+            e.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.SetNull);
         });
 
         // Quick notes (Inbox): private to their owner. Filing under a business does not tie the note's life to it:
