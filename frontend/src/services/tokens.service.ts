@@ -16,6 +16,7 @@ export interface AccessToken {
   rights: AccessRights;
   createdAt: string;
   lastUsedAt?: string | null;
+  expiresAt?: string | null; // for an assistant that signed in through the site (ChatGPT)
 }
 
 /** One change an assistant made through MCP. */

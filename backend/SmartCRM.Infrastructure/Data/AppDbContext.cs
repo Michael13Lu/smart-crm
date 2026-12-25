@@ -36,6 +36,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Note> Notes => Set<Note>();
     public DbSet<Board> Boards => Set<Board>();
     public DbSet<AccessToken> AccessTokens => Set<AccessToken>();
+    public DbSet<AssistantCode> AssistantCodes => Set<AssistantCode>();
     public DbSet<AssistantAction> AssistantActions => Set<AssistantAction>();
 
     protected override void OnModelCreating(ModelBuilder builder)
@@ -361,6 +362,15 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.Hint).HasMaxLength(8).IsRequired();
             e.HasIndex(x => x.Hash).IsUnique();
             e.HasIndex(x => x.UserId);
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // One-time codes of assistants that sign in through the site
+        builder.Entity<AssistantCode>(e =>
+        {
+            e.Property(x => x.Hash).HasMaxLength(64).IsRequired();
+            e.Property(x => x.CodeChallenge).HasMaxLength(43).IsRequired();
+            e.HasIndex(x => x.Hash).IsUnique();
             e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 

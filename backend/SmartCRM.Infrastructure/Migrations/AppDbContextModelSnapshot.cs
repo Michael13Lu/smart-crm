@@ -173,7 +173,13 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.Property<bool>("CanWriteTasks")
                         .HasColumnType("boolean");
 
+                    b.Property<string>("ClientId")
+                        .HasColumnType("text");
+
                     b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("ExpiresAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Hash")
@@ -391,6 +397,59 @@ namespace SmartCRM.Infrastructure.Migrations
                         .HasFilter("\"IdempotencyKey\" IS NOT NULL");
 
                     b.ToTable("AssistantActions");
+                });
+
+            modelBuilder.Entity("SmartCRM.Core.Entities.AssistantCode", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("CanWriteBusinesses")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("CanWriteNotes")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("CanWriteOrders")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("CanWriteTasks")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("ClientId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("CodeChallenge")
+                        .IsRequired()
+                        .HasMaxLength(43)
+                        .HasColumnType("character varying(43)");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Hash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("RedirectUri")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Hash")
+                        .IsUnique();
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("AssistantCodes");
                 });
 
             modelBuilder.Entity("SmartCRM.Core.Entities.Board", b =>
@@ -2190,6 +2249,17 @@ namespace SmartCRM.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Token");
+                });
+
+            modelBuilder.Entity("SmartCRM.Core.Entities.AssistantCode", b =>
+                {
+                    b.HasOne("SmartCRM.Core.Entities.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("SmartCRM.Core.Entities.Board", b =>

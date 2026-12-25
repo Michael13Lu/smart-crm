@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Bot, Check, Copy, History, KeyRound, Loader2, Trash2 } from "lucide-react";
 import { tokensService, MCP_URL, type AccessRights, type AccessToken, type AssistantAction } from "@/services/tokens.service";
 import { apiError } from "@/services/projects.service";
+import { NO_RIGHTS, RIGHTS, RightsPicker } from "./RightsPicker";
 
 /** A value with a button that copies it. */
 function CopyField({ value, label }: { value: string; label: string }) {
@@ -25,33 +26,9 @@ function CopyField({ value, label }: { value: string; label: string }) {
 
 const when = (iso?: string | null) => (iso ? new Date(iso).toLocaleString() : "never");
 
-/** The kinds of writing a key can be allowed, in the order shown. */
-const RIGHTS: { key: keyof AccessRights; label: string }[] = [
-  { key: "notes", label: "Add notes" },
-  { key: "businesses", label: "Add & update businesses" },
-  { key: "tasks", label: "Tasks" },
-  { key: "orders", label: "Clients & orders" },
-];
-const NO_RIGHTS: AccessRights = { notes: false, businesses: false, tasks: false, orders: false };
-
 function describe(r: AccessRights) {
   const allowed = RIGHTS.filter((x) => r[x.key]).map((x) => x.label.toLowerCase());
   return allowed.length ? `Reads; may ${allowed.join(", ")}` : "Reads only";
-}
-
-/** Checkboxes for the rights, used in the form and on each key. */
-function RightsPicker({ value, onChange, disabled }: { value: AccessRights; onChange: (r: AccessRights) => void; disabled?: boolean }) {
-  return (
-    <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      {RIGHTS.map((x) => (
-        <label key={x.key} className="flex items-center gap-1.5 text-xs text-gray-600">
-          <input type="checkbox" checked={value[x.key]} disabled={disabled}
-            onChange={(e) => onChange({ ...value, [x.key]: e.target.checked })} />
-          {x.label}
-        </label>
-      ))}
-    </span>
-  );
 }
 
 /**
@@ -128,6 +105,9 @@ export function AssistantsCard() {
       </p>
 
       <CopyField label="Server address" value={MCP_URL} />
+      <p className="mt-2 text-xs text-gray-500">
+        ChatGPT needs no key: add a custom MCP server there with this address and OAuth, then allow the access on the page that opens.
+      </p>
 
       <form onSubmit={create} className="mt-4 flex flex-wrap items-center gap-2">
         <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="Where you will use it, e.g. Claude Code"
@@ -172,6 +152,9 @@ export function AssistantsCard() {
                   </p>
                   <p className="text-xs text-gray-400">
                     {describe(t.rights)} · last used {when(t.lastUsedAt)}
+                    {t.expiresAt && (new Date(t.expiresAt) < new Date()
+                      ? " · access ended, connect again"
+                      : ` · access until ${new Date(t.expiresAt).toLocaleDateString()}`)}
                   </p>
                   <div className="mt-1 flex items-center gap-2">
                     <RightsPicker value={t.rights} disabled={saving === t.id} onChange={(next) => changeRights(t, next)} />

@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Zap, AlertCircle } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
+import { afterLogin } from "@/lib/after-login";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 
 /** Demo quick-fill is shown only in demo builds (NEXT_PUBLIC_DEMO_MODE=true). Production shows a plain login form. */
@@ -24,7 +25,7 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (!isLoading && user) router.replace("/dashboard");
+    if (!isLoading && user) router.replace(afterLogin());
   }, [user, isLoading, router]);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -33,7 +34,7 @@ export default function LoginPage() {
     setError("");
     try {
       await login(email, password);
-      router.push("/dashboard");
+      router.push(afterLogin());
     } catch (err) {
       const status = (err as { response?: { status?: number } })?.response?.status;
       // Only 401 means wrong credentials; no answer or a 5xx means the server is down or waking up.

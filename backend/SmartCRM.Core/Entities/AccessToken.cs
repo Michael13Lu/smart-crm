@@ -29,6 +29,32 @@ public class AccessToken
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? LastUsedAt { get; set; }
+
+    /// <summary>The app that got it by signing in through the site (OAuth: ChatGPT); null for a key the user made.</summary>
+    public string? ClientId { get; set; }
+    /// <summary>When it stops working; null for a key the user made.</summary>
+    public DateTime? ExpiresAt { get; set; }
+}
+
+/// <summary>
+/// A one-time code between the user's "Allow" on the site and the assistant's token (OAuth). Lives five minutes;
+/// only its hash is stored, and the first try to use it deletes it.
+/// </summary>
+public class AssistantCode
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Hash { get; set; } = string.Empty;
+    public string UserId { get; set; } = string.Empty;
+    public ApplicationUser? User { get; set; }
+    public string ClientId { get; set; } = string.Empty;
+    public string RedirectUri { get; set; } = string.Empty;
+    /// <summary>PKCE S256: only who started the connection can finish it.</summary>
+    public string CodeChallenge { get; set; } = string.Empty;
+    public bool CanWriteNotes { get; set; }
+    public bool CanWriteBusinesses { get; set; }
+    public bool CanWriteTasks { get; set; }
+    public bool CanWriteOrders { get; set; }
+    public DateTime ExpiresAt { get; set; }
 }
 
 /// <summary>

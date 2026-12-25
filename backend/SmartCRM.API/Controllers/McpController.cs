@@ -81,7 +81,9 @@ public partial class McpController(AppDbContext db) : ControllerBase
         var caller = await Authenticate(ct);
         if (caller is null)
         {
-            Response.Headers.WWWAuthenticate = "Bearer realm=\"Smart CRM\", error=\"invalid_token\"";
+            // An assistant that signs in through the site (ChatGPT) finds the way from here
+            Response.Headers.WWWAuthenticate = "Bearer realm=\"Smart CRM\", error=\"invalid_token\", "
+                + $"resource_metadata=\"{Services.AssistantOAuth.Issuer(Request)}/.well-known/oauth-protected-resource\"";
             return Unauthorized(new { message = "Connect with a key from Smart CRM → Settings → AI assistants (Authorization: Bearer scrm_…)." });
         }
         if (TooManyCalls(caller.TokenId))
@@ -451,7 +453,7 @@ public partial class McpController(AppDbContext db) : ControllerBase
         if (!key.StartsWith(AccessTokensController.Prefix, StringComparison.Ordinal) || key.Length > 100) return null;
         var hash = AccessTokensController.HashOf(key);
         var token = await db.AccessTokens.Include(t => t.User).FirstOrDefaultAsync(t => t.Hash == hash, ct);
-        if (token?.User is not { IsActive: true }) return null;
+        if (token?.User is not { IsActive: true } || token.ExpiresAt < DateTime.UtcNow) return null;
         // When it was last used, to the minute (no write on every call)
         if (token.LastUsedAt is null || DateTime.UtcNow - token.LastUsedAt > TimeSpan.FromMinutes(1))
         {
@@ -472,11 +474,9 @@ public partial class McpController(AppDbContext db) : ControllerBase
         return now.Count > RequestsPerMinute;
     }
 
-    private static bool AllowedOrigin(string origin)
-    {
-        var frontend = Environment.GetEnvironmentVariable("FRONTEND_URL") ?? "http://localhost:3000";
-        return origin == frontend || origin is "http://localhost:3000" or "https://frontend-peach-mu-96.vercel.app";
-    }
+    private static bool AllowedOrigin(string origin) =>
+        origin == Services.AssistantOAuth.FrontendUrl
+        || origin is "http://localhost:3000" or "https://frontend-peach-mu-96.vercel.app" or "https://chatgpt.com" or "https://claude.ai";
 
     private ContentResult Rpc(JsonNode body, int status = 200) =>
         new() { Content = body.ToJsonString(JsonOut), ContentType = "application/json", StatusCode = status };

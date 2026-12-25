@@ -128,6 +128,9 @@ builder.Services.AddSingleton<SmartCRM.API.Services.AddressBook>();
 // Other countries: cities with 5,000+ people from GeoNames (CC BY 4.0), bundled with the server
 builder.Services.AddSingleton<SmartCRM.API.Services.WorldCities>();
 
+// Assistants that sign in through the site instead of a key (ChatGPT)
+builder.Services.AddSingleton<SmartCRM.API.Services.AssistantOAuth>();
+
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {
