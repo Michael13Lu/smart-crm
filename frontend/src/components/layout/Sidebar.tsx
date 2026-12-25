@@ -16,6 +16,7 @@ import {
   BarChart3,
   Search,
   Store,
+  MonitorSmartphone,
   Inbox,
   Workflow,
 } from "lucide-react";
@@ -31,6 +32,7 @@ const navItems = [
   { href: "/leads", label: "Clients", icon: Users },
   { href: "/find-work", label: "Find work", icon: Search },
   { href: "/prospects", label: "Prospects", icon: Store },
+  { href: "/prospects/demos", label: "Demos", icon: MonitorSmartphone },
   { href: "/tasks", label: "Tasks", icon: CheckSquare },
   { href: "/reports", label: "Income", icon: BarChart3 },
   { href: "/users", label: "Users", icon: UserCog, adminOnly: true },
@@ -74,7 +76,9 @@ export function Sidebar() {
       {/* Nav */}
       <nav className="flex-1 px-3 py-4 space-y-0.5 overflow-y-auto">
         {navItems.filter((item) => !item.adminOnly || isAdmin).map(({ href, label, icon: Icon }) => {
-          const active = pathname === href || pathname.startsWith(href + "/");
+          // A page with its own item (Demos) does not light up its parent too
+          const under = (h: string) => pathname === h || pathname.startsWith(h + "/");
+          const active = under(href) && !navItems.some((x) => x.href.startsWith(href + "/") && under(x.href));
           return (
             <Link
               key={href}

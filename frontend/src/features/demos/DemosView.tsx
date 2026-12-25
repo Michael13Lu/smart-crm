@@ -67,7 +67,7 @@ export function DemosView() {
   const sections = [
     { key: "any", name: "For any business" },
     ...groups.filter((g) => g.isActive || ids.has(g.id)).map((g) => ({ key: g.id, name: g.name })),
-  ];
+  ].sort((a, b) => Number(ids.has(b.key)) - Number(ids.has(a.key))); // what exists comes before the empty groups
   const btn = "inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs text-gray-600 hover:bg-gray-100 disabled:opacity-60";
 
   return (
