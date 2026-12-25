@@ -23,7 +23,8 @@ api.interceptors.response.use(
     if (error.response?.status === 401 && typeof window !== "undefined") {
       localStorage.removeItem("token");
       localStorage.removeItem("user");
-      window.location.href = "/login";
+      // A public demo stays open: the user may be showing it to a client when the session ends
+      if (!window.location.pathname.startsWith("/demo/")) window.location.href = "/login";
     }
     return Promise.reject(error);
   }
