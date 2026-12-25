@@ -98,8 +98,8 @@ export function AssistantsCard() {
         <Bot className="w-4 h-4 text-violet-500" /> AI assistants (MCP)
       </h2>
       <p className="text-sm text-gray-500 mb-4">
-        Let Claude, Meta Muse or another assistant that supports MCP read your notes, diagrams, businesses, tasks and orders. Every key reads;
-        tick what else it may do — add notes to your <b>Inbox</b>, add businesses and keep their stage and contacts, keep tasks, add orders and write down payments. Nothing is
+        Let Claude, Meta Muse or another assistant that supports MCP read your notes, diagrams, businesses, demos, tasks and orders. Every key reads;
+        tick what else it may do — add notes to your <b>Inbox</b>, add businesses and keep their stage and contacts, prepare demos (hidden until you publish them), keep tasks, add orders and write down payments. Nothing is
         ever sent to a business from here. Make a key for each place you use it. A key is shown once, so copy it right away;
         revoke it here when you no longer need it.
       </p>
@@ -107,6 +107,7 @@ export function AssistantsCard() {
       <CopyField label="Server address" value={MCP_URL} />
       <p className="mt-2 text-xs text-gray-500">
         ChatGPT needs no key: add a custom MCP server there with this address and OAuth, then allow the access on the page that opens.
+        An assistant remembers what Smart CRM could do when it was connected: if it does not see something new, refresh or reconnect it there and start a new chat.
       </p>
 
       <form onSubmit={create} className="mt-4 flex flex-wrap items-center gap-2">

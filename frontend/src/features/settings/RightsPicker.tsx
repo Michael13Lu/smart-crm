@@ -3,7 +3,7 @@ import type { AccessRights } from "@/services/tokens.service";
 /** The kinds of writing a key can be allowed, in the order shown. */
 export const RIGHTS: { key: keyof AccessRights; label: string }[] = [
   { key: "notes", label: "Add notes" },
-  { key: "businesses", label: "Add & update businesses" },
+  { key: "businesses", label: "Add & update businesses, prepare demos" },
   { key: "tasks", label: "Tasks" },
   { key: "orders", label: "Clients & orders" },
 ];

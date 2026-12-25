@@ -76,7 +76,7 @@ export function ConnectAssistant() {
           <>
             <p className="mt-2 text-sm text-gray-500">
               You are signed in as <b className="text-gray-700">{user.email}</b>. {info.app} will be able to <b className="text-gray-700">read</b> your
-              notes, diagrams, businesses, clients, tasks, orders and income.
+              notes, diagrams, businesses, demos, clients, tasks, orders and income.
             </p>
             <div className="mt-4 rounded-xl border border-gray-200 p-3">
               <p className="mb-2 text-xs font-medium text-gray-700">Besides reading, it may:</p>
