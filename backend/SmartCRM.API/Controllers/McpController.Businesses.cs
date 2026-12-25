@@ -39,7 +39,7 @@ public partial class McpController
         ("googlePlaceId", Text("Google Maps place ID, when found on Google Maps."), false),
         ("language", Choice("Language to write to them in (default he).", "he", "ru", "en"), false),
         ("source", Text("Where it was found: google_maps, facebook, manual, muse… (default: the key's name)."), false),
-        ("score", Number("How promising it looks, 0–100."), false),
+        ("score", Number("How promising it looks, 0–100. Left out when characteristics give points in its group: the system counts it then."), false),
         ("problem", Text($"The visible problem that makes it a candidate, up to {ProspectsController.MaxProblem} characters."), false),
         ("offer", Text($"What the user could offer it, up to {ProspectsController.MaxProblem} characters (empty = the group's offer)."), false),
         ("status", Choice("Funnel stage (default Found).", Enum.GetNames<ProspectStatus>()), false),
@@ -161,6 +161,8 @@ public partial class McpController
         var byId = rows.ToDictionary(p => p.Id, p => (p.Name, p.DoNotContact, Status: p.Status.ToString()));
         var byPlace = rows.Where(p => p.PlaceId != null).ToDictionary(p => p.PlaceId!, p => p.Id);
         var keysInCall = new HashSet<string>();
+        // Groups (null = all businesses) whose characteristics give points: there the system counts the score
+        var pointGroups = await db.ProspectTraits.AsNoTracking().Where(t => t.Weight > 0 && t.ProspectId == null).Select(t => t.GroupId).Distinct().ToListAsync(ct);
         var earlier = await IdempotentAnswers(c, "add_business", parsed.Select(x => x.item?.IdempotencyKey), ct);
 
         for (var i = 0; i < parsed.Count; i++)
@@ -213,7 +215,9 @@ public partial class McpController
             }
 
             var p = new Prospect();
-            ProspectsController.Apply(p, item.Request);
+            var counted = pointGroups.Contains(null) || (item.Request.GroupId is { } itsGroup && pointGroups.Contains(itsGroup));
+            var ignoredScore = counted && item.Request.Score is not null;
+            ProspectsController.Apply(p, ignoredScore ? item.Request with { Score = null } : item.Request);
             if (item.PlaceId is not null)
             {
                 p.PlaceId = item.PlaceId;
@@ -230,6 +234,7 @@ public partial class McpController
                 ["id"] = p.Id.ToString(), ["name"] = p.Name, ["status"] = p.Status.ToString(), ["alreadyExists"] = false, ["created"] = true,
             };
             if (p.DoNotContact) created["doNotContact"] = true;
+            if (ignoredScore) created["scoreIgnored"] = "The score is counted from characteristics here: check them (get_check_queue) and use set_characteristics.";
             Audit(c, "add_business", "business", p.Id, p.Name, items.Count > 1 ? $"added (list of {items.Count})" : "added", item.IdempotencyKey, created);
             known.Add(key with { Id = p.Id });
             byId[p.Id] = (p.Name, p.DoNotContact, p.Status.ToString());
@@ -308,6 +313,8 @@ public partial class McpController
         if (a.ContainsKey("score"))
         {
             score = IntArg(a, "score");
+            if (score != p.Score && await ProspectPoints.AppliesAsync(db, p.Id, p.GroupId, ct))
+                throw new ToolProblem("This business's score is counted from its characteristics with points: mark what you saw with set_characteristics instead.");
             if (score != p.Score && ProspectScorer.Total(p.ScoreNeed, p.ScoreValue, p.ScoreReach) is not null)
                 throw new ToolProblem("This business's score is worked out from need, value and reach that the user set: it changes in the app.");
         }
@@ -361,6 +368,7 @@ public partial class McpController
         }
         Audit(c, "update_business", "business", p.Id, p.Name, "updated: " + string.Join(", ", changed));
         await db.SaveChangesAsync(ct);
+        await ProspectPoints.RecalcAsync(db, [p.Id], ct);
         return await GetBusiness(c, new JsonObject { ["id"] = id.ToString() }, ct);
     }
 

@@ -9,6 +9,7 @@ import {
   TRAIT_IDEA_STATUS_LABEL, traitIdeasService, type SaveTraitIdea, type TraitIdea, type TraitIdeaStance,
 } from "@/services/traitIdeas.service";
 import { apiError } from "@/services/projects.service";
+import { cleanPoints, PointsFields, pointsText } from "../PointsFields";
 import { STATUS_STYLE } from "./styles";
 
 const KINDS = Object.keys(TRAIT_KIND_LABEL) as TraitKind[];
@@ -110,6 +111,7 @@ export function IdeaPanel({ idea, canEdit, groupTitle, onCreate, onChanged, onRe
           <p className="text-xs text-gray-500">
             {TRAIT_KIND_LABEL[idea.kind]}{idea.kind === "choice" ? `: ${idea.options.join(" · ")}` : ""} · for {forWhom}
           </p>
+          <p className="text-xs text-amber-800">{idea.weight > 0 ? `Points: ${pointsText(idea.weight, idea.pointsFor)}` : "Gives no points to the score"}</p>
           {idea.why && <p className="text-gray-800 whitespace-pre-line"><span className="text-xs font-medium text-gray-500 block">Why it matters</span>{idea.why}</p>}
           {idea.howToCheck && (
             <p className="text-gray-800 whitespace-pre-line">
@@ -254,7 +256,9 @@ function IdeaForm({ initial, error, onSave, onCancel }: {
   const [optionsText, setOptionsText] = useState((initial?.options ?? []).join("\n"));
   const [why, setWhy] = useState(initial?.why ?? "");
   const [how, setHow] = useState(initial?.howToCheck ?? "");
+  const [points, setPoints] = useState({ weight: initial?.weight ?? 0, pointsFor: initial?.pointsFor ?? [] });
   const [saving, setSaving] = useState(false);
+  const options = kind === "choice" ? optionsText.split("\n").map((o) => o.trim()).filter(Boolean) : [];
   const input = "w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500";
   const label = "block text-xs font-medium text-gray-600 mb-1";
 
@@ -265,7 +269,7 @@ function IdeaForm({ initial, error, onSave, onCancel }: {
       try {
         await onSave({
           name, kind, why: why.trim() || null, howToCheck: how.trim() || null,
-          options: kind === "choice" ? optionsText.split("\n").map((o) => o.trim()).filter(Boolean) : [],
+          options, ...cleanPoints(kind, options, points),
         });
       } finally {
         setSaving(false);
@@ -288,6 +292,7 @@ function IdeaForm({ initial, error, onSave, onCancel }: {
           <textarea rows={3} className={input} value={optionsText} onChange={(e) => setOptionsText(e.target.value)} placeholder={"Private homes\nBusinesses\nBoth"} />
         </div>
       )}
+      <PointsFields kind={kind} options={options} value={points} onChange={setPoints} />
       <div>
         <label className={label}>Why it matters — what changes when a business has it or not</label>
         <textarea rows={3} maxLength={500} className={input} value={why} onChange={(e) => setWhy(e.target.value)}

@@ -20,7 +20,7 @@ public partial class McpController
         Tool("list_characteristics", "List characteristics",
             "The characteristics the user describes businesses with (e.g. Parking, Works on Saturday, Staff): their kind " +
             "(yes_no, number, text, choice with options), who has them (all businesses or one group), how many businesses have " +
-            "them and how many are checked. A business's own one-off characteristics come with get_business.",
+            "them and how many are checked. weight and pointsFor: the points it gives to a business's need, and for which answers. A business's own one-off characteristics come with get_business.",
             readOnly: true,
             ("group", Text("Only those a business of this group has (for all businesses and the group's own)."), false)),
         Tool("add_characteristic", "Add a characteristic",
@@ -38,6 +38,8 @@ public partial class McpController
             }, false),
             ("group", Text("Only for this group's businesses, by name."), false),
             ("businessId", Text("Only for this one business."), false),
+            ("weight", Number($"For a card: the points it gives to a business's need, 1–{ProspectTrait.MaxWeight}. A suggestion: the user decides."), false),
+            ("pointsFor", PointsForSchema(), false),
             ("why", Text($"For a card: why it matters, what the user would do differently. Up to {TraitIdea.MaxWhy} characters."), false),
             ("howToCheck", Text($"For a card: where to check it. Up to {TraitIdea.MaxHowToCheck} characters."), false)),
         Tool("set_characteristics", "Set characteristics of a business",
@@ -87,6 +89,7 @@ public partial class McpController
             {
                 id = t.Id, name = t.Name, kind = t.Kind, options = t.Kind == "choice" ? t.Options : null,
                 forWhom = t.GroupName is null ? "all businesses" : $"group {t.GroupName}", businesses = t.Applies, @checked = t.Checked,
+                weight = t.Weight > 0 ? t.Weight : (int?)null, pointsFor = t.Weight > 0 ? t.PointsFor : null,
             }),
             businessOnly = own,
             note = list.Count == 0 ? "No characteristics yet: add_characteristic makes one." : null,
@@ -111,7 +114,10 @@ public partial class McpController
         var businessId = GuidArg(a, "businessId");
         if (businessId is not null && groupId is not null) throw new ToolProblem("A characteristic is for a group or for one business, not both.");
         if (businessId is { } b && !await db.Prospects.AnyAsync(p => p.Id == b, ct)) throw new ToolProblem("No business with that id.");
-        if (businessId is null) return await ProposeOne(c, name, kind, options, groupId, Str(a, "why"), Str(a, "howToCheck"), ct);
+        var (weight, pointsFor) = PointsArg(a);
+        if (businessId is null)
+            return await ProposeOne(c, new NewTraitIdea(name, kind, options, Str(a, "why"), Str(a, "howToCheck"), weight, pointsFor), groupId, ct);
+        if (weight > 0) throw new ToolProblem("Points are the user's decision: propose them on a card for a group or for all businesses, or add it without weight.");
 
         var before = await db.ProspectTraits.Select(t => t.Id).ToListAsync(ct);
         await CheckDailyLimit(c, 1, ct);
@@ -138,9 +144,10 @@ public partial class McpController
     };
 
     /// <summary>A characteristic for a group or for all businesses: the existing one, the card on its board, or a new card.</summary>
-    private async Task<object> ProposeOne(Caller c, string name, string kind, List<string>? options, Guid? groupId, string? why, string? how, CancellationToken ct)
+    private async Task<object> ProposeOne(Caller c, NewTraitIdea wanted, Guid? groupId, CancellationToken ct)
     {
-        if (TraitIdeaRules.Check(new NewTraitIdea(name, kind, options, why, how), out _, out _, out _, out _) is { } bad) throw new ToolProblem(bad);
+        var (name, kind) = (wanted.Name!, wanted.Kind!);
+        if (TraitIdeaRules.Check(wanted, out _, out _, out _, out _) is { } bad) throw new ToolProblem(bad);
         if (await ProspectTraitRules.SameNameAsync(db, name, groupId, null, null, ct) is { } same)
         {
             if (same.GroupId != groupId || same.ProspectId is not null)
@@ -154,7 +161,7 @@ public partial class McpController
                 : "It is already on the board, waiting for the user's decision.");
 
         await CheckDailyLimit(c, 1, ct);
-        var (idea, error) = await TraitIdeaRules.CreateAsync(db, new NewTraitIdea(name, kind, options, why, how), groupId, Signature(c), byAssistant: true, null, null, ct);
+        var (idea, error) = await TraitIdeaRules.CreateAsync(db, wanted, groupId, Signature(c), byAssistant: true, null, null, ct);
         if (error is not null) throw new ToolProblem(error);
         Audit(c, "add_characteristic", "card", idea!.Id, idea.Name, $"proposed on the board {board}");
         await db.SaveChangesAsync(ct);
@@ -237,12 +244,15 @@ public partial class McpController
             Audit(c, "set_characteristics", "business", p.Id, p.Name, string.Join("; ", changes));
         }
         await db.SaveChangesAsync(ct); // a source seen again is saved even when no value changed
+        if (changes.Count > 0) await ProspectPoints.RecalcAsync(db, [id], ct);
+        var points = (await ProspectPoints.ForAsync(db, [id], ct)).GetValueOrDefault(id);
         var now = await ProspectTraitRules.ForBusinessAsync(db, id, p.GroupId, ct);
         return new
         {
             businessId = p.Id, business = p.Name, changes, keptByUser = kept.Count > 0 ? kept : null,
             @checked = now.Count(t => t.Value is not null), total = now.Count,
             notChecked = now.Where(t => t.Value is null).Select(t => t.Name),
+            points = PointsOf(points), score = p.Score,
             note = kept.Count > 0 ? "The user marked these himself: tell him what you saw instead of changing them." : null,
         };
     }
@@ -254,7 +264,7 @@ public partial class McpController
         var group = Str(a, "group") is { } g ? await GroupNamed(g, ct) : null;
         var limit = Limit(a);
         var traits = await db.ProspectTraits.AsNoTracking().Where(t => t.ProspectId == null && (group == null || t.GroupId == null || t.GroupId == group.Id))
-            .OrderBy(t => t.SortOrder).ThenBy(t => t.Name).ToListAsync(ct);
+            .OrderByDescending(t => t.Weight).ThenBy(t => t.SortOrder).ThenBy(t => t.Name).ToListAsync(ct);
         if (Str(a, "characteristic") is { } name)
         {
             traits = traits.Where(t => string.Equals(t.Name, name.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
@@ -291,6 +301,7 @@ public partial class McpController
                 {
                     name = t.Name, kind = ProspectTraitRules.KindName(t.Kind), options = t.Kind == TraitKind.Choice ? t.Options : null,
                     forWhom = t.GroupId is null ? "all businesses" : "the group", why = card?.Why, howToCheck = card?.HowToCheck,
+                    weight = t.Weight > 0 ? t.Weight : (int?)null,
                     notChecked = rows.Count(r => r.Missing.Contains(t.Name)),
                 };
             }),
@@ -308,6 +319,34 @@ public partial class McpController
         };
     }
 
+    // ── points ────────────────────────────────────────────────────
+
+    private static JsonObject PointsForSchema() => new()
+    {
+        ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" },
+        ["description"] = "With weight: the answers that give the points, usually the missing thing: [\"no\"] for yes_no, or some of the options.",
+    };
+
+    private static (int Weight, List<string>? PointsFor) PointsArg(JsonObject a)
+    {
+        var weight = IntArg(a, "weight") ?? 0;
+        List<string>? answers = a["pointsFor"] switch
+        {
+            null => null,
+            JsonArray arr => arr.Select(x => x is JsonValue v && v.TryGetValue<string>(out var s) ? s : throw new ToolProblem("pointsFor must be texts.")).ToList(),
+            _ => throw new ToolProblem("pointsFor must be a list of answers."),
+        };
+        if (weight == 0 && answers is { Count: > 0 }) throw new ToolProblem("pointsFor needs weight: how many points these answers give.");
+        return (weight, answers);
+    }
+
+    /// <summary>The points of a business as the tools show them; null when no characteristic gives any.</summary>
+    private static object? PointsOf(PointsResult? r) => r is null ? null : new
+    {
+        need = r.Need, earned = r.Earned, possible = r.Possible, @checked = r.Checked, total = r.Total, reasons = r.Reasons,
+        note = r.Checked < r.Total ? "Not everything is checked: a low need may only mean it is not known yet." : null,
+    };
+
     // ── helpers ───────────────────────────────────────────────────
 
     private async Task<ProspectGroup> GroupNamed(string name, CancellationToken ct)
@@ -323,6 +362,7 @@ public partial class McpController
         {
             name = t.Name, kind = t.Kind, value = t.Value ?? ProspectTraitRules.NotChecked,
             options = t.Kind == "choice" ? t.Options : null, scope = t.Scope, checkedAt = t.UpdatedAt, by = t.UpdatedBy,
+            weight = t.Weight > 0 ? t.Weight : (int?)null, points = t.Points,
             confirmedByUser = t.Value is null ? (bool?)null : !t.ByAssistant, source = t.Source,
         }).ToList();
 }

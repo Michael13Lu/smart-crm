@@ -92,7 +92,8 @@ export function ProspectCard({ prospect: p, groups, now, canEdit, onChanged, onR
       <div className="flex flex-wrap items-center gap-2">
         {p.score != null ? (
           <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-sm font-semibold ${scoreStyle(p.score)}`}
-            title="How promising the business is (0–100), from your research">
+            title={p.points?.need != null ? "Counted from the characteristics with points, whether they can pay and how easy they are to reach"
+              : "How promising the business is (0–100), from your research"}>
             <Star className="w-3.5 h-3.5" />{p.score}
           </span>
         ) : (
@@ -126,6 +127,25 @@ export function ProspectCard({ prospect: p, groups, now, canEdit, onChanged, onR
           </span>
         )}
       </div>
+
+      {p.points && (
+        <p className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-gray-600">
+          {p.points.need === null ? (
+            <span>Need: not known yet, {p.points.total} {p.points.total === 1 ? "characteristic" : "characteristics"} with points to check</span>
+          ) : (
+            <>
+              <span title={`${p.points.earned} of ${p.points.possible} points`}>Need <b>{p.points.need}</b> ({p.points.earned} of {p.points.possible} points)</span>
+              <span title="From the kind of business and its reviews, or as you set it">Can pay <b>{p.points.value}</b></span>
+              <span title="From the phone, contact person and language, or as you set it">Reach <b>{p.points.reach}</b></span>
+              {p.points.checked < p.points.total ? (
+                <span className="text-amber-700" title="What is not checked gives no points: the need may turn out higher">
+                  only {p.points.checked} of {p.points.total} checked
+                </span>
+              ) : <span className="text-emerald-700">all {p.points.total} checked</span>}
+            </>
+          )}
+        </p>
+      )}
 
       <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-xs text-gray-600">
         {p.phone && <a href={`tel:${p.phone}`} className="inline-flex items-center gap-1 hover:text-indigo-600"><Phone className="w-3.5 h-3.5" />{p.phone}</a>}
@@ -227,7 +247,7 @@ export function ProspectCard({ prospect: p, groups, now, canEdit, onChanged, onR
 
       {error && <p className="text-sm text-red-700 mt-2">{error}</p>}
 
-      <BusinessTraits prospect={p} groups={groups} canEdit={canEdit} defaultOpen={traitsOpen} />
+      <BusinessTraits prospect={p} groups={groups} canEdit={canEdit} defaultOpen={traitsOpen} onChanged={onChanged} />
 
       {(p.draftCount ?? 0) > 0 && <AssistantDrafts prospect={p} canEdit={canEdit} />}
 

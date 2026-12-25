@@ -6,7 +6,8 @@ using SmartCRM.Infrastructure.Data;
 namespace SmartCRM.API.Services;
 
 /// <summary>What a new card says: checked by <see cref="TraitIdeaRules.CreateAsync"/>.</summary>
-public record NewTraitIdea(string? Name, string? Kind, List<string>? Options, string? Why, string? HowToCheck);
+public record NewTraitIdea(string? Name, string? Kind, List<string>? Options, string? Why, string? HowToCheck,
+    int Weight = 0, List<string>? PointsFor = null);
 
 /// <summary>
 /// The rules of the brainstorm boards, shared by the site and the MCP tools: what a valid card is, that a name is on a
@@ -37,7 +38,8 @@ public static class TraitIdeaRules
         if (ProspectTraitRules.ParseKind(card.Kind ?? "yes_no") is not { } k) return $"The kind is one of: {string.Join(", ", ProspectTraitRules.KindNames)}.";
         kind = k;
         return ProspectTraitRules.CheckDefinition(card.Name, kind, card.Options, out options)
-               ?? CheckCard(card.Why, card.HowToCheck, out why, out how);
+               ?? CheckCard(card.Why, card.HowToCheck, out why, out how)
+               ?? ProspectPoints.Check(kind, options, card.Weight, card.PointsFor, out _);
     }
 
     /// <summary>The card with this name on a board, if there is one.</summary>
@@ -80,9 +82,11 @@ public static class TraitIdeaRules
         var (px, py) = x is not null && y is not null
             ? (Math.Clamp(x.Value, -MaxPosition, MaxPosition), Math.Clamp(y.Value, -MaxPosition, MaxPosition))
             : FreeSpot(others.Select(o => (o.X, o.Y)).ToList());
+        ProspectPoints.Check(kind, options, card.Weight, card.PointsFor, out var pointsFor);
         var idea = new TraitIdea
         {
             GroupId = groupId, Name = card.Name!.Trim(), Kind = kind, Options = options, Why = why, HowToCheck = how,
+            Weight = card.Weight, PointsFor = pointsFor,
             ProposedBy = proposedBy[..Math.Min(proposedBy.Length, TraitIdea.MaxBy)], ByAssistant = byAssistant, X = px, Y = py,
         };
         db.TraitIdeas.Add(idea);

@@ -1359,6 +1359,9 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.Property<DateTime?>("PlaceLinkedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int?>("PointsNeed")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Problem")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
@@ -1371,6 +1374,9 @@ namespace SmartCRM.Infrastructure.Migrations
                         .HasColumnType("integer");
 
                     b.Property<int?>("Score")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ScoreByHand")
                         .HasColumnType("integer");
 
                     b.Property<int?>("ScoreNeed")
@@ -1769,10 +1775,17 @@ namespace SmartCRM.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text[]");
 
+                    b.PrimitiveCollection<List<string>>("PointsFor")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
                     b.Property<Guid?>("ProspectId")
                         .HasColumnType("uuid");
 
                     b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Weight")
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
@@ -2068,6 +2081,10 @@ namespace SmartCRM.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text[]");
 
+                    b.PrimitiveCollection<List<string>>("PointsFor")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
                     b.Property<string>("ProposedBy")
                         .IsRequired()
                         .HasMaxLength(150)
@@ -2087,6 +2104,9 @@ namespace SmartCRM.Infrastructure.Migrations
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Weight")
+                        .HasColumnType("integer");
 
                     b.Property<string>("Why")
                         .HasMaxLength(500)

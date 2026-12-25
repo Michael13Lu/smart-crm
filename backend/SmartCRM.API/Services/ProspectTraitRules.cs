@@ -7,9 +7,11 @@ using SmartCRM.Infrastructure.Data;
 namespace SmartCRM.API.Services;
 
 /// <summary>One characteristic as one business has it: null Value = not checked yet.</summary>
+/// <param name="Points">The points it gives this business; null = not checked, or it gives none to anyone.</param>
 /// <param name="ByAssistant">An AI assistant marked it and no person has confirmed it yet; Source says where it saw it.</param>
 public record BusinessTraitDto(Guid TraitId, string Name, string Kind, List<string> Options, string Scope, string? GroupName,
-    string? Value, DateTime? UpdatedAt, string? UpdatedBy, bool ByAssistant = false, string? Source = null);
+    string? Value, DateTime? UpdatedAt, string? UpdatedBy, bool ByAssistant = false, string? Source = null,
+    int Weight = 0, List<string>? PointsFor = null, int? Points = null);
 
 /// <summary>
 /// The rules of the user's characteristics, shared by the site and the MCP tools: who has a characteristic (all businesses,
@@ -143,7 +145,8 @@ public static class ProspectTraitRules
         {
             var v = values.GetValueOrDefault(t.Id);
             return new BusinessTraitDto(t.Id, t.Name, KindName(t.Kind), t.Options, Scope(t), t.Group?.Name, v?.Value, v?.UpdatedAt, v?.UpdatedByName,
-                v?.ByAssistant ?? false, v?.Source);
+                v?.ByAssistant ?? false, v?.Source, t.Weight, t.PointsFor,
+                t.Weight == 0 || v is null ? null : ProspectPoints.Gives(t, v.Value) ? t.Weight : 0);
         }).ToList();
     }
 

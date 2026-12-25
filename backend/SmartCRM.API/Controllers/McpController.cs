@@ -49,6 +49,8 @@ public partial class McpController(AppDbContext db) : ControllerBase
         convert_to_client, add_order and update_order (payments too) work with clients and the user's own orders; get_income_summary sums the money.
         The user describes businesses with characteristics (list_characteristics): set_characteristics marks what a business has,
         and search_businesses with characteristic + characteristicValue "not_checked" finds who still needs checking;
+        Some characteristics give points (weight, pointsFor): the system counts the need and the score from what is checked,
+        so mark what you saw instead of guessing a score; a low need with little checked only means it is not known yet.
         get_check_queue lists what is left to check with how to check it. Say where you saw each value (source): the user confirms them.
         New characteristics for a group or for all businesses are brainstormed on a board: get_brainstorm reads it,
         propose_characteristics puts candidate cards on it, add_card_argument argues for or against one; only the user accepts or rejects.
@@ -420,7 +422,10 @@ public partial class McpController(AppDbContext db) : ControllerBase
         return new
         {
             id = p.Id, name = p.Name, group = p.Group?.Name, city = p.City, country = p.Country, language = p.Language,
-            status = p.Status.ToString(), score = p.Score, scoreNeed = p.ScoreNeed, scoreValue = p.ScoreValue, scoreReach = p.ScoreReach,
+            status = p.Status.ToString(), score = p.Score, scoreNeed = p.PointsNeed ?? p.ScoreNeed,
+            scoreValue = p.PointsNeed is null ? p.ScoreValue : ProspectScorer.ValueOf(p),
+            scoreReach = p.PointsNeed is null ? p.ScoreReach : ProspectScorer.ReachOf(p),
+            points = PointsOf((await ProspectPoints.ForAsync(db, [p.Id], ct)).GetValueOrDefault(p.Id)),
             website = p.Website, websiteState = p.WebsiteState.ToString(), socialUrl = p.SocialUrl, contactPerson = p.ContactPerson,
             rating = p.Rating, reviewCount = p.ReviewCount, source = p.Source, about = p.Notes,
             problem = p.Problem, offer = p.Offer ?? p.Group?.OfferEn,

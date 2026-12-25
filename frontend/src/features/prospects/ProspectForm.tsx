@@ -78,6 +78,8 @@ export function ProspectForm({ prospect, groups, defaultGroupId, placeId, defaul
   const streets = useSuggestions(`${inIsrael}|${cityText}|${street}`,
     () => (inIsrael && cityText.length >= 2 && street.length >= 2 ? addressService.streets(cityText, street) : null));
   const hasSite = !!f.website?.trim();
+  // Characteristics with points count the need: here only the two other parts can be set
+  const counted = prospect?.points?.need != null ? prospect.points : null;
   const parts = [f.scoreNeed, f.scoreValue, f.scoreReach];
   const allParts = parts.every((x) => x != null);
   // Same weights as the server: need 50%, value 30%, reach 20%.
@@ -93,7 +95,7 @@ export function ProspectForm({ prospect, groups, defaultGroupId, placeId, defaul
       setSuggestion(s);
       setF((x) => ({
         ...x,
-        scoreNeed: s.need.value ?? x.scoreNeed ?? null,
+        scoreNeed: counted ? x.scoreNeed ?? null : s.need.value ?? x.scoreNeed ?? null,
         scoreValue: s.value.value ?? x.scoreValue ?? null,
         scoreReach: s.reach.value ?? x.scoreReach ?? null,
       }));
@@ -274,8 +276,10 @@ Save it as a separate business anyway?`)) {
              ["scoreReach", "Reach", "Mobile, contact person", suggestion?.reach]] as const).map(([key, title, hint, part]) => (
             <div key={key}>
               <label className={label} title={hint}>{title}</label>
-              <input type="number" min={0} max={100} className={input} placeholder={hint}
-                value={f[key] ?? ""} onChange={(e) => set(key, num(e.target.value, 100))} />
+              <input type="number" min={0} max={100} className={input} disabled={!!counted && key === "scoreNeed"}
+                placeholder={counted && key !== "scoreNeed" ? `${key === "scoreValue" ? counted.value : counted.reach} (worked out)` : hint}
+                title={counted && key === "scoreNeed" ? "Counted from the characteristics with points" : undefined}
+                value={(counted && key === "scoreNeed" ? counted.need : f[key]) ?? ""} onChange={(e) => set(key, num(e.target.value, 100))} />
               {part && (
                 <ul className="mt-1 space-y-0.5 text-[11px] text-gray-500">
                   {part.reasons.map((r) => <li key={r}>• {r}</li>)}
@@ -285,7 +289,11 @@ Save it as a separate business anyway?`)) {
           ))}
           <div>
             <label className={label}>Total</label>
-            {allParts ? (
+            {counted ? (
+              <div className="px-3 py-2 text-sm font-semibold text-gray-800" title="Counted by the system when you save">
+                {Math.round((counted.need! * 50 + (f.scoreValue ?? counted.value) * 30 + (f.scoreReach ?? counted.reach) * 20) / 100)}
+              </div>
+            ) : allParts ? (
               <div className="px-3 py-2 text-sm font-semibold text-gray-800">{total}</div>
             ) : (
               <input type="number" min={0} max={100} className={input} placeholder="Or type one number"

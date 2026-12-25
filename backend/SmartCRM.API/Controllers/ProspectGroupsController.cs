@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using SmartCRM.API.Services;
 using SmartCRM.Core.Entities;
 using SmartCRM.Infrastructure.Data;
 
@@ -60,9 +61,12 @@ public class ProspectGroupsController(AppDbContext db) : ControllerBase
         var g = await db.ProspectGroups.FirstOrDefaultAsync(x => x.Id == id);
         if (g is null) return NotFound();
         if (await ValidateAsync(r, id) is { } error) return BadRequest(new { message = error });
+        var typicalBefore = g.TypicalValue;
         Apply(g, r);
         if (r.SortOrder is { } order) g.SortOrder = order;
         await db.SaveChangesAsync();
+        if (g.TypicalValue != typicalBefore)
+            await ProspectPoints.RecalcAsync(db, await db.Prospects.Where(p => p.GroupId == id).Select(p => p.Id).ToListAsync());
         await tx.CommitAsync();
         return Ok(ToDto(g, await db.Prospects.CountAsync(p => p.GroupId == id)));
     }
@@ -74,9 +78,11 @@ public class ProspectGroupsController(AppDbContext db) : ControllerBase
     {
         var g = await db.ProspectGroups.FirstOrDefaultAsync(x => x.Id == id);
         if (g is null) return NotFound();
+        var businesses = await db.Prospects.Where(p => p.GroupId == id).Select(p => p.Id).ToListAsync();
         await db.Prospects.Where(p => p.GroupId == id).ExecuteUpdateAsync(s => s.SetProperty(p => p.GroupId, (Guid?)null));
         db.ProspectGroups.Remove(g);
         await db.SaveChangesAsync();
+        await ProspectPoints.RecalcAsync(db, businesses); // its characteristics went with it
         return NoContent();
     }
 

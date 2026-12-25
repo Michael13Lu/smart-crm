@@ -12,7 +12,7 @@ public class TraitIdeasTests(CrmApp app) : IClassFixture<CrmApp>
     private record Trait(Guid Id, string Name, string Kind, Guid? GroupId);
     private record Board(Guid? GroupId, string Title, int Businesses, List<Trait> Characteristics, List<Idea> Ideas);
     private record Summary(Guid? GroupId, string Title, int Businesses, int Open, int Accepted, int Rejected);
-    private record Suggestion(string Name, string Kind, List<string> Options, string? Why, string? HowToCheck, string? Problem);
+    private record Suggestion(string Name, string Kind, List<string> Options, string? Why, string? HowToCheck, string? Problem, int Weight, List<string> PointsFor);
     private record Discussed(string Answer, string Model, List<Suggestion> Suggestions);
     private record Group(Guid Id, string Name);
 
@@ -130,10 +130,10 @@ public class TraitIdeasTests(CrmApp app) : IClassFixture<CrmApp>
                 - Онлайн-запись: без неё теряются ночные заявки.
 
                 ```ideas
-                [{"name": "Онлайн-запись", "kind": "yes_no", "why": "Нет записи → бот в WhatsApp", "howToCheck": "Сайт, Google Maps"},
+                [{"name": "Онлайн-запись", "kind": "yes_no", "why": "Нет записи → бот в WhatsApp", "howToCheck": "Сайт, Google Maps", "weight": 25, "pointsFor": ["no"]},
                  {"name": "website", "kind": "yes_no"},
                  {"name": "Тип клиентов", "kind": "choice", "options": ["Частные"]},
-                 {"name": "Район", "kind": "choice", "options": ["Центр", "Север", "Юг"], "howToCheck": "Адрес"}]
+                 {"name": "Район", "kind": "choice", "options": ["Центр", "Север", "Юг"], "howToCheck": "Адрес", "weight": 20, "pointsFor": ["Восток"]}]
                 ```
                 """;
             var res = await manager.PostJson("/api/trait-ideas/discuss", new
@@ -152,6 +152,11 @@ public class TraitIdeasTests(CrmApp app) : IClassFixture<CrmApp>
             Assert.NotNull(answer.Suggestions[2].Problem);
             Assert.Null(answer.Suggestions[3].Problem);
             Assert.Equal(3, answer.Suggestions[3].Options.Count);
+            // The model may suggest points; ones that make no sense are dropped and the card stays
+            Assert.Equal(25, answer.Suggestions[0].Weight);
+            Assert.Equal(["no"], answer.Suggestions[0].PointsFor);
+            Assert.Equal(0, answer.Suggestions[3].Weight);
+            Assert.Empty(answer.Suggestions[3].PointsFor);
 
             var (system, turns) = app.Analyzer.Chats[before];
             Assert.Contains($"the group “{group.Name}”", system);

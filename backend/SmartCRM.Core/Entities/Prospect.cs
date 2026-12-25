@@ -70,6 +70,10 @@ public class Prospect
     public string? Offer { get; set; }
     /// <summary>How promising the business looks, 0–100 (null = not rated). With all three parts set it is computed from them.</summary>
     public int? Score { get; set; }
+    /// <summary>The score as set by hand: it comes back when no characteristic gives points any more.</summary>
+    public int? ScoreByHand { get; set; }
+    /// <summary>The need counted from characteristics with points; set = <see cref="Score"/> is worked out by the system.</summary>
+    public int? PointsNeed { get; set; }
     /// <summary>How much they need what I do, 0–100: no site, no booking, an old site…</summary>
     public int? ScoreNeed { get; set; }
     /// <summary>Whether they can pay, 0–100: kind of business, how busy it is.</summary>

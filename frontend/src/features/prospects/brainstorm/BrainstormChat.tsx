@@ -6,11 +6,13 @@ import type { ChatTurn } from "@/services/boards.service";
 import { TRAIT_KIND_LABEL, type TraitKind } from "@/services/prospects.service";
 import { traitIdeasService, type SaveTraitIdea, type TraitIdea, type TraitIdeaSuggestion } from "@/services/traitIdeas.service";
 import { apiError } from "@/services/projects.service";
+import { pointsText } from "../PointsFields";
 import { Markdown } from "@/features/boards/Markdown";
 
 const QUICK = [
   "Какие характеристики важны для этих бизнесов?",
   "Какие карточки ты бы принял, а какие отклонил — и почему?",
+  "Сколько баллов дать каждой карточке — и почему?",
   "Что из этого трудно проверить снаружи?",
   "Чего не хватает, чтобы понять, что им предложить?",
 ];
@@ -81,7 +83,7 @@ export function BrainstormChat({ groupId, focus, canEdit, onAdd, onClearFocus, o
     setAdding(key);
     setError("");
     try {
-      await onAdd({ name: s.name, kind: s.kind as TraitKind, options: s.options, why: s.why, howToCheck: s.howToCheck, fromModel: t.model });
+      await onAdd({ name: s.name, kind: s.kind as TraitKind, options: s.options, why: s.why, howToCheck: s.howToCheck, weight: s.weight, pointsFor: s.pointsFor, fromModel: t.model });
       setTurns((ts) => ts.map((x, i) => (i === turn ? { ...x, suggestions: x.suggestions?.map((y, j) => (j === n ? { ...y, added: true } : y)) } : x)));
     } catch (e) {
       setError(apiError(e, "Could not put the card on the board."));
@@ -135,7 +137,7 @@ export function BrainstormChat({ groupId, focus, canEdit, onAdd, onClearFocus, o
                       <div className="flex-1 min-w-0">
                         <p className="font-medium text-gray-900 break-words">{s.name}</p>
                         <p className="text-[11px] text-gray-500">
-                          {TRAIT_KIND_LABEL[s.kind as TraitKind] ?? s.kind}{s.options.length ? `: ${s.options.join(" · ")}` : ""}
+                          {TRAIT_KIND_LABEL[s.kind as TraitKind] ?? s.kind}{s.options.length ? `: ${s.options.join(" · ")}` : ""}{s.weight ? ` · ${pointsText(s.weight, s.pointsFor)}` : ""}
                         </p>
                       </div>
                       {s.added ? (

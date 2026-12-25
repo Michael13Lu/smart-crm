@@ -16,7 +16,7 @@ public record TraitIdeaCommentDto(Guid Id, string Stance, string Text, string Au
 /// <param name="TraitDeleted">It was accepted, but its characteristic has been deleted since.</param>
 public record TraitIdeaDto(Guid Id, Guid? GroupId, string Name, string Kind, List<string> Options, string? Why, string? HowToCheck,
     string Status, string? Reason, string ProposedBy, bool ByAssistant, string? DecidedBy, DateTime? DecidedAt, Guid? TraitId, bool TraitDeleted,
-    int X, int Y, DateTime CreatedAt, DateTime UpdatedAt, List<TraitIdeaCommentDto> Comments);
+    int X, int Y, DateTime CreatedAt, DateTime UpdatedAt, List<TraitIdeaCommentDto> Comments, int Weight, List<string> PointsFor);
 
 /// <param name="Characteristics">What these businesses are already described by (for all businesses and for this group).</param>
 public record BrainstormDto(Guid? GroupId, string Title, int Businesses, List<ProspectTraitDto> Characteristics, List<TraitIdeaDto> Ideas);
@@ -26,7 +26,7 @@ public record BrainstormSummaryDto(Guid? GroupId, string Title, int Businesses, 
 
 /// <param name="FromModel">The model that proposed it, when a person puts a model's suggestion on the board.</param>
 public record SaveTraitIdeaRequest(string? Name, string? Kind, List<string>? Options, string? Why, string? HowToCheck, Guid? GroupId,
-    int? X, int? Y, string? FromModel);
+    int? X, int? Y, string? FromModel, int? Weight = null, List<string>? PointsFor = null);
 
 public record MoveTraitIdeaRequest(int X, int Y);
 public record RejectTraitIdeaRequest(string? Reason);
@@ -36,7 +36,8 @@ public record TraitIdeaCommentRequest(string? Stance, string? Text);
 public record BrainstormDiscussRequest(Guid? GroupId, Guid? IdeaId, string? Question, List<ChatTurn>? History);
 
 /// <param name="Problem">Why it cannot go on the board (already there, already a characteristic, not valid); null = it can.</param>
-public record TraitIdeaSuggestion(string Name, string Kind, List<string> Options, string? Why, string? HowToCheck, string? Problem);
+public record TraitIdeaSuggestion(string Name, string Kind, List<string> Options, string? Why, string? HowToCheck, string? Problem,
+    int Weight = 0, List<string>? PointsFor = null);
 
 public record BrainstormDiscussDto(string Answer, string Model, string Provider, string? FallbackFrom, string? FallbackReason,
     List<TraitIdeaSuggestion> Suggestions);
@@ -120,7 +121,8 @@ public partial class TraitIdeasController(AppDbContext db, JobAnalyzers analyzer
         i.Id, i.GroupId, i.Name, ProspectTraitRules.KindName(i.Kind), i.Options, i.Why, i.HowToCheck, Snake(i.Status), i.Reason,
         i.ProposedBy, i.ByAssistant, i.DecidedBy, i.DecidedAt, i.TraitId, i.Status == TraitIdeaStatus.Accepted && i.TraitId is null,
         i.X, i.Y, i.CreatedAt, i.UpdatedAt,
-        i.Comments.OrderBy(c => c.CreatedAt).Select(c => new TraitIdeaCommentDto(c.Id, Snake(c.Stance), c.Text, c.AuthorName, c.ByAssistant, c.CreatedAt)).ToList());
+        i.Comments.OrderBy(c => c.CreatedAt).Select(c => new TraitIdeaCommentDto(c.Id, Snake(c.Stance), c.Text, c.AuthorName, c.ByAssistant, c.CreatedAt)).ToList(),
+        i.Weight, i.PointsFor);
 
     private static string Snake<T>(T value) where T : Enum => value.ToString().ToLowerInvariant();
 
@@ -134,7 +136,7 @@ public partial class TraitIdeasController(AppDbContext db, JobAnalyzers analyzer
         var model = string.IsNullOrWhiteSpace(r.FromModel) ? null : r.FromModel.Trim();
         if (model is { Length: > 80 }) return Problem400("The model's name is too long.");
         var me = await MyNameAsync(ct);
-        var (idea, error) = await TraitIdeaRules.CreateAsync(db, new NewTraitIdea(r.Name, r.Kind, r.Options, r.Why, r.HowToCheck), r.GroupId,
+        var (idea, error) = await TraitIdeaRules.CreateAsync(db, new NewTraitIdea(r.Name, r.Kind, r.Options, r.Why, r.HowToCheck, r.Weight ?? 0, r.PointsFor), r.GroupId,
             model is null ? me : $"{model} (AI), put on the board by {me}", model is not null, r.X, r.Y, ct);
         return error is not null ? Problem400(error) : Ok(await OneAsync(idea!.Id, ct));
     }
@@ -152,12 +154,16 @@ public partial class TraitIdeasController(AppDbContext db, JobAnalyzers analyzer
         if (idea is null) return NotFound();
         if (idea.Status == TraitIdeaStatus.Accepted && idea.TraitId is not null)
             return Problem400("This card is accepted: change the characteristic itself (Characteristics).");
+        var weight = r.Weight ?? idea.Weight;
+        if (ProspectPoints.Check(kind, options, weight, r.PointsFor ?? idea.PointsFor, out var pointsFor) is { } badPoints) return Problem400(badPoints);
         if (await TraitIdeaRules.ClashAsync(db, r.Name!, idea.GroupId, idea.Id, ct) is { } clash) return Problem400(clash);
         idea.Name = r.Name!.Trim();
         idea.Kind = kind;
         idea.Options = options;
         idea.Why = why;
         idea.HowToCheck = how;
+        idea.Weight = weight;
+        idea.PointsFor = pointsFor;
         idea.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
@@ -185,7 +191,7 @@ public partial class TraitIdeasController(AppDbContext db, JobAnalyzers analyzer
         if (idea.Status == TraitIdeaStatus.Rejected) return Problem400("This card is rejected: reopen it first.");
 
         var (trait, error) = await ProspectTraitsController.CreateAsync(db, idea.Name, ProspectTraitRules.KindName(idea.Kind), idea.Options,
-            idea.GroupId, null, null, ct);
+            idea.GroupId, null, null, ct, weight: idea.Weight, pointsFor: idea.PointsFor);
         if (error is not null) return Problem400(error);
         var me = await MyNameAsync(ct);
         await db.TraitIdeas.Where(i => i.Id == id).ExecuteUpdateAsync(s => s
@@ -322,7 +328,14 @@ public partial class TraitIdeasController(AppDbContext db, JobAnalyzers analyzer
         if (problem is null && TraitIdeaRules.CheckCard(s.Why, s.HowToCheck, out _, out _) is { } badText) problem = badText;
         if (problem is null) problem = await TraitIdeaRules.ClashAsync(db, s.Name, groupId, null, ct);
         var options = kind == TraitKind.Choice ? s.Options : [];
-        return s with { Kind = kind is null ? s.Kind : ProspectTraitRules.KindName(kind.Value), Options = options, Problem = problem };
+        // Points that make no sense are dropped, not the whole card: the user sets them himself
+        var pointsFor = new List<string>();
+        var weight = kind is not null && ProspectPoints.Check(kind.Value, options, s.Weight, s.PointsFor, out pointsFor) is null ? s.Weight : 0;
+        return s with
+        {
+            Kind = kind is null ? s.Kind : ProspectTraitRules.KindName(kind.Value), Options = options, Problem = problem,
+            Weight = weight, PointsFor = weight > 0 ? pointsFor : [],
+        };
     }
 
     /// <summary>The answer without its suggestions block, and the cards suggested in it (a JSON list in a ```ideas block).</summary>
@@ -342,10 +355,12 @@ public partial class TraitIdeasController(AppDbContext db, JobAnalyzers analyzer
                 string? Str(string key) => e.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()?.Trim() : null;
                 var name = Str("name");
                 if (string.IsNullOrWhiteSpace(name)) continue;
-                var options = e.TryGetProperty("options", out var o) && o.ValueKind == JsonValueKind.Array
+                List<string> Texts(string key) => e.TryGetProperty(key, out var o) && o.ValueKind == JsonValueKind.Array
                     ? o.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!.Trim()).Where(x => x.Length > 0).ToList()
                     : [];
-                list.Add(new TraitIdeaSuggestion(name, Str("kind") ?? "yes_no", options, Str("why"), Str("howToCheck") ?? Str("how_to_check"), null));
+                var weight = e.TryGetProperty("weight", out var w) && w.ValueKind == JsonValueKind.Number && w.TryGetInt32(out var points) ? points : 0;
+                list.Add(new TraitIdeaSuggestion(name, Str("kind") ?? "yes_no", Texts("options"), Str("why"), Str("howToCheck") ?? Str("how_to_check"), null,
+                    weight, Texts("pointsFor")));
             }
         }
         catch (JsonException)
@@ -354,6 +369,9 @@ public partial class TraitIdeasController(AppDbContext db, JobAnalyzers analyzer
         }
         return (text, list);
     }
+
+    private static string PointsText(int weight, List<string> pointsFor) =>
+        weight > 0 ? $", {weight} points for “{string.Join("” / “", pointsFor)}”" : ", no points";
 
     // An unclosed block (the answer was cut off) is taken to the end
     [GeneratedRegex(@"```ideas\s*([\s\S]*?)\s*(?:```|$)", RegexOptions.IgnoreCase)]
@@ -371,7 +389,7 @@ public partial class TraitIdeasController(AppDbContext db, JobAnalyzers analyzer
         if (sample.Count > 0) sb.Append(" Some of them: ").Append(string.Join("; ", sample)).Append('.');
         sb.Append("\n\nCharacteristics these businesses already have:\n");
         sb.Append(board.Characteristics.Count == 0 ? "- none yet\n"
-            : string.Concat(board.Characteristics.Select(t => $"- {t.Name} ({t.Kind}{(t.Options.Count > 0 ? ": " + string.Join(" / ", t.Options) : "")}), {(t.GroupId is null ? "for all businesses" : "for this group")}, checked {t.Checked} of {t.Applies}\n")));
+            : string.Concat(board.Characteristics.Select(t => $"- {t.Name} ({t.Kind}{(t.Options.Count > 0 ? ": " + string.Join(" / ", t.Options) : "")}), {(t.GroupId is null ? "for all businesses" : "for this group")}, checked {t.Checked} of {t.Applies}{PointsText(t.Weight, t.PointsFor)}\n")));
         sb.Append("\nCards on the board:\n");
         if (board.Ideas.Count == 0) sb.Append("- none yet\n");
         foreach (var i in board.Ideas)
@@ -382,7 +400,7 @@ public partial class TraitIdeasController(AppDbContext db, JobAnalyzers analyzer
                 "rejected" => $"REJECTED — reason: {i.Reason}",
                 _ => i.Status.ToUpperInvariant(),
             };
-            sb.Append($"- “{i.Name}” ({i.Kind}{(i.Options.Count > 0 ? ": " + string.Join(" / ", i.Options) : "")}) [{status}], proposed by {i.ProposedBy}\n");
+            sb.Append($"- “{i.Name}” ({i.Kind}{(i.Options.Count > 0 ? ": " + string.Join(" / ", i.Options) : "")}) [{status}], proposed by {i.ProposedBy}{PointsText(i.Weight, i.PointsFor)}\n");
             if (i.Why is not null) sb.Append($"  why: {i.Why}\n");
             if (i.HowToCheck is not null) sb.Append($"  how to check: {i.HowToCheck}\n");
             foreach (var c in i.Comments.TakeLast(6)) sb.Append($"  {c.Stance} — {c.AuthorName}: {c.Text}\n");
@@ -397,16 +415,19 @@ public partial class TraitIdeasController(AppDbContext db, JobAnalyzers analyzer
             - It changes what he does: what to offer, how to start the conversation, whom to contact first, or whom to skip. Say how.
             - It can be checked from outside (Google Maps, the website, Instagram or Facebook, a phone call, a visit) or in the first call. Say where.
             - It is one clear fact, not an opinion. Prefer yes/no; a choice when there are a few clear answers; a number only when it is easy to get.
+            - It may give points to a business's need: "weight" 1–100 (how much it tells that the business needs him, compared with
+              the other cards) for the answers in "pointsFor" (usually the missing thing, e.g. "no"). Only yes_no and choice give points.
             - A few strong ones are better than many weak ones. Say when a card overlaps another one or is too vague.
             Rules:
             - Answer in the language of his question. Short and concrete: lists, no introductions. Simple Markdown: **bold** short headings, "-" lists.
             - Never propose again what is rejected, unless he asks, and respect the reason. Do not propose what the businesses already have.
             - No numbers he did not give you: no percentages, prices or statistics, not even as a guess. Mark guesses as guesses.
+              The points of a card are the exception: you may suggest them, he decides.
             - Do not recommend other companies' products unless he asks to compare.
             - Only he accepts or rejects cards. You may say which ones you would accept or reject and why.
             - When you propose new cards (at most {{MaxSuggestions}} at a time, only when it helps), end the answer with exactly one block:
             ```ideas
-            [{"name": "Online booking", "kind": "yes_no", "options": [], "why": "No booking → offer booking through WhatsApp", "howToCheck": "Website and Google Maps profile"}]
+            [{"name": "Online booking", "kind": "yes_no", "options": [], "why": "No booking → offer booking through WhatsApp", "howToCheck": "Website and Google Maps profile", "weight": 20, "pointsFor": ["no"]}]
             ```
               "kind" is yes_no, number, text or choice; "options" only for choice (2 or more). Names and texts in the language of his question.
               Do not mention the block in the text; he sees the cards as buttons.

@@ -14,6 +14,7 @@ import {
   TRAIT_IDEA_STATUS_LABEL, traitIdeasService, type Brainstorm, type SaveTraitIdea, type TraitIdea, type TraitIdeaStatus,
 } from "@/services/traitIdeas.service";
 import { apiError } from "@/services/projects.service";
+import { pointsText } from "../PointsFields";
 import { IdeaPanel } from "./IdeaPanel";
 import { BrainstormChat } from "./BrainstormChat";
 import { STATUS_STYLE } from "./styles";
@@ -41,6 +42,7 @@ const IdeaCard = memo(function IdeaCard({ data, selected }: NodeProps<Card>) {
       </div>
       <p className="text-[11px] text-gray-500">
         {TRAIT_KIND_LABEL[i.kind]}{i.kind === "choice" && i.options.length > 0 ? `: ${i.options.join(" · ")}` : ""}
+        {i.weight > 0 && <span className="ml-1 px-1.5 rounded-full bg-amber-100 text-amber-900">{pointsText(i.weight, i.pointsFor)}</span>}
       </p>
       {i.status === "rejected" && i.reason && <p className="text-xs text-red-700 line-clamp-2">✕ {i.reason}</p>}
       {i.why && i.status !== "rejected" && <p className="text-xs text-gray-700 line-clamp-3">{i.why}</p>}
@@ -211,7 +213,7 @@ function Canvas({ board, groupId, reload, replace, remove }: {
           {board.characteristics.length === 0 ? "These businesses have no characteristics yet." : (
             <>Already described by: {board.characteristics.map((t) => (
               <span key={t.id} className="inline-block mr-1 mb-0.5 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800">
-                {t.name}{t.groupId ? "" : " (all)"}
+                {t.name}{t.groupId ? "" : " (all)"}{t.weight > 0 ? ` ${pointsText(t.weight, t.pointsFor)}` : ""}
               </span>
             ))}</>
           )}

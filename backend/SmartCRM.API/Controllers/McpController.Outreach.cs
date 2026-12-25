@@ -95,6 +95,7 @@ public partial class McpController
                 .Select(x => new { x.ProspectId, x.OccurredAt, x.Outcome })
                 .ToListAsync(ct))
             .GroupBy(x => x.ProspectId).ToDictionary(g => g.Key, g => g.MaxBy(x => x.OccurredAt)!.Outcome);
+        var points = await ProspectPoints.ForAsync(db, ids, ct);
         var sender = (await db.Users.AsNoTracking().Where(u => u.Id == c.UserId).Select(u => u.FullName).FirstOrDefaultAsync(ct))?.Trim() ?? "";
 
         return new
@@ -105,7 +106,7 @@ public partial class McpController
             {
                 var due = p.NextContactAt < endOfDay;
                 var wa = OutreachRules.WhatsAppNumber(p.Phone, p.Country);
-                var suggestion = ProspectScorer.Suggest(p, now);
+                var suggestion = ProspectScorer.Suggest(p, now, points.GetValueOrDefault(p.Id));
                 return new
                 {
                     id = p.Id, name = p.Name, group = p.Group?.Name, city = p.City, language = p.Language,

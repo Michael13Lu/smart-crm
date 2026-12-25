@@ -23,10 +23,16 @@ public static class ProspectScorer
             ? (int)Math.Round((n * NeedWeight + v * ValueWeight + r * ReachWeight) / 100.0, MidpointRounding.AwayFromZero)
             : null;
 
-    /// <summary>Load <see cref="Prospect.Group"/> first.</summary>
-    public static ScoreSuggestion Suggest(Prospect p, DateTime nowUtc)
+    /// <summary>The score of a business whose need is counted from points: value and reach as set by hand, else worked out from its card.</summary>
+    public static int WithPoints(Prospect p, int need) => Total(need, ValueOf(p), ReachOf(p))!.Value;
+
+    public static int ValueOf(Prospect p) => p.ScoreValue ?? Value(p).Value!.Value;
+    public static int ReachOf(Prospect p) => p.ScoreReach ?? Reach(p).Value!.Value;
+
+    /// <summary>Load <see cref="Prospect.Group"/> first. With points that say something, they are the need instead of the site check.</summary>
+    public static ScoreSuggestion Suggest(Prospect p, DateTime nowUtc, PointsResult? points = null)
     {
-        var need = Need(p, nowUtc);
+        var need = points?.Need is { } n ? new ScorePart(n, points.Reasons) : Need(p, nowUtc);
         var value = Value(p);
         var reach = Reach(p);
         return new ScoreSuggestion(Total(need.Value, value.Value, reach.Value), need, value, reach);

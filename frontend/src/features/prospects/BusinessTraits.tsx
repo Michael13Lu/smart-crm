@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Bot, Check, ChevronDown, ChevronRight, ListChecks, Loader2, Plus, Trash2 } from "lucide-react";
-import { prospectTraitsService, type BusinessTrait, type Prospect, type ProspectGroup } from "@/services/prospects.service";
+import { prospectsService, prospectTraitsService, type BusinessTrait, type Prospect, type ProspectGroup } from "@/services/prospects.service";
 import { apiError } from "@/services/projects.service";
+import { pointsText } from "./PointsFields";
 import { TraitForm } from "./TraitsManager";
 
 interface Props {
@@ -12,13 +13,15 @@ interface Props {
   canEdit: boolean;
   /** On the business's own page the block starts open. */
   defaultOpen?: boolean;
+  /** The score changed with a characteristic that gives points. */
+  onChanged: (p: Prospect) => void;
 }
 
 /**
  * What one business has for each of the user's characteristics: yes / no / not checked, a number, a text or an option.
  * Folded on the list ("Characteristics 3/8"); a manager marks them and may add one just for this business.
  */
-export function BusinessTraits({ prospect: p, groups, canEdit, defaultOpen }: Props) {
+export function BusinessTraits({ prospect: p, groups, canEdit, defaultOpen, onChanged }: Props) {
   const [open, setOpen] = useState(!!defaultOpen);
   const [traits, setTraits] = useState<BusinessTrait[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -43,6 +46,7 @@ export function BusinessTraits({ prospect: p, groups, canEdit, defaultOpen }: Pr
     setError("");
     try {
       setTraits(await prospectTraitsService.set(p.id, t.traitId, value));
+      if (t.weight) onChanged(await prospectsService.get(p.id));
     } catch (e) {
       setError(apiError(e, "Could not save."));
     } finally {
@@ -56,6 +60,7 @@ export function BusinessTraits({ prospect: p, groups, canEdit, defaultOpen }: Pr
     try {
       await prospectTraitsService.remove(t.traitId);
       load();
+      if (t.weight) onChanged(await prospectsService.get(p.id));
     } catch (e) {
       setError(apiError(e, "Could not delete."));
     } finally {
@@ -94,6 +99,12 @@ export function BusinessTraits({ prospect: p, groups, canEdit, defaultOpen }: Pr
             <div key={t.traitId} className="flex flex-wrap items-center gap-2"
               title={t.updatedAt ? `Marked by ${t.updatedBy || "someone"} on ${new Date(t.updatedAt).toLocaleDateString()}${t.source ? `. Seen: ${t.source}` : ""}` : "Not checked yet"}>
               <span className="text-sm text-gray-800 min-w-[140px]">{t.name}</span>
+              {!!t.weight && (
+                <span className={`text-[11px] px-1.5 rounded-full ${t.points ? "bg-amber-100 text-amber-900 font-medium" : "bg-gray-50 text-gray-400"}`}
+                  title={t.points == null ? "Not checked: no points yet" : t.points ? "They need this" : "They do not need this: no points"}>
+                  {t.points == null ? pointsText(t.weight, t.pointsFor) : `+${t.points}`}
+                </span>
+              )}
               {t.scope === "business" && <span className="text-[11px] text-gray-400">only this business</span>}
               {t.kind === "yes_no" ? (
                 <span className="inline-flex gap-1">
@@ -138,6 +149,7 @@ export function BusinessTraits({ prospect: p, groups, canEdit, defaultOpen }: Pr
                   await prospectTraitsService.create({ ...body, prospectId: p.id, groupId: null });
                   setAdding(false);
                   load();
+                  if (body.weight) onChanged(await prospectsService.get(p.id));
                 } catch (e) {
                   setError(apiError(e, "Could not add the characteristic."));
                 }

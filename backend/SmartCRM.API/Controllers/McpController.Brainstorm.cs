@@ -27,6 +27,7 @@ public partial class McpController
             $"Puts up to {MaxProposed} candidate cards on a brainstorm board for the user to discuss, accept or reject on the site. " +
             "Nothing becomes a characteristic until the user accepts it. A good card changes what the user does (what to offer, " +
             "whom to contact first or skip), can be checked from outside or in the first call, and is one clear fact. " +
+            "Give weight and pointsFor when an answer means the business needs the user. " +
             "A name already on the board (rejected ones too) or already a characteristic is skipped with the reason: " +
             "never propose a rejected card again unless the user asks.",
             readOnly: false,
@@ -44,6 +45,8 @@ public partial class McpController
                         ["options"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" }, ["description"] = "The answers of a choice, at least two." },
                         ["why"] = Text($"Why it matters: what the user would do differently. Up to {TraitIdea.MaxWhy} characters."),
                         ["howToCheck"] = Text($"Where to check it (Google Maps, website, Instagram, a call). Up to {TraitIdea.MaxHowToCheck} characters."),
+                        ["weight"] = Number($"The points it gives to a business's need, 1–{ProspectTrait.MaxWeight}, compared with the other cards. A suggestion: the user decides."),
+                        ["pointsFor"] = PointsForSchema(),
                     },
                     ["required"] = new JsonArray("name", "why"),
                 },
@@ -72,10 +75,12 @@ public partial class McpController
             {
                 name = t.Name, kind = t.Kind, options = t.Kind == "choice" ? t.Options : null,
                 forWhom = t.GroupId is null ? "all businesses" : "this group", businesses = t.Applies, @checked = t.Checked,
+                weight = t.Weight > 0 ? t.Weight : (int?)null, pointsFor = t.Weight > 0 ? t.PointsFor : null,
             }),
             cards = board.Ideas.Select(i => new
             {
                 id = i.Id, name = i.Name, kind = i.Kind, options = i.Kind == "choice" ? i.Options : null, why = i.Why, howToCheck = i.HowToCheck,
+                weight = i.Weight > 0 ? i.Weight : (int?)null, pointsFor = i.Weight > 0 ? i.PointsFor : null,
                 status = i.Status, reason = i.Reason, characteristicDeleted = i.TraitDeleted ? true : (bool?)null,
                 proposedBy = i.ProposedBy, decidedBy = i.DecidedBy,
                 arguments = i.Comments.Select(c => new { stance = c.Stance, text = c.Text, by = c.AuthorName, at = c.CreatedAt }),
@@ -108,12 +113,19 @@ public partial class McpController
             var options = card["options"] is JsonArray o ? o.Select(x => x?.GetValueKind() == System.Text.Json.JsonValueKind.String ? x.GetValue<string>() : "").ToList() : null;
             var error = name is null ? "it has no name" : Str(card, "why") is null ? "say why it matters (why)" : null;
             TraitIdea? idea = null;
+            int weight = 0;
+            List<string>? pointsFor = null;
             if (error is null)
-                (idea, error) = await TraitIdeaRules.CreateAsync(db, new NewTraitIdea(name, Str(card, "kind"), options, Str(card, "why"), Str(card, "howToCheck")),
+            {
+                try { (weight, pointsFor) = PointsArg(card); }
+                catch (ToolProblem e) { error = e.Message; }
+            }
+            if (error is null)
+                (idea, error) = await TraitIdeaRules.CreateAsync(db, new NewTraitIdea(name, Str(card, "kind"), options, Str(card, "why"), Str(card, "howToCheck"), weight, pointsFor),
                     groupId, Signature(c), byAssistant: true, null, null, ct);
             if (idea is null) { skipped.Add(new { name, problem = error }); continue; }
             Audit(c, "propose_characteristics", "card", idea.Id, idea.Name, $"proposed on the board {board}");
-            added.Add(new { id = idea.Id, name = idea.Name, kind = ProspectTraitRules.KindName(idea.Kind) });
+            added.Add(new { id = idea.Id, name = idea.Name, kind = ProspectTraitRules.KindName(idea.Kind), weight = idea.Weight > 0 ? idea.Weight : (int?)null });
         }
         if (added.Count > 0) await db.SaveChangesAsync(ct);
         return new

@@ -21,7 +21,11 @@ public record ProspectDto(
     int? ScoreNeed, int? ScoreValue, int? ScoreReach, decimal? Rating, int? ReviewCount,
     bool DoNotContact, string? DoNotContactReason, DateTime? DoNotContactAt,
     DateTime? NextMeetingAt, ContactOutcome? LastOutcome, string? PlaceId, string? Country, string? Problem, string? Offer,
-    int DraftCount = 0, int TraitsChecked = 0, int TraitsTotal = 0);
+    int DraftCount = 0, int TraitsChecked = 0, int TraitsTotal = 0, ProspectPointsDto? Points = null);
+
+/// <summary>The score of a business whose characteristics give points: the need they add up to (null = none checked yet),
+/// and the two other parts, as set by hand or worked out from the card.</summary>
+public record ProspectPointsDto(int? Need, int Value, int Reach, int Earned, int Possible, int Checked, int Total);
 
 /// <param name="NoWebsite">With an empty Website: true = looked for a site and found none, false = not looked yet,
 /// null = keep what is known (a new business: not looked yet).</param>
@@ -278,6 +282,7 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
             else await AuditAsync(p, ct);
         }
         await db.SaveChangesAsync(ct);
+        await ProspectPoints.RecalcAsync(db, [p.Id], ct); // another group, phone or reviews
         await db.Entry(p).Reference(x => x.Group).LoadAsync(ct);
         return Ok(await DtoAsync(p));
     }
@@ -553,7 +558,11 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         p.ScoreValue = r.ScoreValue;
         p.ScoreReach = r.ScoreReach;
         // All three parts given: the total follows them, so the number and its reasons never disagree.
-        p.Score = ProspectScorer.Total(r.ScoreNeed, r.ScoreValue, r.ScoreReach) ?? r.Score;
+        // While characteristics give points the system counts the score (ProspectPoints.RecalcAsync): the number sent back is the
+        // counted one, so it must not replace the one set by hand.
+        var parts = ProspectScorer.Total(r.ScoreNeed, r.ScoreValue, r.ScoreReach);
+        if (p.PointsNeed is null) p.Score = p.ScoreByHand = parts ?? r.Score;
+        else if (parts is not null) p.ScoreByHand = parts;
         p.Rating = r.Rating is { } rating ? Math.Round(rating, 1) : null;
         p.ReviewCount = r.ReviewCount;
         if (r.Status is { } s) p.Status = s;
@@ -592,7 +601,7 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
     }
 
     /// <summary>What the card shows from the log and the meetings: the next planned meeting and the latest answer.</summary>
-    private sealed record Extras(DateTime? NextMeetingAt, ContactOutcome? LastOutcome, int DraftCount, int TraitsChecked, int TraitsTotal);
+    private sealed record Extras(DateTime? NextMeetingAt, ContactOutcome? LastOutcome, int DraftCount, int TraitsChecked, int TraitsTotal, PointsResult? Points);
 
     private async Task<Dictionary<Guid, Extras>> ExtrasAsync(List<Guid> ids)
     {
@@ -609,6 +618,7 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         var drafts = await db.ProspectDrafts.AsNoTracking().Where(d => ids.Contains(d.ProspectId))
             .GroupBy(d => d.ProspectId).Select(g => new { g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.Key, x => x.Count);
+        var points = await ProspectPoints.ForAsync(db, ids);
         // How many of its characteristics each business is checked for
         var traits = await db.ProspectTraits.AsNoTracking().Select(t => new { t.Id, t.GroupId, t.ProspectId }).ToListAsync();
         var groupOf = await db.Prospects.AsNoTracking().Where(p => ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.GroupId);
@@ -622,7 +632,7 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
                 meetings.TryGetValue(id, out var at) ? at : null,
                 outcomes.TryGetValue(id, out var o) ? o : null,
                 drafts.GetValueOrDefault(id),
-                values[id].Count(mine.Contains), mine.Count);
+                values[id].Count(mine.Contains), mine.Count, points.GetValueOrDefault(id));
         });
     }
 
@@ -638,5 +648,6 @@ public class ProspectsController(AppDbContext db, SiteAuditor auditor, IActivity
         p.ScoreNeed, p.ScoreValue, p.ScoreReach, p.Rating, p.ReviewCount,
         p.DoNotContact, p.DoNotContactReason, p.DoNotContactAt,
         x?.NextMeetingAt, x?.LastOutcome, p.PlaceId, p.Country, p.Problem, p.Offer, x?.DraftCount ?? 0,
-        x?.TraitsChecked ?? 0, x?.TraitsTotal ?? 0);
+        x?.TraitsChecked ?? 0, x?.TraitsTotal ?? 0,
+        x?.Points is { } n ? new(n.Need, ProspectScorer.ValueOf(p), ProspectScorer.ReachOf(p), n.Earned, n.Possible, n.Checked, n.Total) : null);
 }

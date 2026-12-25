@@ -23,6 +23,8 @@ export interface TraitIdea {
   options: string[];
   why?: string | null;
   howToCheck?: string | null;
+  weight: number;
+  pointsFor: string[];
   status: TraitIdeaStatus;
   reason?: string | null;
   proposedBy: string;
@@ -63,6 +65,8 @@ export interface SaveTraitIdea {
   options?: string[];
   why?: string | null;
   howToCheck?: string | null;
+  weight?: number;
+  pointsFor?: string[];
   groupId?: string | null;
   x?: number;
   y?: number;
@@ -78,6 +82,8 @@ export interface TraitIdeaSuggestion {
   why?: string | null;
   howToCheck?: string | null;
   problem?: string | null;
+  weight?: number;
+  pointsFor?: string[];
 }
 
 export interface BrainstormAnswer {

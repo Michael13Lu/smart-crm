@@ -93,7 +93,9 @@ public static class MeetingPrep
         if (p.Score is { } s)
         {
             sb.Append("• Score ").Append(s);
-            if (p.ScoreNeed is not null) sb.Append($" (need {p.ScoreNeed}, value {p.ScoreValue}, reach {p.ScoreReach})");
+            if (p.PointsNeed is { } counted)
+                sb.Append($" (need {counted}, value {ProspectScorer.ValueOf(p)}, reach {ProspectScorer.ReachOf(p)})");
+            else if (p.ScoreNeed is not null) sb.Append($" (need {p.ScoreNeed}, value {p.ScoreValue}, reach {p.ScoreReach})");
             sb.Append('\n');
         }
         var contacts = log.Where(c => c.Kind != ContactKind.Note && !c.Automatic).ToList();

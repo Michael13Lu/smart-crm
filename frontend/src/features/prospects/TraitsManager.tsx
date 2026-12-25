@@ -7,6 +7,7 @@ import {
   prospectTraitsService, TRAIT_KIND_LABEL, type ProspectGroup, type ProspectTrait, type SaveProspectTrait, type TraitKind,
 } from "@/services/prospects.service";
 import { apiError } from "@/services/projects.service";
+import { cleanPoints, PointsFields, pointsText } from "./PointsFields";
 
 interface Props {
   groups: ProspectGroup[];
@@ -64,7 +65,7 @@ export function TraitsManager({ groups, canEdit, onChanged, onClose }: Props) {
           <h3 className="text-sm font-semibold text-gray-900">Characteristics</h3>
           <p className="text-xs text-gray-500">
             Your own ways to describe businesses: parking, Saturday hours, staff… Mark what each business has on its card; filter the
-            list by them above. Unknown stays “not checked”, which is not “no”.
+            list by them above. Unknown stays “not checked”, which is not “no”. Points show who needs you most: they count into the score.
           </p>
         </div>
         <div className="flex items-center gap-1 shrink-0">
@@ -88,13 +89,14 @@ export function TraitsManager({ groups, canEdit, onChanged, onClose }: Props) {
           </div>
           <div className="divide-y divide-gray-100">
             {s.items.map((t) => editing === t.id ? (
-              <TraitForm key={t.id} groups={groups} initial={{ name: t.name, kind: t.kind, options: t.options, groupId: t.groupId }} fixedScope
+              <TraitForm key={t.id} groups={groups} initial={{ name: t.name, kind: t.kind, options: t.options, groupId: t.groupId, weight: t.weight, pointsFor: t.pointsFor }} fixedScope
                 onCancel={() => setEditing(null)} onSave={(body) => run(t.id, () => prospectTraitsService.update(t.id, body))} />
             ) : (
               <div key={t.id} className="flex flex-wrap items-center gap-2 py-2">
                 <span className="text-sm text-gray-900">{t.name}</span>
                 <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-600">{TRAIT_KIND_LABEL[t.kind]}</span>
                 {t.kind === "choice" && <span className="text-xs text-gray-500">{t.options.join(" · ")}</span>}
+                {t.weight > 0 && <span className="text-xs px-2 py-0.5 rounded-full bg-amber-50 text-amber-800" title="Points to the need of a business">{pointsText(t.weight, t.pointsFor)}</span>}
                 <span className="text-xs text-gray-500" title="Businesses checked for it, of those that have it">
                   checked {t.checked} of {t.applies}
                 </span>
@@ -145,7 +147,9 @@ export function TraitForm({ groups, initial, fixedScope, forBusiness, onSave, on
 }) {
   const [t, setT] = useState(initial);
   const [optionsText, setOptionsText] = useState((initial.options ?? []).join("\n"));
+  const [points, setPoints] = useState({ weight: initial.weight ?? 0, pointsFor: initial.pointsFor ?? [] });
   const [saving, setSaving] = useState(false);
+  const options = t.kind === "choice" ? optionsText.split("\n").map((o) => o.trim()).filter(Boolean) : [];
   const input = "w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500";
   const label = "block text-xs font-medium text-gray-600 mb-1";
 
@@ -153,7 +157,7 @@ export function TraitForm({ groups, initial, fixedScope, forBusiness, onSave, on
     e.preventDefault();
     setSaving(true);
     try {
-      await onSave({ ...t, options: t.kind === "choice" ? optionsText.split("\n").map((o) => o.trim()).filter(Boolean) : [] });
+      await onSave({ ...t, options, ...cleanPoints(t.kind, options, points) });
     } finally {
       setSaving(false);
     }
@@ -191,6 +195,7 @@ export function TraitForm({ groups, initial, fixedScope, forBusiness, onSave, on
             onChange={(e) => setOptionsText(e.target.value)} />
         </div>
       )}
+      <PointsFields kind={t.kind} options={options} value={points} onChange={setPoints} />
       <div className="flex gap-2">
         <button type="submit" disabled={saving}
           className="px-4 py-2 text-sm rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-60">{saving ? "Saving…" : "Save"}</button>

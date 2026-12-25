@@ -39,6 +39,9 @@ public class TraitIdea
     public string? Why { get; set; }
     /// <summary>Where to look: Google Maps, the website, a call, Instagram…</summary>
     public string? HowToCheck { get; set; }
+    /// <summary>The points the characteristic would give, and for which answers (see <see cref="ProspectTrait"/>).</summary>
+    public int Weight { get; set; }
+    public List<string> PointsFor { get; set; } = [];
 
     public TraitIdeaStatus Status { get; set; } = TraitIdeaStatus.Proposed;
     /// <summary>Why it was rejected.</summary>

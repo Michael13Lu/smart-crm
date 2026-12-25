@@ -11,11 +11,15 @@ namespace SmartCRM.API.Controllers;
 /// <param name="Applies">How many businesses have it.</param>
 /// <param name="Checked">How many of them are checked (have a value).</param>
 public record ProspectTraitDto(Guid Id, string Name, string Kind, List<string> Options, string Scope, Guid? GroupId, string? GroupName,
-    Guid? ProspectId, string? ProspectName, int SortOrder, int Applies, int Checked);
+    Guid? ProspectId, string? ProspectName, int SortOrder, int Applies, int Checked,
+    int Weight, List<string> PointsFor);
 
 /// <param name="GroupId">Only for this group's businesses.</param>
 /// <param name="ProspectId">Only for this one business.</param>
-public record SaveProspectTraitRequest(string Name, string Kind, List<string>? Options, Guid? GroupId, Guid? ProspectId, int? SortOrder);
+/// <param name="Weight">The points it gives to the need, 0–100 (null = as it is; a new one: none).</param>
+/// <param name="PointsFor">The answers that give the points.</param>
+public record SaveProspectTraitRequest(string Name, string Kind, List<string>? Options, Guid? GroupId, Guid? ProspectId, int? SortOrder,
+    int? Weight = null, List<string>? PointsFor = null);
 
 public record SetTraitValueRequest(string? Value);
 
@@ -57,25 +61,27 @@ public class ProspectTraitsController(AppDbContext db) : ControllerBase
             t.Id, t.Name, ProspectTraitRules.KindName(t.Kind), t.Options, ProspectTraitRules.Scope(t), t.GroupId, t.Group?.Name,
             t.ProspectId, t.Prospect?.Name, t.SortOrder,
             t.ProspectId is not null ? 1 : t.GroupId is { } g ? byGroup.GetValueOrDefault(g) : total,
-            filled.GetValueOrDefault(t.Id))).ToList();
+            filled.GetValueOrDefault(t.Id), t.Weight, t.PointsFor)).ToList();
     }
 
     [HttpPost]
     [Authorize(Roles = "Admin,Manager")]
     public async Task<ActionResult<ProspectTraitDto>> Create([FromBody] SaveProspectTraitRequest r, CancellationToken ct)
     {
-        var (trait, error) = await CreateAsync(db, r.Name, r.Kind, r.Options, r.GroupId, r.ProspectId, r.SortOrder, ct);
+        var (trait, error) = await CreateAsync(db, r.Name, r.Kind, r.Options, r.GroupId, r.ProspectId, r.SortOrder, ct,
+            weight: r.Weight ?? 0, pointsFor: r.PointsFor);
         if (error is not null) return Problem400(error);
         return Ok((await ListAsync(db, includeOwn: true, ct)).First(t => t.Id == trait!.Id));
     }
 
     /// <summary>Adds a characteristic under the lock. Returns the error, or the existing one when the name is taken in that scope.</summary>
     internal static async Task<(ProspectTrait? Trait, string? Error)> CreateAsync(AppDbContext db, string? name, string? kindName, List<string>? options,
-        Guid? groupId, Guid? prospectId, int? sortOrder, CancellationToken ct, bool returnSame = false)
+        Guid? groupId, Guid? prospectId, int? sortOrder, CancellationToken ct, bool returnSame = false, int weight = 0, List<string>? pointsFor = null)
     {
         var kind = ProspectTraitRules.ParseKind(kindName);
         if (kind is null) return (null, $"The kind is one of: {string.Join(", ", ProspectTraitRules.KindNames)}.");
         if (ProspectTraitRules.CheckDefinition(name, kind.Value, options, out var clean) is { } bad) return (null, bad);
+        if (ProspectPoints.Check(kind.Value, clean, weight, pointsFor, out var cleanPoints) is { } badPoints) return (null, badPoints);
         if (groupId is not null && prospectId is not null) return (null, "A characteristic is for a group or for one business, not both.");
         await using var tx = await ProspectTraitRules.LockAsync(db, ct);
         if (groupId is { } g && !await db.ProspectGroups.AnyAsync(x => x.Id == g, ct)) return (null, "No such group.");
@@ -90,10 +96,13 @@ public class ProspectTraitsController(AppDbContext db) : ControllerBase
         var trait = new ProspectTrait
         {
             Name = name!.Trim(), Kind = kind.Value, Options = clean, GroupId = groupId, ProspectId = prospectId,
+            Weight = weight, PointsFor = cleanPoints,
             SortOrder = sortOrder ?? (await db.ProspectTraits.MaxAsync(x => (int?)x.SortOrder, ct) ?? 0) + 1,
         };
         db.ProspectTraits.Add(trait);
         await db.SaveChangesAsync(ct);
+        // More points are possible now: the need of its businesses that are already checked changes
+        if (weight > 0) await ProspectPoints.RecalcAsync(db, await ProspectPoints.BusinessesOfAsync(db, trait, ct), ct);
         await tx.CommitAsync(ct);
         return (trait, null);
     }
@@ -101,7 +110,7 @@ public class ProspectTraitsController(AppDbContext db) : ControllerBase
     internal static string Where(ProspectTrait t) => t.ProspectId is not null ? $"only for {t.Prospect?.Name ?? "one business"}"
         : t.GroupId is not null ? $"for the group {t.Group?.Name}" : "for all businesses";
 
-    /// <summary>Renames, changes the options or the order. Who has it stays; the kind changes only while nothing is checked.</summary>
+    /// <summary>Renames, changes the options, the points or the order. Who has it stays; the kind changes only while nothing is checked.</summary>
     [HttpPut("{id:guid}")]
     [Authorize(Roles = "Admin,Manager")]
     public async Task<ActionResult<ProspectTraitDto>> Update(Guid id, [FromBody] SaveProspectTraitRequest r, CancellationToken ct)
@@ -123,14 +132,21 @@ public class ProspectTraitsController(AppDbContext db) : ControllerBase
         if (await ProspectTraitRules.SameNameAsync(db, r.Name, t.GroupId, t.ProspectId, t.Id, ct) is { } same)
             return Problem400($"There is already a characteristic “{same.Name}” ({Where(same)}) that the same businesses would have.");
 
+        var weight = r.Weight ?? t.Weight;
+        if (ProspectPoints.Check(kind.Value, clean, weight, r.PointsFor ?? t.PointsFor, out var pointsFor) is { } badPoints) return Problem400(badPoints);
+        var pointsChanged = weight != t.Weight || !pointsFor.SequenceEqual(t.PointsFor);
+
         // An option renamed only in case keeps its businesses
         if (kind == TraitKind.Choice)
             foreach (var v in values) v.Value = clean.First(o => string.Equals(o, v.Value, StringComparison.OrdinalIgnoreCase));
         t.Name = r.Name.Trim();
         t.Kind = kind.Value;
         t.Options = clean;
+        t.Weight = weight;
+        t.PointsFor = pointsFor;
         if (r.SortOrder is { } order) t.SortOrder = order;
         await db.SaveChangesAsync(ct);
+        if (pointsChanged) await ProspectPoints.RecalcAsync(db, await ProspectPoints.BusinessesOfAsync(db, t, ct), ct);
         await tx.CommitAsync(ct);
         return Ok((await ListAsync(db, includeOwn: true, ct)).First(x => x.Id == id));
     }
@@ -140,8 +156,14 @@ public class ProspectTraitsController(AppDbContext db) : ControllerBase
     [Authorize(Roles = "Admin,Manager")]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
     {
-        var deleted = await db.ProspectTraits.Where(t => t.Id == id).ExecuteDeleteAsync(ct);
-        return deleted == 0 ? NotFound() : NoContent();
+        await using var tx = await ProspectTraitRules.LockAsync(db, ct);
+        var t = await db.ProspectTraits.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (t is null) return NotFound();
+        var businesses = t.Weight > 0 ? await ProspectPoints.BusinessesOfAsync(db, t, ct) : [];
+        await db.ProspectTraits.Where(x => x.Id == id).ExecuteDeleteAsync(ct);
+        await ProspectPoints.RecalcAsync(db, businesses, ct);
+        await tx.CommitAsync(ct);
+        return NoContent();
     }
 
     /// <summary>One business's characteristics with what it has (null = not checked).</summary>
@@ -180,6 +202,7 @@ public class ProspectTraitsController(AppDbContext db) : ControllerBase
             await ProspectTraitRules.SetAsync(db, prospectId, traitId, value, by, ct);
             await db.SaveChangesAsync(ct);
         }
+        if (t.Weight > 0) await ProspectPoints.RecalcAsync(db, [prospectId], ct);
         return Ok(await ProspectTraitRules.ForBusinessAsync(db, prospectId, p.GroupId, ct));
     }
 }

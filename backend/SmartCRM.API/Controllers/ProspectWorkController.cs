@@ -208,7 +208,8 @@ public class ProspectWorkController(AppDbContext db) : ControllerBase
     public async Task<ActionResult<ScoreSuggestion>> SuggestScore(Guid id)
     {
         var p = await db.Prospects.AsNoTracking().Include(x => x.Group).FirstOrDefaultAsync(x => x.Id == id);
-        return p is null ? NotFound() : Ok(ProspectScorer.Suggest(p, DateTime.UtcNow));
+        return p is null ? NotFound()
+            : Ok(ProspectScorer.Suggest(p, DateTime.UtcNow, (await ProspectPoints.ForAsync(db, [id])).GetValueOrDefault(id)));
     }
 
     // ---------- Meetings ----------

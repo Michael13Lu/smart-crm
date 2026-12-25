@@ -101,6 +101,7 @@ public partial class McpController
         }));
         ct.ThrowIfCancellationRequested();
 
+        var points = await ProspectPoints.ForAsync(db, toCheck.Select(p => p.Id).ToList(), ct);
         foreach (var (p, audit) in fetched)
         {
             if (audit is null)
@@ -109,10 +110,10 @@ public partial class McpController
                 continue;
             }
             var before = Snapshot(p);
-            var scoreBefore = ProspectScorer.Suggest(p, now).Score;
+            var scoreBefore = ProspectScorer.Suggest(p, now, points.GetValueOrDefault(p.Id)).Score;
             ProspectsController.ApplyAudit(p, audit);
             p.UpdatedAt = now;
-            var suggestion = ProspectScorer.Suggest(p, now);
+            var suggestion = ProspectScorer.Suggest(p, now, points.GetValueOrDefault(p.Id));
             var changes = Changes(before, Snapshot(p));
             Audit(c, "check_website", "business", p.Id, p.Name,
                 audit.Reachable ? "checked the website" : $"checked the website: {audit.Error ?? "it does not open"}");

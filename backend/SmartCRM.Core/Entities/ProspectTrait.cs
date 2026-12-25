@@ -17,6 +17,7 @@ public class ProspectTrait
     public const int MaxName = 100;
     public const int MaxOptions = 30;
     public const int MaxOption = 100;
+    public const int MaxWeight = 100;
 
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = string.Empty;
@@ -29,6 +30,10 @@ public class ProspectTrait
     /// <summary>Set: only this one business has it.</summary>
     public Guid? ProspectId { get; set; }
     public Prospect? Prospect { get; set; }
+    /// <summary>The points an answer in <see cref="PointsFor"/> gives to the need of a business; 0 = it gives none.</summary>
+    public int Weight { get; set; }
+    /// <summary>The answers that mean the business needs the user, e.g. "no" for "Has a website".</summary>
+    public List<string> PointsFor { get; set; } = [];
     public int SortOrder { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 

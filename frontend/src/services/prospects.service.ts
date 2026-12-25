@@ -51,6 +51,8 @@ export interface Prospect {
   /** Of the characteristics this business has, how many are checked. */
   traitsChecked?: number;
   traitsTotal?: number;
+  /** The score counted from characteristics with points; absent = none of its characteristics gives points. */
+  points?: ProspectPoints | null;
   /** How promising, 0–100, from the user's own research. */
   score?: number | null;
   auditedAt?: string | null;
@@ -86,6 +88,17 @@ export interface Prospect {
   lastOutcome?: ContactOutcome | null;
   /** Google Maps place ID: the only Google data the CRM stores. */
   placeId?: string | null;
+}
+
+/** need: 0–100 from the points it has out of all it could have, null = none of them checked yet. */
+export interface ProspectPoints {
+  need: number | null;
+  value: number;
+  reach: number;
+  earned: number;
+  possible: number;
+  checked: number;
+  total: number;
 }
 
 export interface SaveProspect {
@@ -419,6 +432,9 @@ export interface ProspectTrait {
   /** How many businesses have it, and how many of them are checked. */
   applies: number;
   checked: number;
+  /** The points it gives to the need (0 = none), and for which answers. */
+  weight: number;
+  pointsFor: string[];
 }
 
 export interface SaveProspectTrait {
@@ -428,6 +444,8 @@ export interface SaveProspectTrait {
   groupId?: string | null;
   prospectId?: string | null;
   sortOrder?: number | null;
+  weight?: number;
+  pointsFor?: string[];
 }
 
 /** One characteristic of one business: value null = not checked yet ("yes"/"no" for yes_no). */
@@ -445,6 +463,10 @@ export interface BusinessTrait {
   byAssistant?: boolean;
   /** Where the assistant saw it. */
   source?: string | null;
+  weight?: number;
+  pointsFor?: string[];
+  /** The points this business gets for it; null = not checked, or it gives none. */
+  points?: number | null;
 }
 
 export const TRAIT_KIND_LABEL: Record<TraitKind, string> = { yes_no: "Yes / no", number: "Number", text: "Text", choice: "Choice" };
