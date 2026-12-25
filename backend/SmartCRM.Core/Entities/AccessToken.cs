@@ -26,7 +26,7 @@ public class AccessToken
     public bool CanWriteTasks { get; set; }
     /// <summary>May turn businesses into clients, add and update the owner's orders and write down payments.</summary>
     public bool CanWriteOrders { get; set; }
-    /// <summary>May leave requests to change Smart CRM itself for its developer, and answer those of other keys.</summary>
+    /// <summary>May start discussions, reply in them and write conclusions. Reading them needs no right.</summary>
     public bool CanLeaveRequests { get; set; }
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

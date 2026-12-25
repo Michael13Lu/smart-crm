@@ -590,25 +590,19 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.ToTable("Demos");
                 });
 
-            modelBuilder.Entity("SmartCRM.Core.Entities.DevRequest", b =>
+            modelBuilder.Entity("SmartCRM.Core.Entities.Discussion", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
-                    b.Property<string>("Answer")
-                        .HasMaxLength(2000)
-                        .HasColumnType("character varying(2000)");
-
-                    b.Property<DateTime?>("AnsweredAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("AuthorName")
-                        .IsRequired()
-                        .HasMaxLength(60)
-                        .HasColumnType("character varying(60)");
+                    b.Property<bool>("Confirmed")
+                        .HasColumnType("boolean");
 
                     b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("LastMessageAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Place")
@@ -625,35 +619,93 @@ namespace SmartCRM.Infrastructure.Migrations
                         .HasMaxLength(10)
                         .HasColumnType("character varying(10)");
 
+                    b.Property<string>("Summary")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateTime?>("SummaryAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("SummaryBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)");
 
-                    b.Property<Guid?>("TokenId")
-                        .HasColumnType("uuid");
-
                     b.Property<string>("UserId")
                         .IsRequired()
                         .HasColumnType("text");
 
-                    b.Property<string>("What")
-                        .IsRequired()
-                        .HasMaxLength(3000)
-                        .HasColumnType("character varying(3000)");
+                    b.Property<DateTime?>("UserReadAt")
+                        .HasColumnType("timestamp with time zone");
 
-                    b.Property<string>("Why")
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "LastMessageAt");
+
+                    b.ToTable("Discussions");
+                });
+
+            modelBuilder.Entity("SmartCRM.Core.Entities.DiscussionMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AuthorName")
                         .IsRequired()
-                        .HasMaxLength(1500)
-                        .HasColumnType("character varying(1500)");
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<bool>("ByUser")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Conclusion")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DiscussionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(5000)
+                        .HasColumnType("character varying(5000)");
+
+                    b.Property<Guid?>("TokenId")
+                        .HasColumnType("uuid");
 
                     b.HasKey("Id");
 
                     b.HasIndex("TokenId");
 
-                    b.HasIndex("UserId", "CreatedAt");
+                    b.HasIndex("DiscussionId", "CreatedAt");
 
-                    b.ToTable("DevRequests");
+                    b.ToTable("DiscussionMessages");
+                });
+
+            modelBuilder.Entity("SmartCRM.Core.Entities.DiscussionRead", b =>
+                {
+                    b.Property<Guid>("DiscussionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TokenId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ReadAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("DiscussionId", "TokenId");
+
+                    b.HasIndex("TokenId");
+
+                    b.ToTable("DiscussionReads");
                 });
 
             modelBuilder.Entity("SmartCRM.Core.Entities.EstimateItem", b =>
@@ -2442,20 +2494,46 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.Navigation("Group");
                 });
 
-            modelBuilder.Entity("SmartCRM.Core.Entities.DevRequest", b =>
+            modelBuilder.Entity("SmartCRM.Core.Entities.Discussion", b =>
                 {
-                    b.HasOne("SmartCRM.Core.Entities.AccessToken", "Token")
-                        .WithMany()
-                        .HasForeignKey("TokenId")
-                        .OnDelete(DeleteBehavior.SetNull);
-
                     b.HasOne("SmartCRM.Core.Entities.ApplicationUser", null)
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("SmartCRM.Core.Entities.DiscussionMessage", b =>
+                {
+                    b.HasOne("SmartCRM.Core.Entities.Discussion", "Discussion")
+                        .WithMany("Messages")
+                        .HasForeignKey("DiscussionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("SmartCRM.Core.Entities.AccessToken", "Token")
+                        .WithMany()
+                        .HasForeignKey("TokenId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Discussion");
 
                     b.Navigation("Token");
+                });
+
+            modelBuilder.Entity("SmartCRM.Core.Entities.DiscussionRead", b =>
+                {
+                    b.HasOne("SmartCRM.Core.Entities.Discussion", null)
+                        .WithMany()
+                        .HasForeignKey("DiscussionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("SmartCRM.Core.Entities.AccessToken", null)
+                        .WithMany()
+                        .HasForeignKey("TokenId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("SmartCRM.Core.Entities.EstimateItem", b =>
@@ -2791,6 +2869,11 @@ namespace SmartCRM.Infrastructure.Migrations
             modelBuilder.Entity("SmartCRM.Core.Entities.Deal", b =>
                 {
                     b.Navigation("Tasks");
+                });
+
+            modelBuilder.Entity("SmartCRM.Core.Entities.Discussion", b =>
+                {
+                    b.Navigation("Messages");
                 });
 
             modelBuilder.Entity("SmartCRM.Core.Entities.Lead", b =>

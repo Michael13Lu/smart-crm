@@ -39,7 +39,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<AccessToken> AccessTokens => Set<AccessToken>();
     public DbSet<AssistantCode> AssistantCodes => Set<AssistantCode>();
     public DbSet<AssistantAction> AssistantActions => Set<AssistantAction>();
-    public DbSet<DevRequest> DevRequests => Set<DevRequest>();
+    public DbSet<Discussion> Discussions => Set<Discussion>();
+    public DbSet<DiscussionMessage> DiscussionMessages => Set<DiscussionMessage>();
+    public DbSet<DiscussionRead> DiscussionReads => Set<DiscussionRead>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -387,21 +389,33 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
-        // Assistants' advice for the developer: private to its owner, stays when the key is revoked
-        builder.Entity<DevRequest>(e =>
+        // Topics talked over by the user, the assistants and the developer: private to their owner, stay when a key is revoked
+        builder.Entity<Discussion>(e =>
         {
             e.Property(x => x.UserId).IsRequired();
-            e.Property(x => x.AuthorName).HasMaxLength(60).IsRequired();
-            e.Property(x => x.Title).HasMaxLength(DevRequest.MaxTitle).IsRequired();
-            e.Property(x => x.What).HasMaxLength(DevRequest.MaxWhat).IsRequired();
-            e.Property(x => x.Why).HasMaxLength(DevRequest.MaxWhy).IsRequired();
-            e.Property(x => x.Place).HasMaxLength(DevRequest.MaxPlace);
-            e.Property(x => x.Answer).HasMaxLength(DevRequest.MaxAnswer);
+            e.Property(x => x.Title).HasMaxLength(Discussion.MaxTitle).IsRequired();
+            e.Property(x => x.Place).HasMaxLength(Discussion.MaxPlace);
+            e.Property(x => x.Summary).HasMaxLength(Discussion.MaxSummary);
+            e.Property(x => x.SummaryBy).HasMaxLength(100);
             e.Property(x => x.Priority).HasConversion<string>().HasMaxLength(10);
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(10);
-            e.HasIndex(x => new { x.UserId, x.CreatedAt });
-            e.HasOne(x => x.Token).WithMany().HasForeignKey(x => x.TokenId).OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(x => new { x.UserId, x.LastMessageAt });
             e.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+        builder.Entity<DiscussionMessage>(e =>
+        {
+            e.Property(x => x.AuthorName).HasMaxLength(100).IsRequired();
+            e.Property(x => x.Text).HasMaxLength(DiscussionMessage.MaxText).IsRequired();
+            e.Property(x => x.Conclusion).HasConversion<string>().HasMaxLength(10);
+            e.HasIndex(x => new { x.DiscussionId, x.CreatedAt });
+            e.HasOne(x => x.Discussion).WithMany(x => x.Messages).HasForeignKey(x => x.DiscussionId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Token).WithMany().HasForeignKey(x => x.TokenId).OnDelete(DeleteBehavior.SetNull);
+        });
+        builder.Entity<DiscussionRead>(e =>
+        {
+            e.HasKey(x => new { x.DiscussionId, x.TokenId });
+            e.HasOne<Discussion>().WithMany().HasForeignKey(x => x.DiscussionId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<AccessToken>().WithMany().HasForeignKey(x => x.TokenId).OnDelete(DeleteBehavior.Cascade);
         });
 
         // What assistants changed through MCP. Stays when the key is revoked; goes with the user.

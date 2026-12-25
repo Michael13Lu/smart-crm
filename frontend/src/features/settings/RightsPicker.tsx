@@ -6,7 +6,7 @@ export const RIGHTS: { key: keyof AccessRights; label: string }[] = [
   { key: "businesses", label: "Add & update businesses, prepare demos" },
   { key: "tasks", label: "Tasks" },
   { key: "orders", label: "Clients & orders" },
-  { key: "requests", label: "Leave requests for the developer" },
+  { key: "requests", label: "Take part in discussions" },
 ];
 export const NO_RIGHTS: AccessRights = { notes: false, businesses: false, tasks: false, orders: false, requests: false };
 

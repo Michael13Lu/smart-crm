@@ -57,7 +57,11 @@ public partial class McpController(AppDbContext db) : ControllerBase
         Demos are example pages of invented businesses, per group, that the user shows to real ones: list_demos, get_demo, save_demo.
         An assistant prepares a demo hidden; only the user publishes it on the site.
         What needs a change in Smart CRM's code (the structure of a demo, a new page or function) you cannot do yourself:
-        when the user agrees, leave it for the developer with leave_dev_request; list_dev_requests shows the answers.
+        when the user agrees, start a discussion about it for the developer (Claude Code).
+        Discussions are where the user, all his assistants and the developer meet, as you do not see each other's chats:
+        list_discussions shows the topics with their conclusions and what is new for you (get_today counts it too), read_discussion the messages.
+        Look there when the user returns to a topic or asks what was decided; answer with reply_to_discussion,
+        and when you and the user come to something, write it with conclude_discussion. Nobody is notified, so tell the user whom to ask to look.
         Messages are never sent by Smart CRM: the user sends them himself, then the contact is written down with record_contact.
         Nothing is ever sent to a business from here: he writes to them himself and decides.
         """;
@@ -206,7 +210,7 @@ public partial class McpController(AppDbContext db) : ControllerBase
         .. TraitTools(),
         .. BrainstormTools(),
         .. DemoTools(),
-        .. DevRequestTools(),
+        .. DiscussionTools(),
     ];
 
     private async Task<JsonNode> CallTool(Caller caller, JsonObject p, CancellationToken ct)
@@ -253,9 +257,11 @@ public partial class McpController(AppDbContext db) : ControllerBase
                 "list_demos" => await ListDemos(args, ct),
                 "get_demo" => await GetDemo(args, ct),
                 "save_demo" => await SaveDemo(caller, args, ct),
-                "leave_dev_request" => await LeaveDevRequest(caller, args, ct),
-                "list_dev_requests" => await ListDevRequests(caller, args, ct),
-                "answer_dev_request" => await AnswerDevRequest(caller, args, ct),
+                "list_discussions" => await ListDiscussions(caller, args, ct),
+                "read_discussion" => await ReadDiscussion(caller, args, ct),
+                "start_discussion" => await StartDiscussion(caller, args, ct),
+                "reply_to_discussion" => await ReplyToDiscussion(caller, args, ct),
+                "conclude_discussion" => await ConcludeDiscussion(caller, args, ct),
                 _ => throw new RpcException(-32602, $"Unknown tool: {name}"),
             };
             return ToolResult(result is string s ? s : JsonSerializer.Serialize(result, JsonOut), isError: false);

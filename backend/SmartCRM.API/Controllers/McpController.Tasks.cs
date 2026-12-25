@@ -226,6 +226,7 @@ public partial class McpController
             ordersAwaitingReply = agenda.AwaitingReply.Select(Order),
             ordersAwaitingPayment = agenda.AwaitingPayment.Select(Order),
             inboxNotes = inbox,
+            discussionsWithNewMessages = await NewFor(c).Select(m => m.DiscussionId).Distinct().CountAsync(ct),
         };
     }
 }
