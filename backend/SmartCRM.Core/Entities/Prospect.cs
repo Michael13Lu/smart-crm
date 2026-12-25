@@ -128,7 +128,7 @@ public class Prospect
 }
 
 /// <summary>
-/// A personal message an AI assistant prepared for a business, one per channel: the user reads it in the business's card,
+/// A personal message an AI assistant prepared for a business, one per channel and assistant (one never replaces another's): the user reads it in the business's card,
 /// copies it and sends it himself. Saving a draft is not a contact: the status and the follow-up date stay as they were.
 /// </summary>
 public class ProspectDraft

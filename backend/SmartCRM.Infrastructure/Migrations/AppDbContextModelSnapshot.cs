@@ -1533,7 +1533,7 @@ namespace SmartCRM.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ProspectId", "Channel")
+                    b.HasIndex("ProspectId", "Channel", "AuthorName")
                         .IsUnique();
 
                     b.ToTable("ProspectDrafts");

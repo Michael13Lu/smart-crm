@@ -16,9 +16,9 @@ public class McpOutreachTests(CrmApp app) : IClassFixture<CrmApp>
     private static string Unique(string s) => $"{s} {Guid.NewGuid():N}"[..(s.Length + 9)];
     private static string Mobile() => "050" + Random.Shared.Next(1_000_000, 9_999_999);
 
-    private async Task<HttpClient> Key(HttpClient owner, bool businesses)
+    private async Task<HttpClient> Key(HttpClient owner, bool businesses, string name = "Muse")
     {
-        var res = await owner.PostJson("/api/tokens", new { name = "Muse", rights = new { notes = false, businesses, tasks = false } });
+        var res = await owner.PostJson("/api/tokens", new { name, rights = new { notes = false, businesses, tasks = false } });
         Assert.Equal(HttpStatusCode.Created, res.StatusCode);
         var client = app.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", (await res.Read<CreatedToken>()).Token);
@@ -144,6 +144,29 @@ public class McpOutreachTests(CrmApp app) : IClassFixture<CrmApp>
 
         var actions = await (await manager.GetAsync("/api/tokens/actions?limit=200")).Read<List<JsonElement>>();
         Assert.Equal(3, actions.Count(x => x.GetProperty("tool").GetString() == "save_outreach_draft" && x.GetProperty("objectId").GetString() == id.ToString()));
+    }
+
+    [Fact]
+    public async Task Another_assistants_draft_is_kept_beside_and_the_same_text_for_many_is_pointed_out()
+    {
+        var manager = await app.ClientFor(CrmApp.Manager);
+        var muse = await Key(manager, businesses: true);
+        var claude = await Key(manager, businesses: true, name: "Claude");
+        var id = await Add(muse, new { name = Unique("Two drafts"), phone = Mobile() });
+        var other = await Add(muse, new { name = Unique("Same text"), phone = Mobile() });
+        var general = Unique("Hello, do you need a site?");
+
+        await Call(claude, "save_outreach_draft", new { businessId = id.ToString(), text = "Your site link is broken" });
+        var (first, text, failed) = await Call(muse, "save_outreach_draft", new { businessId = id.ToString(), text = general });
+        Assert.False(failed, text);
+        Assert.False(first.GetProperty("replaced").GetBoolean());
+        Assert.Equal("Your site link is broken", Assert.Single(Items(first, "otherDrafts")).GetProperty("text").GetString());
+
+        var drafts = await (await manager.GetAsync($"/api/prospects/{id}/drafts")).Read<List<DraftView>>();
+        Assert.Equal(["Claude (AI assistant)", "Muse (AI assistant)"], drafts.Select(d => d.AuthorName).Order());
+
+        var (second, _, _) = await Call(muse, "save_outreach_draft", new { businessId = other.ToString(), text = general });
+        Assert.Contains("1 more business", second.GetProperty("note").GetString());
     }
 
     [Fact]

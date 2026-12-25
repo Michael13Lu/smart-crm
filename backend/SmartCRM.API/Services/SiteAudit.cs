@@ -29,9 +29,18 @@ public sealed class SiteAuditor(ISiteFetcher fetcher)
     [
         "קביעת תור", "לקבוע תור", "זימון תור", "הזמנת תור", "הזמן תור", "קבע תור", "קבעו תור", "תור אונליין",
         "запись онлайн", "записаться", "book now", "book online", "book an appointment", "booking", "appointment",
+    ];
+
+    /// <summary>Booking services: their widgets are loaded by scripts, so these are looked for in the scripts too.</summary>
+    private static readonly string[] BookingServices =
+    [
         "calendly.com", "setmore.com", "simplybook", "booksy.com", "fresha.com", "mindbodyonline", "tor4you", "easytor",
         "myvisit", "bookme.co.il", "vcita",
     ];
+
+    /// <summary>What a visitor does not see: scripts, styles and comments (one cut off at the end of the page too).</summary>
+    private static readonly Regex NotShown = new(@"<(script|style)\b[^>]*>.*?(?:</\1\s*>|\z)|<!--.*?(?:-->|\z)",
+        RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled);
 
     private static readonly string[] FormMarks =
         ["<textarea", "type=\"tel\"", "type='tel'", "type=tel", "type=\"email\"", "type='email'", "wpcf7", "elementor-form", "contact-form", "gform_"];
@@ -60,13 +69,16 @@ public sealed class SiteAuditor(ISiteFetcher fetcher)
     public static SiteAuditResult Analyze(FetchedPage page)
     {
         var html = page.Html;
-        bool Has(IEnumerable<string> marks) => marks.Any(m => html.Contains(m, StringComparison.OrdinalIgnoreCase));
+        // Site builders (Wix) list every module they have, "bookings" too, in the scripts of every site
+        var shown = NotShown.Replace(html, " ");
+        bool In(string where, IEnumerable<string> marks) => marks.Any(m => where.Contains(m, StringComparison.OrdinalIgnoreCase));
+        bool Has(IEnumerable<string> marks) => In(html, marks);
         return new SiteAuditResult(
             Reachable: true,
             FinalUrl: page.FinalUrl,
             Https: page.FinalUrl.Scheme == Uri.UriSchemeHttps,
             MobileFriendly: Regex.IsMatch(html, @"<meta[^>]+name\s*=\s*[""']?viewport", RegexOptions.IgnoreCase),
-            HasBooking: Has(BookingMarks),
+            HasBooking: In(shown, BookingMarks) || Has(BookingServices),
             HasContactForm: html.Contains("<form", StringComparison.OrdinalIgnoreCase) && Has(FormMarks),
             HasWhatsApp: Has(WhatsAppMarks),
             CopyrightYear: CopyrightYearOf(html),

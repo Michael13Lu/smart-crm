@@ -45,7 +45,8 @@ public partial class McpController
         Tool("set_characteristics", "Set characteristics of a business",
             $"Marks what one business has, up to {MaxTraitValues} characteristics at once, by name: yes/no, a number, a text, " +
             "or one of the options. null makes one \"not checked\" again. Mark only what you actually saw, and say where (source): " +
-            "unknown stays not checked, which is not \"no\". The user sees your values marked as the assistant's until confirmed; " +
+            "unknown stays not checked, which is not \"no\". Not finding something (a site, a social page) is not \"no\" either: leave it not " +
+            "checked and write where you looked with add_note; \"no\" needs something you saw or the owner's own words. The user sees your values marked as the assistant's until confirmed; " +
             "a value the user marked himself is kept (keptByUser). All values are checked first: if one is wrong, nothing changes.",
             readOnly: false,
             ("businessId", Text("The business."), true),
@@ -315,7 +316,7 @@ public partial class McpController
             }),
             note = rows.Count == 0
                 ? "Everything is checked."
-                : "Check what you can actually see, then set_characteristics with source. Leave unknown ones not checked: a call can settle them.",
+                : "Check what you can actually see, then set_characteristics with source. Not found is not \"no\": leave unknown ones not checked and note where you looked; the owner can settle them.",
         };
     }
 

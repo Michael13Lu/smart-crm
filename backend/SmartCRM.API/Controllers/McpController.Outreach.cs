@@ -31,7 +31,8 @@ public partial class McpController
             ("onlyDue", Bool("true (default): only follow-ups due today or overdue, and new businesses never contacted. false: every business still in the funnel."), false)),
         Tool("save_outreach_draft", "Save a message draft",
             "Saves a personal message for a business; the user sees it in the business's card with a copy button and sends it himself. " +
-            "One draft per business and channel: saving again replaces it. Does not change the status or the follow-up date: after the user " +
+            "One draft of yours per business and channel: saving again replaces your own, never another assistant's (otherDrafts lists those: the user " +
+            "chooses). Write each one for that business: the same text sent to many looks like spam. Does not change the status or the follow-up date: after the user " +
             "has sent it, write the contact down with record_contact. Refused for businesses that asked not to be contacted. " +
             "Needs a key that may add and change businesses.",
             readOnly: false,
@@ -163,29 +164,39 @@ public partial class McpController
         var language = OneOf(a, "language", ProspectMessages.Languages) ?? p.Language;
         await CheckDailyLimit(c, 1, ct);
 
+        var author = Signature(c);
+        var others = await db.ProspectDrafts.AsNoTracking().Where(d => d.ProspectId == id && d.AuthorName != author)
+            .OrderByDescending(d => d.UpdatedAt).Select(d => new { channel = d.Channel, by = d.AuthorName, text = d.Text }).ToListAsync(ct);
+        var sameText = await db.ProspectDrafts.CountAsync(d => d.ProspectId != id && d.Text == text, ct);
         var now = DateTime.UtcNow;
         for (var attempt = 0; ; attempt++)
         {
-            var draft = await db.ProspectDrafts.FirstOrDefaultAsync(d => d.ProspectId == id && d.Channel == channel, ct);
+            var draft = await db.ProspectDrafts.FirstOrDefaultAsync(d => d.ProspectId == id && d.Channel == channel && d.AuthorName == author, ct);
             var replaced = draft is not null;
             if (draft is null)
             {
-                draft = new ProspectDraft { ProspectId = id, Channel = channel, CreatedAt = now };
+                draft = new ProspectDraft { ProspectId = id, Channel = channel, AuthorName = author, CreatedAt = now };
                 db.ProspectDrafts.Add(draft);
             }
             draft.Language = language;
             draft.Text = text;
-            draft.AuthorName = Signature(c);
             draft.UpdatedAt = now;
             Audit(c, "save_outreach_draft", "business", id, p.Name, $"{(replaced ? "replaced" : "saved")} a {channel} draft ({language})");
             try
             {
                 await db.SaveChangesAsync(ct);
-                return new { id = draft.Id, businessId = id, business = p.Name, channel, language, savedAt = now, replaced };
+                return new
+                {
+                    id = draft.Id, businessId = id, business = p.Name, channel, language, savedAt = now, replaced,
+                    otherDrafts = others.Count > 0 ? others : null,
+                    note = sameText > 0
+                        ? $"The same text is saved for {sameText} more {(sameText == 1 ? "business" : "businesses")}: add what you know about this one, or tell the user it is a general message."
+                        : null,
+                };
             }
             catch (DbUpdateException) when (attempt == 0)
             {
-                // Another call saved the first draft for this channel at the same moment: replace that one instead
+                // Another call of the same assistant saved its first draft for this channel at the same moment: replace that one instead
                 db.ChangeTracker.Clear();
             }
         }

@@ -260,7 +260,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.Language).HasMaxLength(2).IsRequired();
             e.Property(x => x.Text).HasMaxLength(ProspectDraft.MaxText).IsRequired();
             e.Property(x => x.AuthorName).HasMaxLength(100).IsRequired();
-            e.HasIndex(x => new { x.ProspectId, x.Channel }).IsUnique();
+            e.HasIndex(x => new { x.ProspectId, x.Channel, x.AuthorName }).IsUnique();
             e.HasOne(x => x.Prospect).WithMany(p => p.Drafts).HasForeignKey(x => x.ProspectId).OnDelete(DeleteBehavior.Cascade);
         });
 

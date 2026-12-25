@@ -47,6 +47,15 @@ public class ProspectsTests(CrmApp app) : IClassFixture<CrmApp>
         Assert.Equal([ProspectFinding.NoBooking, ProspectFinding.NotMobile, ProspectFinding.NoContactForm, ProspectFinding.Outdated], p.Findings);
     }
 
+    [Theory]
+    [InlineData("""<script>{"45":"wix-seo-bookings-form-index"}</script><p>Electrician</p>""", false)]
+    [InlineData("""<!-- booking --><style>.appointment{}</style><p>Electrician</p><script>var a="booking" """, false)]
+    [InlineData("""<script>x</script><a href="/booking">Book</a><script>y</script>""", true)]
+    [InlineData("""<p>קביעת תור</p>""", true)]
+    [InlineData("""<script src="https://assets.calendly.com/widget.js"></script>""", true)]
+    public void Online_booking_is_what_a_visitor_sees_or_a_booking_service(string html, bool booking) =>
+        Assert.Equal(booking, SiteAuditor.Analyze(new FetchedPage(new Uri("https://example.co.il/"), 200, html)).HasBooking);
+
     [Fact]
     public async Task A_site_that_does_not_answer_is_noted()
     {
