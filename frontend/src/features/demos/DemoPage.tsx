@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Rubik } from "next/font/google";
 import {
-  Bookmark, CheckCircle2, Heart, HeartPulse, House, Info, MapPin, MessageCircle, Phone, Scissors, Send, Star, UtensilsCrossed, Wrench, Zap,
+  Bookmark, CheckCircle2, ClipboardList, Heart, HeartPulse, House, Info, MapPin, MessageCircle, Phone, Scissors, Send, Star, UtensilsCrossed, Wrench, Zap,
 } from "lucide-react";
 import type { DemoAccent, DemoContent, DemoIcon, DemoLanguage } from "./types";
 import { PostArt } from "./PostArt";
+import { RequestForm, requestTitle } from "./RequestForm";
 
 const rubik = Rubik({ subsets: ["hebrew", "cyrillic", "latin"], display: "swap" });
 
@@ -43,10 +44,12 @@ const TEXTS: Record<DemoLanguage, Record<"badge" | "whatsapp" | "call" | "servic
 
 /**
  * The example page of an invented business. Its layout follows the width of its own box (container queries),
- * so the CRM's preview shows a phone and a computer truthfully. The buttons only explain that this is an example.
+ * so the CRM's preview shows a phone and a computer truthfully. The buttons only explain that this is an example;
+ * the request form shows the WhatsApp message it makes.
  */
 export function DemoPage({ content: c }: { content: DemoContent }) {
   const [notice, setNotice] = useState(0);
+  const request = useRef<HTMLElement>(null);
   const t = TEXTS[c.language];
   const Icon = ICONS[c.icon];
   const [accent, soft, ink] = COLORS[c.accent];
@@ -96,6 +99,10 @@ export function DemoPage({ content: c }: { content: DemoContent }) {
                   </button>
                 )}
               </div>
+              <button type="button" onClick={() => request.current?.scrollIntoView()}
+                className="mt-4 inline-flex min-h-11 items-center gap-2 text-start font-medium text-white underline decoration-white/40 underline-offset-4 hover:decoration-white">
+                <ClipboardList className="h-5 w-5 shrink-0" style={{ color: accent }} /> {requestTitle(c.language)}
+              </button>
             </div>
             <div aria-hidden className="relative mx-auto hidden h-80 w-80 items-center justify-center @4xl:flex">
               <div className="absolute inset-0 rounded-full border border-white/10" />
@@ -168,6 +175,10 @@ export function DemoPage({ content: c }: { content: DemoContent }) {
           </ol>
         </section>
       )}
+
+      <section ref={request} style={{ background: `color-mix(in srgb, ${soft} 45%, #fff)` }}>
+        <div className="mx-auto max-w-6xl px-5 py-16 @3xl:px-10 @3xl:py-24"><RequestForm content={c} /></div>
+      </section>
 
       <footer className="px-5 py-16 text-center text-white" style={{ background: ink }}>
         <h2 className="text-balance text-3xl font-bold @3xl:text-4xl">{t.ready}</h2>

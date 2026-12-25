@@ -35,6 +35,7 @@ public partial class McpController
             "Prepares a demo page, or changes one (id). Only the fields you give change; a list you give replaces the whole list. " +
             "copyFrom starts a new demo from another one, e.g. for another group. A demo you make is hidden until the user looks at it and publishes it on the site; " +
             "a published one cannot be changed from here: make a copy. " +
+            "Every page also has a ready form (name, phone, service, details) that turns a request into a WhatsApp message, so do not write one. " +
             "The business must be invented: no real business's name, phone or reviews, and never write a review as if a client said it. " +
             "Needs a key that may add businesses.",
             readOnly: false,
