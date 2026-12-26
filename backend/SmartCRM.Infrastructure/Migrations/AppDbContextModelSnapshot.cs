@@ -1159,6 +1159,49 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.ToTable("PlacesUsage");
                 });
 
+            modelBuilder.Entity("SmartCRM.Core.Entities.PriceChange", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AuthorName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<bool>("ByUser")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Field")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("NewValue")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("OfferId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("OfferName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<string>("OldValue")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt");
+
+                    b.ToTable("PriceChanges");
+                });
+
             modelBuilder.Entity("SmartCRM.Core.Entities.Project", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2053,6 +2096,13 @@ namespace SmartCRM.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("Approved")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Category")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -2068,8 +2118,36 @@ namespace SmartCRM.Infrastructure.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
 
+                    b.Property<string>("Extras")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<decimal?>("FirstPrice")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<decimal?>("HourlyRate")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<decimal?>("HoursFrom")
+                        .HasPrecision(6, 1)
+                        .HasColumnType("numeric(6,1)");
+
+                    b.Property<decimal?>("HoursTo")
+                        .HasPrecision(6, 1)
+                        .HasColumnType("numeric(6,1)");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
+
+                    b.Property<decimal?>("MonthlyFrom")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<decimal?>("MonthlyTo")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -2092,6 +2170,10 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.Property<int>("SortOrder")
                         .HasColumnType("integer");
 
+                    b.Property<string>("Terms")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
                     b.HasKey("Id");
 
                     b.ToTable("ServiceOffers");
@@ -2100,6 +2182,7 @@ namespace SmartCRM.Infrastructure.Migrations
                         new
                         {
                             Id = new Guid("7a2b3c40-0000-4000-8000-000000000001"),
+                            Approved = false,
                             CreatedAt = new DateTime(2026, 12, 5, 0, 0, 0, 0, DateTimeKind.Utc),
                             Currency = "ILS",
                             Days = 7,
@@ -2112,6 +2195,7 @@ namespace SmartCRM.Infrastructure.Migrations
                         new
                         {
                             Id = new Guid("7a2b3c40-0000-4000-8000-000000000002"),
+                            Approved = false,
                             CreatedAt = new DateTime(2026, 12, 5, 0, 0, 0, 0, DateTimeKind.Utc),
                             Currency = "ILS",
                             Days = 10,
@@ -2124,6 +2208,7 @@ namespace SmartCRM.Infrastructure.Migrations
                         new
                         {
                             Id = new Guid("7a2b3c40-0000-4000-8000-000000000003"),
+                            Approved = false,
                             CreatedAt = new DateTime(2026, 12, 5, 0, 0, 0, 0, DateTimeKind.Utc),
                             Currency = "ILS",
                             Days = 2,
@@ -2136,6 +2221,7 @@ namespace SmartCRM.Infrastructure.Migrations
                         new
                         {
                             Id = new Guid("7a2b3c40-0000-4000-8000-000000000004"),
+                            Approved = false,
                             CreatedAt = new DateTime(2026, 12, 5, 0, 0, 0, 0, DateTimeKind.Utc),
                             Currency = "ILS",
                             Days = 14,

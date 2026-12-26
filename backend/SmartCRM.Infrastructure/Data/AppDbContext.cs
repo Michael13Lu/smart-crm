@@ -30,6 +30,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<TraitIdeaComment> TraitIdeaComments => Set<TraitIdeaComment>();
     public DbSet<Demo> Demos => Set<Demo>();
     public DbSet<ServiceOffer> ServiceOffers => Set<ServiceOffer>();
+    public DbSet<PriceChange> PriceChanges => Set<PriceChange>();
     public DbSet<PlacesUsage> PlacesUsage => Set<PlacesUsage>();
     public DbSet<PlacesSettings> PlacesSettings => Set<PlacesSettings>();
     public DbSet<LeadSearchSettings> LeadSearchSettings => Set<LeadSearchSettings>();
@@ -471,11 +472,28 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         {
             e.Property(x => x.Name).HasMaxLength(150).IsRequired();
             e.Property(x => x.Description).HasMaxLength(1000);
+            e.Property(x => x.Category).HasMaxLength(60);
             e.Property(x => x.PriceFrom).HasPrecision(12, 2);
             e.Property(x => x.PriceTo).HasPrecision(12, 2);
+            e.Property(x => x.FirstPrice).HasPrecision(12, 2);
+            e.Property(x => x.MonthlyFrom).HasPrecision(12, 2);
+            e.Property(x => x.MonthlyTo).HasPrecision(12, 2);
+            e.Property(x => x.HourlyRate).HasPrecision(12, 2);
+            e.Property(x => x.HoursFrom).HasPrecision(6, 1);
+            e.Property(x => x.HoursTo).HasPrecision(6, 1);
             e.Property(x => x.Currency).HasMaxLength(3);
+            e.Property(x => x.Extras).HasMaxLength(500);
+            e.Property(x => x.Terms).HasMaxLength(500);
             e.Property(x => x.Solves).HasMaxLength(200);
             e.HasData(ServiceOfferDefaults.All);
+        });
+
+        builder.Entity<PriceChange>(e =>
+        {
+            e.Property(x => x.OfferName).HasMaxLength(150);
+            e.Property(x => x.AuthorName).HasMaxLength(100);
+            e.Property(x => x.Field).HasMaxLength(30);
+            e.HasIndex(x => x.CreatedAt);
         });
 
         builder.Entity<JobLead>(e =>

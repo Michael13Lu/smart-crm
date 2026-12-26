@@ -99,14 +99,50 @@ public class ServiceOffer
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = string.Empty;
     public string? Description { get; set; }
+    /// <summary>The heading it stands under in the price list: "Websites", "Social media".</summary>
+    public string? Category { get; set; }
+    /// <summary>The usual price.</summary>
     public decimal? PriceFrom { get; set; }
     public decimal? PriceTo { get; set; }
+    /// <summary>The price for the first clients. While it is set, meetings and proposals use it instead of the usual one.</summary>
+    public decimal? FirstPrice { get; set; }
+    /// <summary>What is paid every month: support, a package.</summary>
+    public decimal? MonthlyFrom { get; set; }
+    public decimal? MonthlyTo { get; set; }
+    public decimal? HourlyRate { get; set; }
     public string Currency { get; set; } = "ILS";
+    /// <summary>Hours of work it takes, by estimate.</summary>
+    public decimal? HoursFrom { get; set; }
+    public decimal? HoursTo { get; set; }
     /// <summary>How many working days it usually takes.</summary>
     public int? Days { get; set; }
+    /// <summary>What the client pays for besides: domain, messages, subscriptions.</summary>
+    public string? Extras { get; set; }
+    /// <summary>When and how it is paid, what is included.</summary>
+    public string? Terms { get; set; }
+    /// <summary>The user stands by these prices. A draft never reaches a client's proposal; assistants add and change only drafts.</summary>
+    public bool Approved { get; set; }
     /// <summary>Problems it solves: ProspectFinding names, comma-separated ("NoWebsite,Outdated").</summary>
     public string Solves { get; set; } = string.Empty;
     public bool IsActive { get; set; } = true;
     public int SortOrder { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>One change in the price list: who, when, what it was and what it became. Stays when the item is deleted.</summary>
+public class PriceChange
+{
+    /// <summary>In Field for a new item and for a deleted one; otherwise Field is the changed property of ServiceOffer.</summary>
+    public const string Added = "Added", Deleted = "Deleted";
+
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid OfferId { get; set; }
+    public string OfferName { get; set; } = string.Empty;
+    public string AuthorName { get; set; } = string.Empty;
+    /// <summary>False = an assistant did it.</summary>
+    public bool ByUser { get; set; }
+    public string Field { get; set; } = string.Empty;
+    public string? OldValue { get; set; }
+    public string? NewValue { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }

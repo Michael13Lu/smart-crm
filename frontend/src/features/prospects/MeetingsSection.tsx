@@ -267,7 +267,7 @@ function MeetingItem({ meeting: m, prospect, canEdit, now, open, onToggle, onCha
               </div>
               {area("intro", "Introduction", 4, { dir: rtl, hint: "who I am, why we meet", copy: true })}
               {area("questions", "Questions", 9, { dir: rtl, hint: "add your own, one per line", copy: true })}
-              {area("offers", "What to offer", 5, { hint: "from the Offers catalogue" })}
+              {area("offers", "What to offer", 5, { hint: "from your price list" })}
               {canEdit && (
                 <div className="flex flex-wrap items-center gap-2">
                   <button disabled={!dirty || busy !== null} onClick={() => run("save", () => prospectsService.saveMeeting(prospect.id, m.id, t))}

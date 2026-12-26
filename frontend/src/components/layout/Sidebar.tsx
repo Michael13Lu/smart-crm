@@ -20,6 +20,7 @@ import {
   Inbox,
   Workflow,
   MessagesSquare,
+  Tags,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useSidebar } from "@/components/layout/sidebar-context";
@@ -34,6 +35,7 @@ const navItems = [
   { href: "/find-work", label: "Find work", icon: Search },
   { href: "/prospects", label: "Prospects", icon: Store },
   { href: "/prospects/demos", label: "Demos", icon: MonitorSmartphone },
+  { href: "/prices", label: "Price list", icon: Tags },
   { href: "/discussions", label: "Discussions", icon: MessagesSquare },
   { href: "/tasks", label: "Tasks", icon: CheckSquare },
   { href: "/reports", label: "Income", icon: BarChart3 },

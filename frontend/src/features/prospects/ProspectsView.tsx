@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { BarChart3, CalendarClock, FileUp, Layers, ListChecks, Loader2, MapPinned, MonitorSmartphone, Package, Plus, Search } from "lucide-react";
+import { BarChart3, CalendarClock, FileUp, Layers, ListChecks, Loader2, MapPinned, MonitorSmartphone, Tags, Plus, Search } from "lucide-react";
 import {
   prospectGroupsService, prospectsService, prospectTraitsService, type Meeting, type Prospect, type ProspectGroup, type ProspectStats,
   type ProspectStatus, type ProspectTrait,
@@ -13,7 +13,6 @@ import { ProspectCard } from "./ProspectCard";
 import { ProspectForm } from "./ProspectForm";
 import { GroupsManager } from "./GroupsManager";
 import { ImportDialog } from "./ImportDialog";
-import { OffersManager } from "./OffersManager";
 import { FunnelPanel } from "./FunnelPanel";
 import { TraitsManager } from "./TraitsManager";
 import { STATUS_LABEL, STATUSES } from "./constants";
@@ -30,7 +29,7 @@ export function ProspectsView() {
   const [group, setGroup] = useState("");
   const [groups, setGroups] = useState<ProspectGroup[]>([]);
   const [managing, setManaging] = useState(false);
-  const [panel, setPanel] = useState<"offers" | "funnel" | "traits" | null>(null);
+  const [panel, setPanel] = useState<"funnel" | "traits" | null>(null);
   const [traits, setTraits] = useState<ProspectTrait[]>([]);
   /** Filter by a characteristic: its id and "checked", "not_checked" or a value. */
   const [byTrait, setByTrait] = useState<{ id: string; value: string } | null>(null);
@@ -123,11 +122,11 @@ export function ProspectsView() {
           title="Your own characteristics of businesses: parking, Saturday hours, staff…">
           <ListChecks className="w-4 h-4" /> Characteristics
         </button>
-        <button onClick={() => setPanel((v) => (v === "offers" ? null : "offers"))}
+        <Link href="/prices"
           className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50"
           title="What you sell, with prices: used in meeting preparation">
-          <Package className="w-4 h-4" /> Offers
-        </button>
+          <Tags className="w-4 h-4" /> Price list
+        </Link>
         <Link href="/prospects/demos"
           className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50"
           title="Example pages for each group, to show to businesses">
@@ -163,7 +162,6 @@ export function ProspectsView() {
           onChanged={() => prospectGroupsService.list().then(setGroups).then(refresh).catch(() => {})} />
       )}
 
-      {panel === "offers" && <OffersManager canEdit={isManager} onClose={() => setPanel(null)} />}
       {panel === "funnel" && <FunnelPanel onClose={() => setPanel(null)} />}
       {panel === "traits" && (
         <TraitsManager groups={groups} canEdit={isManager} onClose={() => setPanel(null)}

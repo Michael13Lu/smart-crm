@@ -305,7 +305,7 @@ public class ProspectWorkTests(CrmApp app) : IClassFixture<CrmApp>
         var site = offers.Single(o => o.Name == "One-page website");
         var priced = await manager.PutJson($"/api/service-offers/{site.Id}", new
         {
-            site.Name, site.Description, priceFrom = 1500, priceTo = 2500, currency = "ILS", site.Days, site.Solves, isActive = true,
+            site.Name, site.Description, priceFrom = 1500, priceTo = 2500, currency = "ILS", site.Days, site.Solves, isActive = true, approved = true,
         });
         Assert.Equal(HttpStatusCode.OK, priced.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await manager.PutJson($"/api/service-offers/{site.Id}", new { name = "x", priceFrom = 500, priceTo = 100 })).StatusCode);

@@ -39,14 +39,27 @@ public static class MeetingPrep
             .Select(s => Enum.TryParse<ProspectFinding>(s, out var f) ? f : (ProspectFinding?)null)
             .Where(f => f is not null).Select(f => f!.Value);
 
-    public static string Price(ServiceOffer o)
+    /// <summary>What the client is told: the price for the first clients while it is set, else the usual one. A draft price is not told.</summary>
+    public static string Price(ServiceOffer o) =>
+        !o.Approved ? "price not set" : o.FirstPrice is { } first ? Range(first, first, o.Currency) : Range(o.PriceFrom, o.PriceTo, o.Currency);
+
+    /// <summary>The same for the user's own preparation, with the usual price and the monthly payment beside it.</summary>
+    private static string OwnPrice(ServiceOffer o)
+    {
+        if (!o.Approved) return Price(o);
+        var usual = o.FirstPrice is null ? "" : o.PriceFrom is null && o.PriceTo is null ? " (first clients)" : $" (first clients, usually {Range(o.PriceFrom, o.PriceTo, o.Currency)})";
+        var monthly = o.MonthlyFrom is null && o.MonthlyTo is null ? "" : $" + {Range(o.MonthlyFrom, o.MonthlyTo, o.Currency)} a month";
+        return Price(o) + usual + monthly;
+    }
+
+    public static string Range(decimal? from, decimal? to, string unit)
     {
         static string N(decimal d) => d.ToString("#,0.##", CultureInfo.InvariantCulture);
-        return (o.PriceFrom, o.PriceTo) switch
+        return (from, to) switch
         {
-            ({ } a, { } b) when a != b => $"{N(a)}–{N(b)} {o.Currency}",
-            ({ } a, _) => $"{N(a)} {o.Currency}",
-            (null, { } b) => $"up to {N(b)} {o.Currency}",
+            ({ } a, { } b) when a != b => $"{N(a)}–{N(b)} {unit}",
+            ({ } a, _) => $"{N(a)} {unit}",
+            (null, { } b) => $"up to {N(b)} {unit}",
             _ => "price not set",
         };
     }
@@ -150,7 +163,7 @@ public static class MeetingPrep
         return string.Join('\n', offers.Select(o =>
         {
             var answers = Solves(o).Where(findings.Contains).Select(FindingText);
-            var line = $"• {o.Name} — {Price(o)}{(o.Days is { } d ? $", ~{d} days" : "")} (answers: {string.Join(", ", answers)})";
+            var line = $"• {o.Name} — {OwnPrice(o)}{(o.Days is { } d ? $", ~{d} days" : "")} (answers: {string.Join(", ", answers)})";
             return string.IsNullOrWhiteSpace(o.Description) ? line : line + "\n   " + o.Description;
         }));
     }
@@ -184,13 +197,13 @@ public static class MeetingPrep
             return string.Join('\n', named.Select(o =>
             {
                 var parts = new List<string> { o.Name };
-                if (o.PriceFrom is not null || o.PriceTo is not null) parts.Add(Price(o).Replace("up to ", "≤ "));
+                if (Price(o) is var price and not "price not set") parts.Add(price.Replace("up to ", "≤ "));
                 if (o.Days is { } d) parts.Add($"~{d} {daysWord}");
                 var line = "• " + string.Join(" — ", parts);
                 return string.IsNullOrWhiteSpace(o.Description) ? line : line + "\n   " + o.Description.Trim();
             }));
         return string.Join('\n', meetingOffers.Split('\n')
-            .Select(l => System.Text.RegularExpressions.Regex.Replace(l, @"\s*\(answers:[^)]*\)", "")
+            .Select(l => System.Text.RegularExpressions.Regex.Replace(l, @"\s*\((answers:|first clients)[^)]*\)", "")
                 .Replace(" — price not set", "").Replace("price not set", "").TrimEnd())
             .Where(l => l.Length > 0 && !l.StartsWith("• Nothing in the catalogue", StringComparison.Ordinal))).Trim();
     }

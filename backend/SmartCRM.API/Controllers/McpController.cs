@@ -62,6 +62,7 @@ public partial class McpController(AppDbContext db) : ControllerBase
         list_discussions shows the topics with their conclusions and what is new for you (get_today counts it too), read_discussion the messages.
         Look there when the user returns to a topic or asks what was decided; answer with reply_to_discussion,
         and when you and the user come to something, write it with conclude_discussion. Nobody is notified, so tell the user whom to ask to look.
+        What he charges is in the price list: list_prices. Tell clients only approved prices; suggest others with save_price_draft, he approves them on the site.
         Messages are never sent by Smart CRM: the user sends them himself, then the contact is written down with record_contact.
         Nothing is ever sent to a business from here: he writes to them himself and decides.
         """;
@@ -211,6 +212,7 @@ public partial class McpController(AppDbContext db) : ControllerBase
         .. BrainstormTools(),
         .. DemoTools(),
         .. DiscussionTools(),
+        .. PriceTools(),
     ];
 
     private async Task<JsonNode> CallTool(Caller caller, JsonObject p, CancellationToken ct)
@@ -262,6 +264,8 @@ public partial class McpController(AppDbContext db) : ControllerBase
                 "start_discussion" => await StartDiscussion(caller, args, ct),
                 "reply_to_discussion" => await ReplyToDiscussion(caller, args, ct),
                 "conclude_discussion" => await ConcludeDiscussion(caller, args, ct),
+                "list_prices" => await ListPrices(args, ct),
+                "save_price_draft" => await SavePriceDraft(caller, args, ct),
                 _ => throw new RpcException(-32602, $"Unknown tool: {name}"),
             };
             return ToolResult(result is string s ? s : JsonSerializer.Serialize(result, JsonOut), isError: false);

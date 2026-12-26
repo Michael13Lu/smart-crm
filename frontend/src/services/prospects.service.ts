@@ -506,14 +506,29 @@ export function whatsappNumber(phone?: string | null): string | null {
   return d.length >= 8 ? `972${d}` : null;
 }
 
+/** An item of the price list. */
 export interface ServiceOffer {
   id: string;
   name: string;
+  category?: string | null;
   description?: string | null;
+  /** The usual price. */
   priceFrom?: number | null;
   priceTo?: number | null;
   currency: string;
+  /** While it is set, meetings and proposals use it instead of the usual price. */
+  firstPrice?: number | null;
+  monthlyFrom?: number | null;
+  monthlyTo?: number | null;
+  hourlyRate?: number | null;
+  hoursFrom?: number | null;
+  hoursTo?: number | null;
   days?: number | null;
+  /** What the client pays for besides. */
+  extras?: string | null;
+  terms?: string | null;
+  /** False = a draft: it never reaches a client's proposal. */
+  approved: boolean;
   /** Site problems it answers. */
   solves: ProspectFinding[];
   isActive: boolean;
@@ -522,7 +537,26 @@ export interface ServiceOffer {
 
 export type SaveServiceOffer = Omit<ServiceOffer, "id" | "sortOrder"> & { sortOrder?: number };
 
+export interface PriceChange {
+  id: string;
+  offerId: string;
+  offerName: string;
+  author: string;
+  /** False = an assistant did it. */
+  byUser: boolean;
+  /** Added, Deleted, or the changed field. */
+  field: string;
+  oldValue?: string | null;
+  newValue?: string | null;
+  createdAt: string;
+}
+
 export const serviceOffersService = {
+  /** The latest changes of one item or of the whole list, newest first. */
+  async history(offerId?: string): Promise<PriceChange[]> {
+    const { data } = await api.get<PriceChange[]>("/api/service-offers/history", { params: { offerId } });
+    return data;
+  },
   async list(): Promise<ServiceOffer[]> {
     const { data } = await api.get<ServiceOffer[]>("/api/service-offers");
     return data;
