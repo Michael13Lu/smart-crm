@@ -59,6 +59,7 @@ export function AnalysisSection({ v, busy, working, onAnalyze }: { v: Vacancy; b
           <Lines title="What suits you" items={a.myStrengths} />
           <Lines title="What you lack for it" items={a.myGaps} />
         </div>
+        <Lines title="Asked, but your profile does not say if you have it" items={a.notInProfile ?? []} />
         <Lines title="The vacancy does not say" items={a.missing} />
         {a.advice && <p dir="auto" className="break-words text-gray-900"><b className="text-xs font-semibold text-gray-700">Advice: </b>{a.advice}</p>}
         <p className="text-xs text-gray-500">An AI’s opinion, not a fact: {a.by}, {moment(a.at)}{a.profile ? `, compared with “${a.profile}”` : ""}. The label comes from your profile and the risks found.{a.leftOut > 0 ? ` ${a.leftOut} left out, as the text does not confirm them.` : ""}</p>

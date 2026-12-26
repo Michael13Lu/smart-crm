@@ -65,7 +65,7 @@ public sealed class VacancyReader(AppDbContext db, JobAnalyzers analyzers, LeadS
         var system = VacancyAnalysisPrompt.System(JobAnalysisLanguages.Names[JobAnalysisLanguages.Of(s.AnalysisLanguage)]);
         var user = VacancyAnalysisPrompt.User(v.Facts, profile, fit);
         var (answer, by, _, _) = await JobAnalysisModels.AskAsync(async m =>
-            VacancyAnalysisPrompt.Parse(await m.Analyzer.AskJsonAsync(system, user, m.Model, ct), v.Facts) ?? throw new JobAnalysisException("the model's answer could not be read, try again"),
+            VacancyAnalysisPrompt.Parse(await m.Analyzer.AskJsonAsync(system, user, m.Model, ct), v.Facts, profile, fit) ?? throw new JobAnalysisException("the model's answer could not be read, try again"),
             main, fallback, log, "Vacancy analysis");
         v.Analysis = answer with { At = DateTime.UtcNow, By = by.ToString(), Profile = profile?.Name };
         await db.SaveChangesAsync(ct);

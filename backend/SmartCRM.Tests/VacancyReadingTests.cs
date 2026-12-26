@@ -107,7 +107,8 @@ public class VacancyAnalysisTests(CrmApp app) : IClassFixture<CrmApp>
         app.Analyzer.Json = _ => JsonSerializer.Serialize(new
         {
             strengths = new[] { new { text = "Из дома", quote = "from home" }, new { text = "Большая премия", quote = "huge bonus" } }, weaknesses = new[] { new { text = "Вечер занят", quote = "18:00 ... 22:00" } },
-            missing = new[] { "оплата" }, myStrengths = new[] { "чат" }, myGaps = Array.Empty<string>(), risks, summary = "Стоит откликнуться", advice = "Спросить об оплате",
+            missing = new[] { "оплата" }, myStrengths = new[] { new { text = "Удалённо", from = "formats" }, new { text = "Свободен вечером", from = "freeTime" }, new { text = "Знает иврит", from = "languages" }, new { text = "Любит ездить", from = "mood" } },
+            myGaps = new[] { new { text = "Нужен опыт", from = "experienceYears" }, new { text = "Не удалённо", from = "formats" }, new { text = "Нужен Zendesk", from = "skills" } }, risks, summary = "Стоит откликнуться", advice = "Спросить об оплате",
         });
         object Facts(string format) => new { title = "Chat agent", url = "https://b.test/1", format, description = "Answer customers in chat from home, Monday to Friday, 18:00-22:00. Pay the starter kit first." };
         var id = (await Read<VacancyDetailsDto>(await client.PostJson("/api/vacancies", Facts("Remote")))).Vacancy.Id;
@@ -115,8 +116,12 @@ public class VacancyAnalysisTests(CrmApp app) : IClassFixture<CrmApp>
         Assert.Null((await Read<VacancyDetailsDto>(await client.GetAsync($"/api/vacancies/{id}"))).Vacancy.Verdict);
 
         var v = (await Read<VacancyDetailsDto>(await client.PostJson($"/api/vacancies/{id}/analyze", new { }))).Vacancy;
-        Assert.Equal(("Из дома", 1, "apply", "Home"), (Assert.Single(v.Analysis.Strengths).Text, v.Analysis.LeftOut, v.Verdict, v.Analysis.Profile));
+        Assert.Equal(("Из дома", 5, "apply", "Home"), (Assert.Single(v.Analysis.Strengths).Text, v.Analysis.LeftOut, v.Verdict, v.Analysis.Profile));
         Assert.Single(v.Analysis.Weaknesses);
+        // Hours are not in the profile, languages neither; the experience is asked, but he may have it
+        Assert.Equal(["Удалённо"], v.Analysis.MyStrengths);
+        Assert.Equal(["Нужен Zendesk"], v.Analysis.MyGaps);
+        Assert.Equal(["Нужен опыт"], v.Analysis.NotInProfile);
         var asked = app.Analyzer.JsonAsked[^1].User;
         Assert.Contains("chat", asked);
         Assert.DoesNotContain("private words", asked);

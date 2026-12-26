@@ -76,7 +76,7 @@ export interface AnalysisPoint { text: string; quote: string }
 /** Strong and weak sides in a language model's opinion; no "at" = not analyzed yet. */
 export interface VacancyAnalysis {
   at?: string | null; by?: string | null; profile?: string | null; summary?: string | null; advice?: string | null;
-  strengths: AnalysisPoint[]; weaknesses: AnalysisPoint[]; missing: string[]; myStrengths: string[]; myGaps: string[]; risks: string[]; leftOut: number;
+  strengths: AnalysisPoint[]; weaknesses: AnalysisPoint[]; missing: string[]; myStrengths: string[]; myGaps: string[]; notInProfile?: string[]; risks: string[]; leftOut: number;
 }
 export interface Vacancy { analysis: VacancyAnalysis; verdict?: "apply" | "careful" | "skip" | null; reading: VacancyReading; readWanted: boolean; id: string; facts: VacancyFacts; status: VacancyStatus; application: VacancyApplication; addedBy: string; createdAt: string; updatedAt: string; fit?: Fit | null }
 export interface VacancyEvent { id: string; kind: "Added" | "Status" | "Changed" | "Comment"; text: string; author: string; byUser: boolean; createdAt: string }

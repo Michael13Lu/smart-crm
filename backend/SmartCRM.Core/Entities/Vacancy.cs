@@ -137,6 +137,8 @@ public sealed record VacancyAnalysis
     public List<string> Missing { get; init; } = [];
     public List<string> MyStrengths { get; init; } = [];
     public List<string> MyGaps { get; init; } = [];
+    /// <summary>What the vacancy asks and the profile says nothing about: he may have it.</summary>
+    public List<string> NotInProfile { get; init; } = [];
     /// <summary>Signs of a fraud or of a bad deal, by name.</summary>
     public List<string> Risks { get; init; } = [];
     /// <summary>Points thrown away because their words are not in the text.</summary>
