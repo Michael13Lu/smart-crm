@@ -2,8 +2,9 @@ name: Keep API awake
 
 # The free Render service sleeps after 15 idle minutes, and a sleeping server does nothing:
 # no client search (every 15 min) and no Telegram morning digest.
-# A ping every 10 minutes keeps it awake around the clock (~744 h a month, within Render's
-# free 750 h for one service). GitHub may start scheduled runs a few minutes late. No secrets needed.
+# While it runs, the server keeps itself awake (KeepAwakeWorker); this ping wakes it after a stop,
+# as GitHub starts it only every few hours in practice. Around the clock is ~744 h a month (within Render's
+# free 750 h for one service). No secrets needed.
 on:
   schedule:
     - cron: "*/10 * * * *"

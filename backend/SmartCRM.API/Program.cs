@@ -100,6 +100,13 @@ builder.Services.AddScoped<SmartCRM.API.Services.LeadSearchService>();
 if (!string.Equals(Environment.GetEnvironmentVariable("LEAD_SEARCH_WORKER"), "false", StringComparison.OrdinalIgnoreCase))
     builder.Services.AddHostedService<SmartCRM.API.Services.LeadSearchWorker>();
 
+// ── The free Render service must not fall asleep (only there: elsewhere RENDER_EXTERNAL_URL is not set) ──
+if (Uri.TryCreate(Environment.GetEnvironmentVariable("RENDER_EXTERNAL_URL"), UriKind.Absolute, out var ownAddress))
+    builder.Services.AddHostedService(sp => new SmartCRM.API.Services.KeepAwakeWorker(
+        new HttpClient { Timeout = TimeSpan.FromSeconds(60) }, new Uri(ownAddress, "/health"),
+        SmartCRM.API.Services.KeepAwakeWorker.Every,
+        sp.GetRequiredService<ILogger<SmartCRM.API.Services.KeepAwakeWorker>>()));
+
 // ── Outreach: website check of local businesses (public addresses only) ──
 builder.Services.AddHttpClient<SmartCRM.API.Services.ISiteFetcher, SmartCRM.API.Services.SiteFetcher>(c =>
 {
