@@ -109,8 +109,8 @@ public sealed record VacancyReading
     public string? By { get; init; }
     /// <summary>The facts it found, by their names, with the words of the vacancy; empty words for what it wrote itself, such as the translation.</summary>
     public Dictionary<string, string> Quotes { get; init; } = [];
-    /// <summary>Facts thrown away because their words are not in the text.</summary>
-    public int Unproved { get; init; }
+    /// <summary>Names of facts thrown away because their words are not in the text.</summary>
+    public List<string> LeftOut { get; init; } = [];
     public int Tries { get; init; }
     public string? Problem { get; init; }
 }

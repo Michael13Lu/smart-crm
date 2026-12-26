@@ -71,7 +71,7 @@ export interface VacancyApplication {
 }
 export interface JobCv { id: string; name: string; fileName: string; size: number; createdAt: string; usedIn: number; forAssistants: boolean }
 /** What a language model read in the text: the facts it found with the words of the vacancy ("" = written by the model or worked out). */
-export interface VacancyReading { at?: string | null; by?: string | null; quotes: Partial<Record<keyof VacancyFacts, string>>; unproved: number; tries: number; problem?: string | null }
+export interface VacancyReading { at?: string | null; by?: string | null; quotes: Partial<Record<keyof VacancyFacts, string>>; leftOut?: string[]; tries: number; problem?: string | null }
 export interface Vacancy { reading: VacancyReading; readWanted: boolean; id: string; facts: VacancyFacts; status: VacancyStatus; application: VacancyApplication; addedBy: string; createdAt: string; updatedAt: string; fit?: Fit | null }
 export interface VacancyEvent { id: string; kind: "Added" | "Status" | "Changed" | "Comment"; text: string; author: string; byUser: boolean; createdAt: string }
 export interface VacancyDetails { vacancy: Vacancy; fits: Fit[]; history: VacancyEvent[] }

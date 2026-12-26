@@ -18,7 +18,7 @@ public class VacancyReadingPromptTests
         Description = "We are hiring!  Work from home, Sunday–Thursday 17:00-01:00 Israel time. Pay: 9,500 - 11K ILS a month. You need “fluent” English and Zendesk. 2 years of experience.",
     };
 
-    private static (VacancyFacts Facts, Dictionary<string, string> Quotes, int Unproved) Read(object facts, VacancyFacts? known = null, string? translation = null) =>
+    private static (VacancyFacts Facts, Dictionary<string, string> Quotes, List<string> LeftOut) Read(object facts, VacancyFacts? known = null, string? translation = null) =>
         VacancyReadingPrompt.Merge("```json\n" + JsonSerializer.Serialize(new { translation, facts }) + "\n```", known ?? Known)!.Value;
 
     private static object F(object value, object quote) => new { value, quote };
@@ -39,7 +39,7 @@ public class VacancyReadingPromptTests
         Assert.Equal(("Поддержка из дома", "Haifa"), (f.Translation, f.City));
         Assert.Equal(["Zendesk"], f.Skills);
         Assert.Equal("English", Assert.Single(f.Languages!).Language);
-        Assert.Equal(0, unproved);
+        Assert.Empty(unproved);
         Assert.Equal("work from home", quotes["format"]);
         Assert.False(quotes.ContainsKey("city"));
     }
@@ -54,9 +54,25 @@ public class VacancyReadingPromptTests
         });
         Assert.Equal((null, null, null, null, null), (f.Format, f.SalaryFrom, f.WorkFrom, f.PaidAccess, f.Employment));
         Assert.Empty(quotes);
-        Assert.Equal(7, unproved);
+        Assert.Equal(7, unproved.Count);
         Assert.Null(VacancyReadingPrompt.Merge("Sorry, I cannot", Known));
         Assert.Null(VacancyReadingPrompt.Merge("{broken}", Known));
+    }
+
+    [Fact]
+    public void Levels_are_read_as_vacancies_call_them_and_blanks_are_blanks()
+    {
+        var known = new VacancyFacts { Title = "Agent", Description = "Excellent spoken and written English, careful discovery. German. 5+ years in sales. Customer-call windows in Eastern time." };
+        var (f, quotes, leftOut) = Read(new
+        {
+            company = null as object, salaryFrom = new { value = null as object, quote = null as object }, flexibleHours = F(false, "Customer-call windows in Eastern time"),
+            languages = F(new object[] { new { language = "English", written = "Excellent", spoken = "C1" }, new { language = "German", written = "some" } }, "Excellent spoken ... English"),
+            experienceYears = F(5, "5+ years"),
+        }, known);
+        Assert.Equal([new LanguageSkill { Language = "English", Written = LanguageLevel.Fluent, Spoken = LanguageLevel.Fluent }, new LanguageSkill { Language = "German" }], f.Languages);
+        Assert.Equal((5m, false, null, null), ((decimal?)f.ExperienceYears, f.FlexibleHours, f.Company, f.SalaryFrom));
+        Assert.Empty(leftOut);
+        Assert.Equal("Excellent spoken … English", quotes["languages"]);
     }
 
     [Fact]

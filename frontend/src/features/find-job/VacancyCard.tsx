@@ -173,7 +173,7 @@ function Facts({ f, reading }: { f: VacancyFacts; reading: VacancyReading }) {
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
         {known.map(([k, v]) => <div key={k} className="contents"><dt className="text-gray-500">{k}</dt><dd dir="auto" className="min-w-0 break-words text-gray-900">{v}{words(k) != null && <span className="block text-violet-800">AI{words(k) ? `: ${words(k)}` : ""}</span>}</dd></div>)}
       </dl>
-      {reading.at && <p className="text-xs text-gray-500">Read by {reading.by}, {moment(reading.at)}. Lines marked AI show the words of the vacancy they come from.{reading.unproved > 0 ? ` ${reading.unproved} left out: their words are not in the text.` : ""}</p>}
+      {reading.at && <p className="text-xs text-gray-500">Read by {reading.by}, {moment(reading.at)}. Lines marked AI show the words of the vacancy they come from.{reading.leftOut?.length ? ` Left out, as the text does not confirm it: ${reading.leftOut.map((k) => k.replace(/[A-Z]/g, (c) => ` ${c.toLowerCase()}`)).join(", ")}.` : ""}</p>}
       {!reading.at && reading.problem && <p className="text-xs text-red-700">AI could not read it: {reading.problem}.</p>}
       {unknown.length > 0 && <p className="text-xs text-amber-800">Not stated: {unknown.join(", ")}.</p>}
     </div>

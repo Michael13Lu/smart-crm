@@ -45,10 +45,10 @@ public sealed class VacancyReader(AppDbContext db, JobAnalyzers analyzers, LeadS
         if (db.Entry(v).State == EntityState.Detached) return;
         // What an earlier reading found is read anew; everything else is only filled in where blank
         var known = VacancyRules.Without(v.Facts, v.Reading.Quotes.Keys);
-        var (facts, quotes, unproved) = VacancyReadingPrompt.Merge(answer, known, country)!.Value;
+        var (facts, quotes, leftOut) = VacancyReadingPrompt.Merge(answer, known, country)!.Value;
         var changed = VacancyRules.Changed(v.Facts, facts);
         VacancyRules.SetFacts(v, facts);
-        v.Reading = new VacancyReading { At = DateTime.UtcNow, By = by.ToString(), Quotes = quotes, Unproved = unproved };
+        v.Reading = new VacancyReading { At = DateTime.UtcNow, By = by.ToString(), Quotes = quotes, LeftOut = leftOut };
         v.ReadWanted = false;
         if (changed.Count > 0) db.VacancyEvents.Add(VacancyRules.Note(v, VacancyEventKind.Changed, string.Join(", ", changed), $"AI, {by.Analyzer.Name}", byUser: false));
         await db.SaveChangesAsync(ct);
