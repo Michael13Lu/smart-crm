@@ -41,6 +41,11 @@ export function SearchesView({ sources }: { sources: VacancySources }) {
           <p>These sites do not give their vacancies to programs, but they email them to you. Turn on job alerts there, to the mailbox connected in Settings: Smart CRM reads only the emails of these sites and changes nothing.</p>
           <p>{sources.mailConnected ? "Your mailbox is connected." : <>No mailbox is connected yet. <Link href="/settings" className="font-medium underline">Open Settings</Link></>}</p>
         </div>
+        <div className={`space-y-1 rounded-lg p-3 ${sources.webReady ? "bg-emerald-50 text-emerald-900" : "bg-amber-50 text-amber-900"}`}>
+          <p className="font-medium">{sources.webSites.join(", ")}: through a web search</p>
+          <p>Smart CRM asks a search engine and saves the link and the few lines it shows; it does not open these sites. A search engine can be late: check that a vacancy is still open.</p>
+          <p>{sources.webReady ? "The web search is on." : "The web search is off: its free key is not set on the server yet."}</p>
+        </div>
         <p className="text-xs text-gray-600">Other sites, employers’ pages and public channels: ask ChatGPT, Muse or Claude to search there. They read your profiles and add what they find.</p>
       </section>
       {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}

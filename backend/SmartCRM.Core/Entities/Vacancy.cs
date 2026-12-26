@@ -240,6 +240,8 @@ public sealed record JobSearchSettings
     public int MaxNew { get; init; } = 10;
     /// <summary>Names of the sources; empty = all.</summary>
     public List<string> Sources { get; init; } = [];
+    /// <summary>What to ask the web search; empty = words made of the profile.</summary>
+    public List<string> WebQueries { get; init; } = [];
 }
 
 /// <summary>What one source gave in one search.</summary>

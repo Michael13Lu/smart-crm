@@ -11,7 +11,7 @@ namespace SmartCRM.API.Services;
 /// Searches for vacancies with a profile: asks the sources, compares what they give with the profile, saves the best new
 /// ones and tells the user. A source that fails is written in the report and does not stop the others.
 /// </summary>
-public sealed class VacancySearch(AppDbContext db, IVacancyFetcher fetcher, VacancyFeeds feeds, VacancyMail mail, VacancyReader reader, ITelegramClient telegram, ILogger<VacancySearch> log)
+public sealed class VacancySearch(AppDbContext db, IVacancyFetcher fetcher, VacancyFeeds feeds, VacancyMail mail, WebVacancies web, VacancyReader reader, ITelegramClient telegram, ILogger<VacancySearch> log)
 {
     public const string Author = "Automatic search";
     public static readonly TimeSpan KeepReports = TimeSpan.FromDays(90);
@@ -92,6 +92,7 @@ public sealed class VacancySearch(AppDbContext db, IVacancyFetcher fetcher, Vaca
         var boards = VacancySources.All.Where(s => Wanted(s.Name)).ToList();
         var asked = boards.Select(s => feeds.SearchAsync(fetcher, s, p.Criteria, nowUtc, ct)).ToList();
         var found = new List<FoundVacancy>(); var reports = new List<SourceReport>();
+        var searched = Wanted(VacancySources.Web) && (p.Search.Sources.Count > 0 || web.IsReady) ? web.SearchAsync(p, nowUtc, ct) : null;
         if (Wanted(VacancySources.Mail) && (p.Search.Sources.Count > 0 || await mail.IsConnected(p.UserId, ct)))
         {
             var letters = await mail.SearchAsync(p.UserId, nowUtc, ct);
@@ -102,6 +103,13 @@ public sealed class VacancySearch(AppDbContext db, IVacancyFetcher fetcher, Vaca
         {
             found.AddRange(answer.Found);
             reports.Add(new() { Source = source.Name, Found = answer.Found.Count, Error = answer.Error });
+        }
+        // Last: of a vacancy that came twice the first one is saved, and the others know more about it
+        if (searched is not null)
+        {
+            var pages = await searched;
+            found.AddRange(pages.Found);
+            reports.Add(new() { Source = VacancySources.Web, Found = pages.Found.Count, Note = pages.Note, Error = pages.Error });
         }
         return (found, reports);
     }

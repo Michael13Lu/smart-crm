@@ -18,7 +18,7 @@ export function ProfileForm({ initial, sources, busy, onSave, onCancel }: { init
   const names = sources.sources.map((x): [string, string] => [x.name, x.name]);
   const rule = (k: JobCriterion) => c.rules[k] ?? { level: "Preferred" as const, weight: 1 };
   return (
-    <form onSubmit={(e) => { e.preventDefault(); onSave(p); }} className="space-y-3 rounded-xl border border-indigo-200 bg-white p-4">
+    <form onSubmit={(e) => { e.preventDefault(); onSave({ ...p, search: { ...s, webQueries: s.webQueries.map((q) => q.trim()).filter(Boolean) } }); }} className="space-y-3 rounded-xl border border-indigo-200 bg-white p-4">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <TextField wide required name="Name of the profile *" value={p.name} onChange={(v) => setP((x) => ({ ...x, name: v ?? "" }))} hint="Evening, remote" />
         <TextField name="I live in" value={c.country} onChange={(v) => set({ country: v ?? "" })} />
@@ -74,6 +74,9 @@ export function ProfileForm({ initial, sources, busy, onSave, onCancel }: { init
         </>}
         <label className="flex items-center gap-2 text-xs text-gray-700 sm:col-span-2 lg:col-span-4"><input type="checkbox" checked={s.read} onChange={(e) => setSearch({ read: e.target.checked })} /> AI reads new vacancies: translates them and finds the hours, pay and languages in the text. Free models; only the vacancy’s text is sent.</label>
         <PickMany name="Where (none chosen = everywhere)" value={s.sources} options={names} onChange={(list) => setSearch({ sources: list })} />
+        {sources.webReady && (s.sources.length === 0 || s.sources.includes("Web search")) && (
+          <LongField name="Web search: what to look for, one search per line, at most 8. Empty = made of this profile, in Hebrew" value={s.webQueries.join("\n")} onChange={(v) => setSearch({ webQueries: (v ?? "").split("\n") })} />
+        )}
         <label className="flex items-center gap-2 text-xs text-gray-700 sm:col-span-2 lg:col-span-4"><input type="checkbox" checked={s.saveAll} onChange={(e) => setSearch({ saveAll: e.target.checked })} /> Save everything that is found, also what does not fit: I filter the list myself</label>
         <NumberField step="1" name={s.saveAll ? "The best new ones to read with AI and to tell about, at most" : "New ones in one search, at most"} value={s.maxNew} onChange={(v) => setSearch({ maxNew: v ?? 0 })} />
         {!s.saveAll && <label className="flex items-center gap-2 text-xs text-gray-700 sm:col-span-2"><input type="checkbox" checked={s.includeClarify} onChange={(e) => setSearch({ includeClarify: e.target.checked })} /> Also save those to clarify. Boards rarely state the hours, so without this little is found.</label>}

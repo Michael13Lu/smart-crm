@@ -39,7 +39,7 @@ export const EMPTY_CRITERIA: JobCriteria = {
   timeZone: "Asia/Jerusalem", country: "Israel", free: [], occupations: [], industries: [], skills: [], excludeWords: [], employment: [], contracts: [], formats: [],
   employerCountries: [], cities: [], salaryCurrency: "ILS", salaryPer: "Hour", languages: [], hasDegree: false, rules: {},
 };
-export const EMPTY_SEARCH: JobSearchSettings = { auto: false, times: ["08:00"], days: [], notify: true, saveAll: true, includeClarify: true, read: true, maxNew: 10, sources: [] };
+export const EMPTY_SEARCH: JobSearchSettings = { auto: false, times: ["08:00"], days: [], notify: true, saveAll: true, includeClarify: true, read: true, maxNew: 10, sources: [], webQueries: [] };
 const WEEKDAYS: Day[] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"];
 /** Starting points for a new profile; everything can be changed. */
 export const TEMPLATES: SaveJobProfile[] = [

@@ -37,10 +37,11 @@ public partial class McpController
                 ("includeClarify", Bool("Also save those that do not state something required."), false),
                 ("read", Bool("A language model reads new vacancies: a translation and the facts the board did not mark (default true)."), false),
                 ("maxNew", Number("New vacancies in one search, 1–50."), false),
-                ("sources", new JsonObject { ["type"] = "array", ["description"] = "Which sources; empty = all.", ["items"] = Choice("", [.. VacancySources.All.Select(s => s.Name), VacancySources.Mail]) }, false),
+                ("sources", new JsonObject { ["type"] = "array", ["description"] = "Which sources; empty = all.", ["items"] = Choice("", [.. VacancySources.All.Select(s => s.Name), VacancySources.Mail, VacancySources.Web]) }, false),
+                ("webQueries", Texts($"What to ask the web search, up to {WebVacancies.MaxQueries}, best in Hebrew, e.g. דרושים תמיכה טכנית משמרת ערב; empty = made of the profile."), false),
             ]), false)),
         Tool("run_job_search", "Search job boards now",
-            "Smart CRM searches with one profile right away: remote job boards that allow it and the user's job alert emails. New fitting vacancies are saved; the answer is the report of the search. " +
+            "Smart CRM searches with one profile right away: remote job boards that allow it, the user's job alert emails and, when it is switched on, a web search of Israeli job sites. New fitting vacancies are saved; the answer is the report of the search. " +
             "These boards list mostly remote jobs in English: search other sites yourself and use add_vacancies. Needs a key that may work with vacancies.",
             readOnly: false,
             ("profileId", Text("The profile's id from list_job_profiles."), true)),

@@ -214,7 +214,7 @@ public class VacancySearchTests(CrmApp app) : IClassFixture<CrmApp>
         app.Mailbox.Emails.Add(new MailItem(1, "agent@alljobs.co.il", "s", DateTime.UtcNow.AddDays(-1), """<a href="https://www.alljobs.co.il/Search/UploadSingle.aspx?JobID=5">Evening &lt;clerk&gt;</a> Haifa""", null));
         app.Mailbox.Emails.Add(new MailItem(2, "agent@alljobs.co.il", "old", DateTime.UtcNow.AddDays(-20), """<a href="https://www.alljobs.co.il/Search/UploadSingle.aspx?JobID=6">Old</a>""", null));
         var sources = await Read<VacancySourcesDto>(await client.GetAsync("/api/vacancies/sources"));
-        Assert.True(sources is { MailConnected: true, TelegramLinked: true } && sources.Sources.Count == 6);
+        Assert.True(sources is { MailConnected: true, TelegramLinked: true } && sources.Sources.Count == 7 && !sources.WebReady);
 
         var profile = await Read<JobProfileDto>(await client.PostJson("/api/vacancies/profiles", new
         {

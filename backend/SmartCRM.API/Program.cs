@@ -107,6 +107,10 @@ builder.Services.AddHttpClient<SmartCRM.API.Services.IVacancyFetcher, SmartCRM.A
     c.MaxResponseContentBufferSize = 10_000_000;
 });
 builder.Services.AddSingleton<SmartCRM.API.Services.VacancyFeeds>();
+// The web search, off until TAVILY_API_KEY is set
+builder.Services.AddHttpClient(nameof(SmartCRM.API.Services.TavilySearch), c => c.Timeout = TimeSpan.FromSeconds(25));
+builder.Services.AddSingleton<SmartCRM.API.Services.IWebSearch>(s => new SmartCRM.API.Services.TavilySearch(s.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(SmartCRM.API.Services.TavilySearch))));
+builder.Services.AddSingleton<SmartCRM.API.Services.WebVacancies>();
 builder.Services.AddMemoryCache();
 builder.Services.AddScoped<SmartCRM.API.Services.VacancyShelf>();
 builder.Services.AddScoped<SmartCRM.API.Services.VacancyMail>();

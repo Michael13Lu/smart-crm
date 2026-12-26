@@ -28,7 +28,7 @@ public record SaveJobProfileRequest(string? Name, JobCriteria? Criteria, bool En
 public record JobSearchRunDto(Guid Id, Guid ProfileId, string ProfileName, bool Manual, JobSearchReport Report, DateTime StartedAt);
 public record VacancySourceDto(string Name, string About, string? Url);
 /// <param name="MailBoards">Boards whose job alert emails are read.</param>
-public record VacancySourcesDto(List<VacancySourceDto> Sources, bool MailConnected, IReadOnlyList<string> MailBoards, bool TelegramLinked, bool ReaderReady);
+public record VacancySourcesDto(List<VacancySourceDto> Sources, bool MailConnected, IReadOnlyList<string> MailBoards, bool TelegramLinked, bool ReaderReady, bool WebReady, IReadOnlyList<string> WebSites);
 public record ReadAllDto(int Waiting);
 /// <param name="Ids">Only these; null = every one not read yet.</param>
 public record ReadAllRequest(List<Guid>? Ids = null);
@@ -48,7 +48,7 @@ public record KeepDaysDto(int Days);
 [ApiController]
 [Route("api/vacancies")]
 [Authorize]
-public class VacanciesController(AppDbContext db, VacancySearch search, VacancyMail mail, VacancyReader reader, VacancyShelf shelf) : ControllerBase
+public class VacanciesController(AppDbContext db, VacancySearch search, VacancyMail mail, WebVacancies web, VacancyReader reader, VacancyShelf shelf) : ControllerBase
 {
     private const int MaxListed = 1000;
     private string UserId => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)!;
@@ -336,8 +336,8 @@ public class VacanciesController(AppDbContext db, VacancySearch search, VacancyM
 
     [HttpGet("sources")]
     public async Task<VacancySourcesDto> Sources(CancellationToken ct) => new(
-        [.. VacancySources.All.Select(s => new VacancySourceDto(s.Name, s.About, $"https://{s.Host}")), new(VacancySources.Mail, "Vacancies that job boards send to your mailbox", null)],
-        await mail.IsConnected(UserId, ct), VacancyMailParser.Names, await db.Users.AnyAsync(u => u.Id == UserId && u.TelegramChatId != null, ct), reader.IsReady);
+        [.. VacancySources.All.Select(s => new VacancySourceDto(s.Name, s.About, $"https://{s.Host}")), new(VacancySources.Mail, "Vacancies that job boards send to your mailbox", null), new(VacancySources.Web, "Vacancies a search engine knows", null)],
+        await mail.IsConnected(UserId, ct), VacancyMailParser.Names, await db.Users.AnyAsync(u => u.Id == UserId && u.TelegramChatId != null, ct), reader.IsReady, web.IsReady, WebVacancies.Names);
 
     // ── Shared ────────────────────────────────────────────────────
 

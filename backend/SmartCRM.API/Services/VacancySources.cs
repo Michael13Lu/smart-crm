@@ -22,6 +22,8 @@ public static class VacancySources
 {
     /// <summary>The name of the user's own mailbox among the sources.</summary>
     public const string Mail = "Job alert emails";
+    /// <summary>The web search among the sources; its vacancies carry the name of the site they are on.</summary>
+    public const string Web = "Web search";
 
     public static readonly IReadOnlyList<VacancySource> All =
     [

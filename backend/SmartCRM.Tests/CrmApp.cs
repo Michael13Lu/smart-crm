@@ -62,6 +62,9 @@ public sealed class CrmApp : WebApplicationFactory<Program>, IAsyncLifetime
     /// <summary>What the job boards of Find job "answer".</summary>
     public FakeVacancyBoards Boards { get; } = new();
 
+    /// <summary>What the web search "finds"; off until a test switches it on.</summary>
+    public FakeWebSearch Web { get; } = new();
+
     /// <summary>Job-alert emails the mailbox "has" instead of Gmail.</summary>
     public FakeMailbox Mailbox { get; } = new();
 
@@ -93,6 +96,8 @@ public sealed class CrmApp : WebApplicationFactory<Program>, IAsyncLifetime
             services.AddSingleton<IJobFeed>(Feed);
             services.RemoveAll<IVacancyFetcher>();
             services.AddSingleton<IVacancyFetcher>(Boards);
+            services.RemoveAll<IWebSearch>();
+            services.AddSingleton<IWebSearch>(Web);
             services.RemoveAll<IMailboxReader>();
             services.AddSingleton<IMailboxReader>(Mailbox);
             services.RemoveAll<ISiteFetcher>();
