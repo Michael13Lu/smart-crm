@@ -199,6 +199,24 @@ public class JobFitTests
     }
 
     [Fact]
+    public void A_city_without_a_word_about_home_is_likely_an_office()
+    {
+        var c = new JobCriteria { Formats = [WorkFormat.Remote], Chances = [] };
+        var v = new VacancyFacts { Title = "פקיד/ה", City = "חולון", Description = "חולון | משרה מלאה" };
+        var fit = Of(v, With(c, (JobCriterion.Format, CriterionLevel.Required, 1)));
+        // Still only a guess: to clarify, not unfit
+        Assert.Equal((FitGroup.Clarify, false), (fit.Group, fit.Recommended));
+        Assert.Contains("on site: חולון", fit.Checks.Single(x => x.Criterion == JobCriterion.Format).Detail);
+        Assert.True(Of(v, c with { SkipLikelyOnSite = false }).Recommended);
+        Assert.True(Of(v with { Description = "אפשרות לעבודה מהבית" }, c).Recommended);
+        Assert.True(Of(v with { City = null }, c).Recommended);
+        Assert.True(Of(v with { Format = WorkFormat.Remote }, c).Recommended);
+        Assert.True(Of(v, c with { Formats = [WorkFormat.Remote, WorkFormat.Office] }).Recommended);
+        Assert.True(Of(v, c with { Formats = [WorkFormat.Remote, WorkFormat.Hybrid], Cities = ["חולון"] }).Recommended);
+        Assert.True(Of(v, c with { Formats = [] }).Recommended);
+    }
+
+    [Fact]
     public void Pay_is_compared_per_month_and_only_in_the_same_currency()
     {
         var c = new JobCriteria { SalaryMin = 50 };

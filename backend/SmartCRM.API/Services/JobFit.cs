@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using SmartCRM.Core.Entities;
 
 namespace SmartCRM.API.Services;
@@ -15,7 +16,7 @@ public sealed record FitCheck(JobCriterion Criterion, CriterionLevel Level, FitA
 public sealed record Fit(Guid ProfileId, string ProfileName, FitGroup Group, int? Score, int Known, IReadOnlyList<FitCheck> Checks, string? Excluded, bool Recommended, IReadOnlyList<ChanceKind> Chances);
 
 /// <summary>Compares a vacancy with a search profile. Only stated facts count: what is not known is said to be unknown.</summary>
-public static class JobFit
+public static partial class JobFit
 {
     /// <summary>Vacancies rarely mention these when there is nothing to mention, so silence alone does not send one to "clarify".</summary>
     private static readonly HashSet<JobCriterion> SilenceIsNormal = [JobCriterion.PaidAccess, JobCriterion.OfficeTraining, JobCriterion.Education, JobCriterion.Experience, JobCriterion.Level];
@@ -43,10 +44,21 @@ public static class JobFit
             : required.Any(x => x.Answer == FitAnswer.Unknown && !(SilenceIsNormal.Contains(x.Criterion) && !(x.Criterion == JobCriterion.Experience && v.ExperienceYears is not null))) ? FitGroup.Clarify
             : FitGroup.Fits;
         var chances = JobChances.Of(v, c, checks);
-        var recommended = group != FitGroup.No && !v.Closed && IsRelevant(checks) && !checks.Any(x => x.Answer == FitAnswer.No && Barriers.Contains(x.Criterion)) && (chances.Count > 0 || c.Chances.Count == 0);
+        var recommended = group != FitGroup.No && !v.Closed && IsRelevant(checks) && !(c.SkipLikelyOnSite && LikelyOnSite(v, c)) && !checks.Any(x => x.Answer == FitAnswer.No && Barriers.Contains(x.Criterion)) && (chances.Count > 0 || c.Chances.Count == 0);
         return new Fit(profile.Id, profile.Name, group,
             total == 0 ? null : (int)Math.Round(100m * matched / total), total == 0 ? 0 : (int)Math.Round(100m * known / total), checks, excluded, recommended, chances);
     }
+
+    /// <summary>
+    /// The place of work is not stated, but a city is and nothing is said about working from home, while the user looks for no office work.
+    /// A city he would go to himself is another matter.
+    /// </summary>
+    private static bool LikelyOnSite(VacancyFacts v, JobCriteria c) =>
+        v.Format is null && v.City is not null && c.Formats.Count > 0 && !c.Formats.Contains(WorkFormat.Office) && !c.Cities.Any(x => HasWord(v.City, x))
+        && !FromHome().IsMatch($"{v.Title}\n{v.Description}\n{v.Schedule}");
+
+    [GeneratedRegex(@"מהבית|מן הבית|מרחוק|היברידי|\bremote|\bhybrid|from home|home[ -]based|удал[её]нн?о|из дома|гибрид", RegexOptions.IgnoreCase)]
+    private static partial Regex FromHome();
 
     /// <summary>
     /// A profile that names professions or skills must meet one of them: with only "good to have" everything else on a board would come in as well.
@@ -78,7 +90,7 @@ public static class JobFit
             }
             case JobCriterion.Employment: return OneOf(c.Employment, v.Employment);
             case JobCriterion.Contract: return OneOf(c.Contracts, v.Contract);
-            case JobCriterion.Format: return OneOf(c.Formats, v.Format);
+            case JobCriterion.Format: return LikelyOnSite(v, c) ? (FitAnswer.Unknown, $"not stated, but it looks like work on site: {v.City}") : OneOf(c.Formats, v.Format);
             case JobCriterion.EmployerCountry: return Words(c.EmployerCountries, v.EmployerCountry, known: v.EmployerCountry is not null);
             case JobCriterion.FromMyCountry:
                 if (c.Country.Length == 0) return null;

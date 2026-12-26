@@ -119,6 +119,8 @@ export interface JobCriteria {
   experience: { field: string; years: number }[];
   levels: JobLevel[];
   chances: ChanceKind[];
+  /** A city and not a word about working from home: likely an office, not for the short list. */
+  skipLikelyOnSite: boolean;
   hasDegree: boolean;
   maxAgeDays?: number | null;
   notes?: string | null;

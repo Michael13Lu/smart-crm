@@ -40,7 +40,7 @@ export const STAGES: { key: VacancyStage; label: string; statuses: VacancyStatus
 export const EMPTY_FACTS: VacancyFacts = { title: "", closed: false };
 export const EMPTY_CRITERIA: JobCriteria = {
   timeZone: "Asia/Jerusalem", country: "Israel", free: [], occupations: [], industries: [], skills: [], excludeWords: [], employment: [], contracts: [], formats: [],
-  employerCountries: [], cities: [], salaryCurrency: "ILS", salaryPer: "Hour", languages: [], experience: [], levels: [], chances: CHANCES.map(([k]) => k), hasDegree: false, rules: {},
+  employerCountries: [], cities: [], salaryCurrency: "ILS", salaryPer: "Hour", languages: [], experience: [], levels: [], chances: CHANCES.map(([k]) => k), skipLikelyOnSite: true, hasDegree: false, rules: {},
 };
 export const EMPTY_SEARCH: JobSearchSettings = { auto: false, times: ["08:00"], days: [], notify: true, saveAll: true, includeClarify: true, read: true, maxNew: 10, sources: [], webQueries: [] };
 const WEEKDAYS: Day[] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"];

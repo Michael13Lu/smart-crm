@@ -193,6 +193,7 @@ public partial class McpController
         }, false),
         ("levels", Choices<JobLevel>("Levels he applies for, by the title; empty = any. A title that names no level always passes."), false),
         ("chances", Choices<ChanceKind>("What brings a vacancy into the short list: his native language is asked, training is given, no experience is needed, only writing, a shift in his free hours, experience in his field. Empty = none is needed."), false),
+        ("skipLikelyOnSite", Bool("When he does not look for office work: a vacancy that names a city and says nothing about working from home stays out of the short list (default true)."), false),
         ("hasDegree", Bool("He has a degree."), false),
         ("maxAgeDays", Number("Only vacancies published within this many days."), false),
         ("notes", Text("Anything else he wants, in his words."), false),

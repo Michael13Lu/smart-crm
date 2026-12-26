@@ -357,6 +357,8 @@ public sealed record JobCriteria
     public List<JobLevel> Levels { get; init; } = [];
     /// <summary>Which advantages bring a vacancy into the short list; empty = none is needed.</summary>
     public List<ChanceKind> Chances { get; init; } = [.. Enum.GetValues<ChanceKind>()];
+    /// <summary>For who does not look for office work: one that names a city and says nothing about working from home stays out of the short list.</summary>
+    public bool SkipLikelyOnSite { get; init; } = true;
     public bool HasDegree { get; init; }
     public int? MaxAgeDays { get; init; }
     public string? Notes { get; init; }

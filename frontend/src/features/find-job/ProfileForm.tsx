@@ -82,6 +82,7 @@ export function ProfileForm({ initial, sources, busy, onSave, onCancel }: { init
         <p className="text-xs text-gray-600 sm:col-span-2 lg:col-span-4">Vacancies where nothing speaks clearly against you and at least one of these speaks for you. Everything else stays under “All”. Telegram tells only about recommended ones.</p>
         <PickMany name="What gives me a chance (none chosen = not needed)" value={c.chances} options={CHANCES} onChange={(chances) => set({ chances })} />
         <PickMany name="Levels I apply for, by the title (none chosen = any). A title without a level always passes" value={c.levels} options={JOB_LEVELS} onChange={(levels) => set({ levels })} />
+        <label className="flex items-center gap-2 text-xs text-gray-700 sm:col-span-2 lg:col-span-4"><input type="checkbox" checked={c.skipLikelyOnSite} onChange={(e) => set({ skipLikelyOnSite: e.target.checked })} /> When I do not look for work on site: leave out those that name a city and say nothing about working from home</label>
       </Section>
       <Section title="Automatic search" open>
         <p className="text-xs text-gray-600 sm:col-span-2 lg:col-span-4">Smart CRM looks at remote job boards and at the job alerts in your mailbox. The boards write in English, so name professions in English too.</p>
