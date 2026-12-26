@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { MoreHorizontal, Plus, Pencil, Trash2 } from "lucide-react";
+import { locale, msg, tr, useLang } from "@/lib/i18n";
 import { dealsService } from "@/services/deals.service";
 import { formatCurrency } from "@/lib/utils";
 import { DealFormModal } from "@/features/deals/DealFormModal";
@@ -9,11 +10,11 @@ import { useAuth } from "@/lib/auth-context";
 import type { Deal, DealStage } from "@/types";
 
 const STAGES: { key: DealStage; label: string; color: string; header: string }[] = [
-  { key: "New",         label: "New",         color: "border-slate-300",   header: "bg-slate-100 text-slate-700"   },
-  { key: "Contacted",   label: "Contacted",   color: "border-blue-300",    header: "bg-blue-50 text-blue-700"     },
-  { key: "Negotiation", label: "Negotiation", color: "border-amber-300",   header: "bg-amber-50 text-amber-700"   },
-  { key: "ClosedWon",   label: "Won",         color: "border-emerald-300", header: "bg-emerald-50 text-emerald-700"},
-  { key: "ClosedLost",  label: "Lost",        color: "border-red-300",     header: "bg-red-50 text-red-600"       },
+  { key: "New",         label: msg("New"),         color: "border-slate-300",   header: "bg-slate-100 text-slate-700"   },
+  { key: "Contacted",   label: msg("Contacted"),   color: "border-blue-300",    header: "bg-blue-50 text-blue-700"     },
+  { key: "Negotiation", label: msg("Negotiation"), color: "border-amber-300",   header: "bg-amber-50 text-amber-700"   },
+  { key: "ClosedWon",   label: msg("Won"),         color: "border-emerald-300", header: "bg-emerald-50 text-emerald-700"},
+  { key: "ClosedLost",  label: msg("Lost"),        color: "border-red-300",     header: "bg-red-50 text-red-600"       },
 ];
 
 interface DealCardProps {
@@ -24,6 +25,7 @@ interface DealCardProps {
 }
 
 function DealCard({ deal, canEdit, onEdit, onDelete }: DealCardProps) {
+  useLang();
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -59,7 +61,7 @@ function DealCard({ deal, canEdit, onEdit, onDelete }: DealCardProps) {
   return (
     <div className="bg-white rounded-xl border border-gray-100 p-4 shadow-sm hover:shadow-md transition-shadow cursor-pointer group">
       <div className="flex items-start justify-between mb-3">
-        <h3 className="text-sm font-semibold text-gray-900 leading-snug pr-2">{deal.title}</h3>
+        <h3 className="text-sm font-semibold text-gray-900 leading-snug pe-2">{deal.title}</h3>
         {canEdit && (
           <div className="relative" ref={menuRef}>
             <button
@@ -70,7 +72,7 @@ function DealCard({ deal, canEdit, onEdit, onDelete }: DealCardProps) {
             </button>
 
             {menuOpen && (
-              <div className="absolute right-0 top-6 z-10 w-36 bg-white rounded-xl shadow-lg border border-gray-100 py-1 text-sm">
+              <div className="absolute end-0 top-6 z-10 w-36 bg-white rounded-xl shadow-lg border border-gray-100 py-1 text-sm">
                 {!confirmDelete ? (
                   <>
                     <button
@@ -78,32 +80,32 @@ function DealCard({ deal, canEdit, onEdit, onDelete }: DealCardProps) {
                       className="flex items-center gap-2 w-full px-3 py-2 text-gray-700 hover:bg-gray-50 transition-colors"
                     >
                       <Pencil className="w-3.5 h-3.5 text-gray-400" />
-                      Edit deal
+                      {tr("Edit deal")}
                     </button>
                     <button
                       onClick={(e) => { e.stopPropagation(); setConfirmDelete(true); }}
                       className="flex items-center gap-2 w-full px-3 py-2 text-red-600 hover:bg-red-50 transition-colors"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
-                      Delete
+                      {tr("Delete")}
                     </button>
                   </>
                 ) : (
                   <div className="px-3 py-2">
-                    <p className="text-xs text-gray-600 mb-2">Delete this deal?</p>
+                    <p className="text-xs text-gray-600 mb-2">{tr("Delete this deal?")}</p>
                     <div className="flex gap-1.5">
                       <button
                         onClick={(e) => { e.stopPropagation(); handleDelete(); }}
                         disabled={deleting}
                         className="flex-1 py-1 rounded-lg bg-red-600 text-white text-xs font-medium hover:bg-red-700 transition-colors disabled:opacity-60"
                       >
-                        {deleting ? "…" : "Yes"}
+                        {deleting ? "…" : tr("Yes")}
                       </button>
                       <button
                         onClick={(e) => { e.stopPropagation(); setConfirmDelete(false); }}
                         className="flex-1 py-1 rounded-lg border border-gray-200 text-gray-600 text-xs font-medium hover:bg-gray-50 transition-colors"
                       >
-                        No
+                        {tr("No")}
                       </button>
                     </div>
                   </div>
@@ -122,8 +124,7 @@ function DealCard({ deal, canEdit, onEdit, onDelete }: DealCardProps) {
 
       {deal.closingDate && (
         <p className="text-xs text-gray-400 mb-3">
-          Closes{" "}
-          {new Date(deal.closingDate).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+          {tr("Closes {x}", { x: new Date(deal.closingDate).toLocaleDateString(locale("en-US"), { month: "short", day: "numeric" }) })}
         </p>
       )}
 
@@ -140,6 +141,7 @@ function DealCard({ deal, canEdit, onEdit, onDelete }: DealCardProps) {
 }
 
 export function DealsKanban() {
+  useLang();
   const { isManager } = useAuth();
   const [deals, setDeals] = useState<Deal[]>([]);
   const [dragging, setDragging] = useState<string | null>(null);
@@ -207,7 +209,7 @@ export function DealsKanban() {
             >
               <div className={`flex items-center justify-between px-3 py-2.5 rounded-xl mb-3 ${stage.header}`}>
                 <div className="flex items-center gap-2">
-                  <span className="text-xs font-semibold">{stage.label}</span>
+                  <span className="text-xs font-semibold">{tr(stage.label)}</span>
                   <span className="text-xs bg-white/60 px-1.5 py-0.5 rounded-full font-medium">
                     {stageDeals.length}
                   </span>
@@ -238,7 +240,7 @@ export function DealsKanban() {
                 ))}
                 {stageDeals.length === 0 && (
                   <div className="flex items-center justify-center h-20 text-xs text-gray-300">
-                    Drop here
+                    {tr("Drop here")}
                   </div>
                 )}
               </div>
@@ -249,7 +251,7 @@ export function DealsKanban() {
                   className="flex items-center gap-1.5 px-3 py-2 mt-2 rounded-xl text-xs text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors w-full"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  Add deal
+                  {tr("Add deal")}
                 </button>
               )}
             </div>

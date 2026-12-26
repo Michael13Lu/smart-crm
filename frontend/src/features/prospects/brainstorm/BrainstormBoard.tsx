@@ -8,6 +8,8 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/style.css";
 import { ArrowLeft, Bot, Check, Loader2, MessageSquare, Plus, RefreshCw, Search, ThumbsDown, ThumbsUp } from "lucide-react";
+import { tr, useLang } from "@/lib/i18n";
+import { flowLabels } from "@/lib/flowLabels";
 import { useAuth } from "@/lib/auth-context";
 import { TRAIT_KIND_LABEL } from "@/services/prospects.service";
 import {
@@ -26,6 +28,7 @@ const CARD_W = 240, CARD_H = 150, GAP = 24;
 
 /** A card on the board: the candidate characteristic, why it matters, how to check it and how the argument goes. */
 const IdeaCard = memo(function IdeaCard({ data, selected }: NodeProps<Card>) {
+  useLang();
   const i = data.idea;
   const style = STATUS_STYLE[i.status];
   const pros = i.comments.filter((c) => c.stance === "for").length;
@@ -36,22 +39,22 @@ const IdeaCard = memo(function IdeaCard({ data, selected }: NodeProps<Card>) {
       <div className="flex items-start gap-2">
         <p className={`flex-1 font-semibold text-gray-900 leading-snug break-words ${i.status === "rejected" ? "line-through" : ""}`}>{i.name}</p>
         <span className={`shrink-0 text-[10px] px-1.5 py-0.5 rounded-full ${style.badge}`}>
-          {i.status === "accepted" && !i.traitDeleted && <Check className="inline w-3 h-3 -mt-0.5 mr-0.5" />}
-          {i.traitDeleted ? "Deleted since" : TRAIT_IDEA_STATUS_LABEL[i.status]}
+          {i.status === "accepted" && !i.traitDeleted && <Check className="inline w-3 h-3 -mt-0.5 me-0.5" />}
+          {i.traitDeleted ? tr("Deleted since") : tr(TRAIT_IDEA_STATUS_LABEL[i.status])}
         </span>
       </div>
       <p className="text-[11px] text-gray-500">
-        {TRAIT_KIND_LABEL[i.kind]}{i.kind === "choice" && i.options.length > 0 ? `: ${i.options.join(" · ")}` : ""}
-        {i.weight > 0 && <span className="ml-1 px-1.5 rounded-full bg-amber-100 text-amber-900">{pointsText(i.weight, i.pointsFor)}</span>}
+        {tr(TRAIT_KIND_LABEL[i.kind])}{i.kind === "choice" && i.options.length > 0 ? `: ${i.options.join(" · ")}` : ""}
+        {i.weight > 0 && <span className="ms-1 px-1.5 rounded-full bg-amber-100 text-amber-900">{pointsText(i.weight, i.pointsFor)}</span>}
       </p>
       {i.status === "rejected" && i.reason && <p className="text-xs text-red-700 line-clamp-2">✕ {i.reason}</p>}
       {i.why && i.status !== "rejected" && <p className="text-xs text-gray-700 line-clamp-3">{i.why}</p>}
       {i.howToCheck && i.status !== "rejected" && (
-        <p className="text-[11px] text-gray-500 line-clamp-2"><Search className="inline w-3 h-3 -mt-0.5 mr-0.5" />{i.howToCheck}</p>
+        <p className="text-[11px] text-gray-500 line-clamp-2"><Search className="inline w-3 h-3 -mt-0.5 me-0.5" />{i.howToCheck}</p>
       )}
       <div className="flex items-center gap-2 pt-0.5 text-[11px] text-gray-500">
         <span className="truncate flex-1" title={i.proposedBy}>
-          {i.byAssistant && <Bot className="inline w-3 h-3 -mt-0.5 mr-0.5" />}{i.proposedBy}
+          {i.byAssistant && <Bot className="inline w-3 h-3 -mt-0.5 me-0.5" />}{i.proposedBy}
         </span>
         {pros > 0 && <span className="inline-flex items-center gap-0.5 text-emerald-700"><ThumbsUp className="w-3 h-3" />{pros}</span>}
         {cons > 0 && <span className="inline-flex items-center gap-0.5 text-red-600"><ThumbsDown className="w-3 h-3" />{cons}</span>}
@@ -81,6 +84,7 @@ function freeSpot(ideas: TraitIdea[], start: { x: number; y: number }) {
 
 /** The brainstorm page of one group (groupId) or of all businesses ("all"). */
 export function BrainstormBoard({ group }: { group: string }) {
+  useLang();
   const groupId = group === "all" ? null : group;
   const [board, setBoard] = useState<Brainstorm | null>(null);
   const [error, setError] = useState("");
@@ -90,7 +94,7 @@ export function BrainstormBoard({ group }: { group: string }) {
       setBoard(await traitIdeasService.board(groupId));
       setError("");
     } catch (e) {
-      setError(apiError(e, "Could not open the board."));
+      setError(apiError(e, tr("Could not open the board.")));
     }
   }, [groupId]);
 
@@ -98,7 +102,7 @@ export function BrainstormBoard({ group }: { group: string }) {
     let cancelled = false;
     traitIdeasService.board(groupId)
       .then((b) => { if (!cancelled) setBoard(b); })
-      .catch((e) => { if (!cancelled) setError(apiError(e, "Could not open the board.")); });
+      .catch((e) => { if (!cancelled) setError(apiError(e, tr("Could not open the board."))); });
     return () => { cancelled = true; };
   }, [groupId]);
 
@@ -122,6 +126,7 @@ function Canvas({ board, groupId, reload, replace, remove }: {
   replace: (idea: TraitIdea) => void;
   remove: (id: string) => void;
 }) {
+  useLang();
   const { isManager } = useAuth();
   const [side, setSide] = useState<Side>(() => (typeof window !== "undefined" && window.innerWidth >= 1280 ? { kind: "chat" } : null));
   const [showRejected, setShowRejected] = useState(true);
@@ -161,7 +166,7 @@ function Canvas({ board, groupId, reload, replace, remove }: {
     try {
       await traitIdeasService.move(node.id, x, y);
     } catch (e) {
-      setError(apiError(e, "Could not move the card."));
+      setError(apiError(e, tr("Could not move the card.")));
     }
   }
 
@@ -189,31 +194,31 @@ function Canvas({ board, groupId, reload, replace, remove }: {
     <div className="flex-1 min-h-0 flex flex-col">
       <div className="px-3 sm:px-6 py-2 border-b border-gray-100 bg-white space-y-1.5">
         <div className="flex flex-wrap items-center gap-2">
-          <Link href="/prospects/brainstorm" className="text-gray-400 hover:text-indigo-600" title="All boards"><ArrowLeft className="w-4 h-4" /></Link>
+          <Link href="/prospects/brainstorm" className="text-gray-400 hover:text-indigo-600" title={tr("All boards")}><ArrowLeft className="rtl:-scale-x-100 w-4 h-4" /></Link>
           <h2 className="text-sm font-semibold text-gray-900">
-            Brainstorm: {groupId ? board.title : "all businesses"}
+            {tr("Brainstorm: {x}", { x: groupId ? board.title : tr("all businesses") })}
           </h2>
-          <span className="text-xs text-gray-500">{board.businesses} {board.businesses === 1 ? "business" : "businesses"}</span>
+          <span className="text-xs text-gray-500">{tr("{n} business|{n} businesses", { n: board.businesses })}</span>
           <span className="text-xs text-gray-400">
-            · {counts.proposed + counts.discussing} open · {counts.accepted} accepted · {counts.rejected} rejected
+            {tr("· {proposed} open · {accepted} accepted · {rejected} rejected", { proposed: counts.proposed + counts.discussing, accepted: counts.accepted, rejected: counts.rejected })}
           </span>
           {error && <span className="text-xs text-red-700">{error}</span>}
-          <div className="ml-auto flex flex-wrap gap-1.5">
-            <button className={tool} disabled={refreshing} title="Show cards added since the page opened (by others or the assistant)"
+          <div className="ms-auto flex flex-wrap gap-1.5">
+            <button className={tool} disabled={refreshing} title={tr("Show cards added since the page opened (by others or the assistant)")}
               onClick={async () => { setRefreshing(true); await reload(); setRefreshing(false); }}>
-              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} /> Refresh
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} /> {tr("Refresh")}
             </button>
             <button onClick={() => setSide((s) => (s?.kind === "chat" ? null : { kind: "chat" }))}
               className={`${tool} ${side?.kind === "chat" ? "!border-indigo-300 !text-indigo-700" : ""}`}>
-              <MessageSquare className="w-3.5 h-3.5" /> Discuss with the model
+              <MessageSquare className="w-3.5 h-3.5" /> {tr("Discuss with the model")}
             </button>
           </div>
         </div>
         <p className="text-xs text-gray-500">
-          {board.characteristics.length === 0 ? "These businesses have no characteristics yet." : (
-            <>Already described by: {board.characteristics.map((t) => (
-              <span key={t.id} className="inline-block mr-1 mb-0.5 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800">
-                {t.name}{t.groupId ? "" : " (all)"}{t.weight > 0 ? ` ${pointsText(t.weight, t.pointsFor)}` : ""}
+          {board.characteristics.length === 0 ? tr("These businesses have no characteristics yet.") : (
+            <>{tr("Already described by:")} {board.characteristics.map((t) => (
+              <span key={t.id} className="inline-block me-1 mb-0.5 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800">
+                {t.name}{t.groupId ? "" : ` ${tr("(all)")}`}{t.weight > 0 ? ` ${pointsText(t.weight, t.pointsFor)}` : ""}
               </span>
             ))}</>
           )}
@@ -222,7 +227,7 @@ function Canvas({ board, groupId, reload, replace, remove }: {
 
       <div className="flex-1 min-h-0 flex relative">
         <div ref={wrapper} className="flex-1 min-w-0 relative">
-          <ReactFlow<Card>
+          <ReactFlow<Card> dir="ltr" ariaLabelConfig={flowLabels()}
             nodes={nodes} edges={[]} nodeTypes={nodeTypes} onNodesChange={onNodesChange}
             onNodeClick={(_, n) => setSide({ kind: "card", id: n.id })} onPaneClick={() => setSide((s) => (s?.kind === "card" ? null : s))}
             onNodeDragStop={moved} nodesConnectable={false} deleteKeyCode={null}
@@ -232,26 +237,25 @@ function Canvas({ board, groupId, reload, replace, remove }: {
             <Controls showInteractive={false} />
             {/* Beside an open panel the map would cover the cards */}
             <MiniMap pannable zoomable className={side ? "!hidden 2xl:!block" : "!hidden md:!block"} />
-            <Panel position="top-left" className="flex flex-wrap items-center gap-1.5">
+            <Panel dir="auto" position="top-left" className="flex flex-wrap items-center gap-1.5">
               {isManager && (
-                <button onClick={() => setSide({ kind: "new" })} className={tool}><Plus className="w-3.5 h-3.5" /> Card</button>
+                <button onClick={() => setSide({ kind: "new" })} className={tool}><Plus className="w-3.5 h-3.5" /> {tr("Card")}</button>
               )}
               {counts.rejected > 0 && (
                 <label className={`${tool} cursor-pointer`}>
                   <input type="checkbox" checked={showRejected} onChange={(e) => setShowRejected(e.target.checked)} className="w-3 h-3" />
-                  Show rejected
+                  {tr("Show rejected")}
                 </label>
               )}
             </Panel>
             {board.ideas.length === 0 && (
-              <Panel position="top-center" className="!top-16 max-w-md text-sm text-gray-600 bg-white/95 rounded-lg px-3 py-2 border border-gray-100">
-                No cards yet. Add one with “+ Card”, or ask the model on the right what matters for these businesses: its suggestions come as
-                buttons you can put on the board.
+              <Panel dir="auto" position="top-center" className="!top-16 max-w-md text-sm text-gray-600 bg-white/95 rounded-lg px-3 py-2 border border-gray-100">
+                {tr("No cards yet. Add one with “+ Card”, or ask the model on the right what matters for these businesses: its suggestions come as buttons you can put on the board.")}
               </Panel>
             )}
           </ReactFlow>
           <p className="absolute bottom-1 left-14 text-[11px] text-gray-400 pointer-events-none hidden md:block">
-            Click a card to argue and decide · drag to arrange
+            {tr("Click a card to argue and decide · drag to arrange")}
           </p>
         </div>
         {/* Once opened, the conversation stays (hidden) while a card is open beside the board */}

@@ -1,3 +1,4 @@
+import { msg } from "@/lib/i18n";
 import api from "@/lib/axios";
 import type { ChatTurn } from "@/services/boards.service";
 import type { ProspectTrait, TraitKind } from "@/services/prospects.service";
@@ -96,7 +97,7 @@ export interface BrainstormAnswer {
 }
 
 export const TRAIT_IDEA_STATUS_LABEL: Record<TraitIdeaStatus, string> = {
-  proposed: "Proposed", discussing: "Discussing", accepted: "Accepted", rejected: "Rejected",
+  proposed: msg("Proposed"), discussing: msg("Discussing"), accepted: msg("Accepted"), rejected: msg("Rejected"),
 };
 
 /** "all" in the address = the board of all businesses. */

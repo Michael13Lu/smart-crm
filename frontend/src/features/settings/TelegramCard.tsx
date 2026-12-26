@@ -2,11 +2,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, Loader2, Send } from "lucide-react";
+import { tr, trNodes, useLang } from "@/lib/i18n";
 import { telegramService, type TelegramStatus } from "@/services/telegram.service";
 import { apiError } from "@/services/projects.service";
 
 /** Connect the user's Telegram to get the morning digest (overdue, due today, unpaid). */
 export function TelegramCard() {
+  useLang();
   const [status, setStatus] = useState<TelegramStatus | null>(null);
   const [waiting, setWaiting] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -15,7 +17,7 @@ export function TelegramCard() {
   const poll = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
-    telegramService.status().then(setStatus).catch((e) => setError(apiError(e, "Failed to load Telegram status.")));
+    telegramService.status().then(setStatus).catch((e) => setError(apiError(e, tr("Failed to load Telegram status."))));
     return () => { if (poll.current) clearInterval(poll.current); };
   }, []);
 
@@ -38,13 +40,13 @@ export function TelegramCard() {
             clearInterval(poll.current!);
             setWaiting(false);
             setStatus(s);
-            if (s.connected) setMessage("Connected. You will get the digest every morning.");
+            if (s.connected) setMessage(tr("Connected. You will get the digest every morning."));
           }
         } catch { /* keep waiting */ }
       }, 3000);
     } catch (e) {
       tab?.close();
-      setError(apiError(e, "Failed to create the link."));
+      setError(apiError(e, tr("Failed to create the link.")));
     }
   }
 
@@ -66,19 +68,17 @@ export function TelegramCard() {
   return (
     <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
       <h2 className="flex items-center gap-1.5 text-sm font-semibold text-gray-900 mb-1">
-        <Send className="w-4 h-4 text-sky-500" /> Telegram
+        <Send className="rtl:-scale-x-100 w-4 h-4 text-sky-500" /> {tr("Telegram")}
       </h2>
       <p className="text-sm text-gray-500 mb-4">
-        A morning message with what is overdue, due today and waiting for payment
-        {status ? ` — every day at ${status.digestHour}:00 (${status.timeZone})` : ""}. Days with nothing to report are skipped.
-        Text and voice messages you send to the bot are saved to <b>Inbox</b> (voice is turned into text).
+        {trNodes("A morning message with what is overdue, due today and waiting for payment{x}. Days with nothing to report are skipped. Text and voice messages you send to the bot are saved to {inbox} (voice is turned into text).", { x: status ? ` — ${tr("every day at {digestHour}:00 ({timeZone})", { digestHour: status.digestHour, timeZone: status.timeZone })}` : "", inbox: <b>{tr("Inbox")}</b> })}
       </p>
 
       {!status && !error && <Loader2 className="w-4 h-4 animate-spin text-gray-400" />}
 
       {status && !status.enabled && (
         <p className="text-sm text-amber-700 bg-amber-50 rounded-xl px-3 py-2">
-          Not set up on the server yet: an administrator adds the bot token (TELEGRAM_BOT_TOKEN) in the hosting settings.
+          {tr("Not set up on the server yet: an administrator adds the bot token (TELEGRAM_BOT_TOKEN) in the hosting settings.")}
         </p>
       )}
 
@@ -87,26 +87,26 @@ export function TelegramCard() {
           {status.connected ? (
             <>
               <span className="inline-flex items-center gap-1.5 text-sm font-medium text-emerald-700">
-                <CheckCircle2 className="w-4 h-4" /> Connected{status.botUsername ? ` to @${status.botUsername}` : ""}
+                <CheckCircle2 className="w-4 h-4" /> {tr("Connected{x}", { x: status.botUsername ? ` ${tr("to @{botUsername}", { botUsername: status.botUsername })}` : "" })}
               </span>
-              <button onClick={() => act(telegramService.sendTest, "Sent — check Telegram.", "Failed to send.")} disabled={busy}
-                className="ml-auto px-3 py-1.5 rounded-lg border border-gray-200 text-xs font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50">
-                Send now
+              <button onClick={() => act(telegramService.sendTest, tr("Sent — check Telegram."), tr("Failed to send."))} disabled={busy}
+                className="ms-auto px-3 py-1.5 rounded-lg border border-gray-200 text-xs font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50">
+                {tr("Send now")}
               </button>
-              <button onClick={() => confirm("Stop Telegram notifications?") &&
-                act(telegramService.disconnect, "Disconnected.", "Failed to disconnect.")} disabled={busy}
+              <button onClick={() => confirm(tr("Stop Telegram notifications?")) &&
+                act(telegramService.disconnect, tr("Disconnected."), tr("Failed to disconnect."))} disabled={busy}
                 className="px-3 py-1.5 rounded-lg text-xs text-gray-500 hover:text-red-600 disabled:opacity-50">
-                Disconnect
+                {tr("Disconnect")}
               </button>
             </>
           ) : waiting ? (
             <span className="inline-flex items-center gap-2 text-sm text-gray-600">
-              <Loader2 className="w-4 h-4 animate-spin" /> Press <b>Start</b> in Telegram — waiting for the bot…
+              <Loader2 className="w-4 h-4 animate-spin" /> <span>{trNodes("Press {start} in Telegram — waiting for the bot…", { start: <b>Start</b> })}</span>
             </span>
           ) : (
             <button onClick={connect}
               className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-sm font-medium">
-              <Send className="w-4 h-4" /> Connect Telegram
+              <Send className="rtl:-scale-x-100 w-4 h-4" /> {tr("Connect Telegram")}
             </button>
           )}
         </div>

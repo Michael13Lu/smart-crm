@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { CheckCircle2, Circle, Clock, Plus, Calendar, ClipboardList, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { msg, tr, trNodes, useLang } from "@/lib/i18n";
 import { tasksService } from "@/services/tasks.service";
 import { formatDate } from "@/lib/utils";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -11,10 +12,10 @@ import { useAuth } from "@/lib/auth-context";
 import type { Task, TaskStatus } from "@/types";
 
 const STATUS_TABS: { label: string; value: TaskStatus | "all" }[] = [
-  { label: "All",         value: "all"       },
-  { label: "Pending",     value: "Pending"   },
-  { label: "In Progress", value: "InProgress"},
-  { label: "Done",        value: "Done"      },
+  { label: msg("All"),         value: "all"       },
+  { label: msg("Pending"),     value: "Pending"   },
+  { label: msg("In Progress"), value: "InProgress"},
+  { label: msg("Done"),        value: "Done"      },
 ];
 
 const STATUS_CYCLE: readonly TaskStatus[] = ["Pending", "InProgress", "Done"];
@@ -30,9 +31,9 @@ const STATUS_COLOR: Record<TaskStatus, string> = {
   Done:       "text-emerald-500 hover:text-gray-400",
 };
 const STATUS_TITLE: Record<TaskStatus, string> = {
-  Pending:    "Mark as In Progress",
-  InProgress: "Mark as Done",
-  Done:       "Reopen task",
+  Pending:    msg("Mark as In Progress"),
+  InProgress: msg("Mark as Done"),
+  Done:       msg("Reopen task"),
 };
 
 interface TaskRowProps {
@@ -44,6 +45,7 @@ interface TaskRowProps {
 }
 
 function TaskRow({ task, onCycle, onEdit, onDelete, isManager }: TaskRowProps) {
+  useLang();
   const isDone = task.status === "Done";
   const isOverdue = task.dueDate && !isDone && new Date(task.dueDate) < new Date();
   const assignedInitials = task.assignedTo?.fullName
@@ -68,7 +70,7 @@ function TaskRow({ task, onCycle, onEdit, onDelete, isManager }: TaskRowProps) {
     >
       <button
         onClick={() => onCycle(task.id, task.status)}
-        title={STATUS_TITLE[task.status]}
+        title={tr(STATUS_TITLE[task.status])}
         className={`mt-0.5 shrink-0 transition-colors ${STATUS_COLOR[task.status]}`}
       >
         {STATUS_ICON[task.status]}
@@ -90,20 +92,20 @@ function TaskRow({ task, onCycle, onEdit, onDelete, isManager }: TaskRowProps) {
                   <MoreHorizontal className="w-4 h-4" />
                 </button>
                 {menuOpen && (
-                  <div className="absolute right-0 top-7 z-20 bg-white rounded-xl shadow-lg border border-gray-100 py-1 min-w-[130px]">
+                  <div className="absolute end-0 top-7 z-20 bg-white rounded-xl shadow-lg border border-gray-100 py-1 min-w-[130px]">
                     <button
                       onClick={() => { setMenuOpen(false); onEdit(task); }}
                       className="flex items-center gap-2 w-full px-3 py-2 text-xs text-gray-700 hover:bg-gray-50 transition-colors"
                     >
                       <Pencil className="w-3.5 h-3.5" />
-                      Edit
+                      {tr("Edit")}
                     </button>
                     <button
                       onClick={() => { setMenuOpen(false); onDelete(task); }}
                       className="flex items-center gap-2 w-full px-3 py-2 text-xs text-red-600 hover:bg-red-50 transition-colors"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
-                      Delete
+                      {tr("Delete")}
                     </button>
                   </div>
                 )}
@@ -120,7 +122,7 @@ function TaskRow({ task, onCycle, onEdit, onDelete, isManager }: TaskRowProps) {
           {task.dueDate && (
             <span className={`flex items-center gap-1 text-xs ${isOverdue ? "text-red-500 font-medium" : "text-gray-400"}`}>
               <Calendar className="w-3 h-3" />
-              {isOverdue ? "Overdue · " : ""}
+              {isOverdue ? `${tr("Overdue")} · ` : ""}
               {formatDate(task.dueDate)}
             </span>
           )}
@@ -134,17 +136,17 @@ function TaskRow({ task, onCycle, onEdit, onDelete, isManager }: TaskRowProps) {
           )}
           {task.relatedProject && (
             <Link href={`/projects/${task.relatedProject.id}`} className="text-xs text-indigo-600 hover:underline truncate">
-              Order: {task.relatedProject.name}
+              {tr("Order: {name}", { name: task.relatedProject.name })}
             </Link>
           )}
           {task.relatedProspect && (
-            <span className="text-xs text-gray-400 truncate">Business: {task.relatedProspect.name}</span>
+            <span className="text-xs text-gray-400 truncate">{tr("Business: {name}", { name: task.relatedProspect.name })}</span>
           )}
           {task.relatedLead && (
-            <span className="text-xs text-gray-400 truncate">Lead: {task.relatedLead.name}</span>
+            <span className="text-xs text-gray-400 truncate">{tr("Lead: {name}", { name: task.relatedLead.name })}</span>
           )}
           {task.relatedDeal && (
-            <span className="text-xs text-gray-400 truncate">Deal: {task.relatedDeal.name}</span>
+            <span className="text-xs text-gray-400 truncate">{tr("Deal: {name}", { name: task.relatedDeal.name })}</span>
           )}
         </div>
       </div>
@@ -153,6 +155,7 @@ function TaskRow({ task, onCycle, onEdit, onDelete, isManager }: TaskRowProps) {
 }
 
 export function TasksList() {
+  useLang();
   const { isManager } = useAuth();
   const [tasks, setTasks] = useState<Task[]>([]);
   const [filter, setFilter] = useState<TaskStatus | "all">("all");
@@ -224,9 +227,9 @@ export function TasksList() {
                   : "bg-white text-gray-600 border border-gray-200 hover:bg-gray-50"
               }`}
             >
-              {tab.label}
+              {tr(tab.label)}
               <span
-                className={`ml-1.5 px-1.5 py-0.5 rounded-full text-[10px] ${
+                className={`ms-1.5 px-1.5 py-0.5 rounded-full text-[10px] ${
                   filter === tab.value ? "bg-white/20 text-white" : "bg-gray-100 text-gray-500"
                 }`}
               >
@@ -242,7 +245,7 @@ export function TasksList() {
             className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 text-white rounded-xl text-sm font-medium hover:bg-indigo-700 transition-colors"
           >
             <Plus className="w-4 h-4" />
-            Add Task
+            {tr("Add Task")}
           </button>
         )}
       </div>
@@ -267,9 +270,9 @@ export function TasksList() {
             <div className="w-12 h-12 rounded-full bg-gray-100 flex items-center justify-center mb-3">
               <ClipboardList className="w-5 h-5 text-gray-400" />
             </div>
-            <p className="text-sm font-medium text-gray-700">No tasks found</p>
+            <p className="text-sm font-medium text-gray-700">{tr("No tasks found")}</p>
             <p className="text-xs text-gray-400 mt-1">
-              {filter !== "all" ? "Try a different filter." : "Add your first task to stay on track."}
+              {filter !== "all" ? tr("Try a different filter.") : tr("Add your first task to stay on track.")}
             </p>
           </div>
         )}
@@ -300,23 +303,23 @@ export function TasksList() {
           onClick={(e) => { if (e.target === e.currentTarget) setDeleteTask(null); }}
         >
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 space-y-4">
-            <h2 className="text-sm font-semibold text-gray-900">Delete Task</h2>
+            <h2 className="text-sm font-semibold text-gray-900">{tr("Delete Task")}</h2>
             <p className="text-sm text-gray-600">
-              Are you sure you want to delete <span className="font-medium text-gray-900">&ldquo;{deleteTask.title}&rdquo;</span>? This cannot be undone.
+              {trNodes("Delete {name}? This cannot be undone.", { name: <span className="font-medium text-gray-900">&ldquo;{deleteTask.title}&rdquo;</span> })}
             </p>
             <div className="flex justify-end gap-2">
               <button
                 onClick={() => setDeleteTask(null)}
                 className="px-4 py-2 rounded-xl text-sm font-medium text-gray-600 border border-gray-200 hover:bg-gray-50 transition-colors"
               >
-                Cancel
+                {tr("Cancel")}
               </button>
               <button
                 onClick={handleDeleteConfirm}
                 disabled={deleting}
                 className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-medium transition-colors disabled:opacity-60"
               >
-                {deleting ? "Deleting…" : "Delete"}
+                {deleting ? tr("Deleting…") : tr("Delete")}
               </button>
             </div>
           </div>

@@ -23,29 +23,32 @@ import {
   Tags,
   UserSearch,
 } from "lucide-react";
+import { msg, tr, useLang } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth-context";
+import { LanguageSwitcher } from "@/components/layout/LanguageSwitcher";
 import { useSidebar } from "@/components/layout/sidebar-context";
 
 const navItems = [
-  { href: "/today", label: "Today", icon: CalendarCheck },
-  { href: "/inbox", label: "Inbox", icon: Inbox },
-  { href: "/boards", label: "Diagrams", icon: Workflow },
-  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/projects", label: "Orders", icon: Briefcase },
-  { href: "/leads", label: "Clients", icon: Users },
-  { href: "/find-work", label: "Find work", icon: Search },
-  { href: "/find-job", label: "Find job", icon: UserSearch },
-  { href: "/prospects", label: "Prospects", icon: Store },
-  { href: "/prospects/demos", label: "Demos", icon: MonitorSmartphone },
-  { href: "/prices", label: "Price list", icon: Tags },
-  { href: "/discussions", label: "Discussions", icon: MessagesSquare },
-  { href: "/tasks", label: "Tasks", icon: CheckSquare },
-  { href: "/reports", label: "Income", icon: BarChart3 },
-  { href: "/users", label: "Users", icon: UserCog, adminOnly: true },
-  { href: "/settings", label: "Settings", icon: Settings },
+  { href: "/today", label: msg("Today"), icon: CalendarCheck },
+  { href: "/inbox", label: msg("Inbox"), icon: Inbox },
+  { href: "/boards", label: msg("Diagrams"), icon: Workflow },
+  { href: "/dashboard", label: msg("Dashboard"), icon: LayoutDashboard },
+  { href: "/projects", label: msg("Orders"), icon: Briefcase },
+  { href: "/leads", label: msg("Clients"), icon: Users },
+  { href: "/find-work", label: msg("Find work"), icon: Search },
+  { href: "/find-job", label: msg("Find job"), icon: UserSearch },
+  { href: "/prospects", label: msg("Prospects"), icon: Store },
+  { href: "/prospects/demos", label: msg("Demos"), icon: MonitorSmartphone },
+  { href: "/prices", label: msg("Price list"), icon: Tags },
+  { href: "/discussions", label: msg("Discussions"), icon: MessagesSquare },
+  { href: "/tasks", label: msg("Tasks"), icon: CheckSquare },
+  { href: "/reports", label: msg("Income"), icon: BarChart3 },
+  { href: "/users", label: msg("Users"), icon: UserCog, adminOnly: true },
+  { href: "/settings", label: msg("Settings"), icon: Settings },
 ];
 
 export function Sidebar() {
+  useLang();
   const pathname = usePathname();
   const router = useRouter();
   const { user, logout, isAdmin } = useAuth();
@@ -62,19 +65,19 @@ export function Sidebar() {
     <>
     {/* Mobile backdrop */}
     {open && <div className="fixed inset-0 z-40 bg-black/40 md:hidden" onClick={close} aria-hidden />}
-    <aside className={`fixed inset-y-0 left-0 z-50 flex flex-col w-64 md:w-60 shrink-0 h-full bg-slate-900 text-slate-300 transition-transform duration-200 md:static md:translate-x-0 ${
-      open ? "translate-x-0" : "-translate-x-full"
+    <aside className={`fixed inset-y-0 start-0 z-50 flex flex-col w-64 md:w-60 shrink-0 h-full bg-slate-900 text-slate-300 transition-transform duration-200 md:static md:translate-x-0 ${
+      open ? "translate-x-0" : "max-md:-translate-x-full max-md:rtl:translate-x-full"
     }`}>
       {/* Logo */}
       <div className="flex items-center gap-2.5 px-5 h-16 border-b border-slate-800">
-        <Link href="/today" onClick={close} title="Go to Today"
+        <Link href="/today" onClick={close} title={tr("Go to Today")}
           className="flex items-center gap-2.5 -mx-1.5 px-1.5 py-1 rounded-lg hover:bg-slate-800 transition-colors">
           <span className="flex items-center justify-center w-8 h-8 rounded-lg bg-indigo-500">
             <Zap className="w-4 h-4 text-white" />
           </span>
           <span className="text-white font-semibold text-[15px] tracking-tight">Smart CRM</span>
         </Link>
-        <button onClick={close} aria-label="Close menu" className="md:hidden ml-auto p-1.5 rounded-lg text-slate-400 hover:bg-slate-800">
+        <button onClick={close} aria-label={tr("Close menu")} className="md:hidden ms-auto p-1.5 rounded-lg text-slate-400 hover:bg-slate-800">
           <X className="w-4 h-4" />
         </button>
       </div>
@@ -97,7 +100,7 @@ export function Sidebar() {
               }`}
             >
               <Icon className="w-4 h-4 shrink-0" />
-              {label}
+              {tr(label)}
             </Link>
           );
         })}
@@ -105,6 +108,7 @@ export function Sidebar() {
 
       {/* User + Sign out */}
       <div className="px-3 py-4 border-t border-slate-800 space-y-1">
+        <LanguageSwitcher dark className="mx-3 mb-2" />
         {user && (
           <div className="flex items-center gap-3 px-3 py-2">
             <div className="w-7 h-7 rounded-full bg-indigo-500/30 flex items-center justify-center text-xs font-semibold text-indigo-300 shrink-0">
@@ -117,7 +121,7 @@ export function Sidebar() {
             </div>
             <div className="overflow-hidden">
               <p className="text-xs font-medium text-slate-200 truncate">{user.fullName}</p>
-              <p className="text-[11px] text-slate-500 truncate">{user.role}</p>
+              <p className="text-[11px] text-slate-500 truncate">{tr(user.role)}</p>
             </div>
           </div>
         )}
@@ -126,7 +130,7 @@ export function Sidebar() {
           className="flex items-center gap-3 px-3 py-2.5 w-full rounded-lg text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-slate-200 transition-colors"
         >
           <LogOut className="w-4 h-4" />
-          Sign out
+          {tr("Sign out")}
         </button>
       </div>
     </aside>

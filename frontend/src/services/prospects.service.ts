@@ -1,3 +1,4 @@
+import { msg } from "@/lib/i18n";
 import api from "@/lib/axios";
 
 export type ProspectStatus = "Found" | "Researched" | "Contacted" | "Replied" | "Meeting" | "Proposal" | "Won" | "Lost";
@@ -469,7 +470,7 @@ export interface BusinessTrait {
   points?: number | null;
 }
 
-export const TRAIT_KIND_LABEL: Record<TraitKind, string> = { yes_no: "Yes / no", number: "Number", text: "Text", choice: "Choice" };
+export const TRAIT_KIND_LABEL: Record<TraitKind, string> = { yes_no: msg("Yes / no"), number: msg("Number"), text: msg("Text"), choice: msg("Choice") };
 
 export const prospectTraitsService = {
   async list(): Promise<ProspectTrait[]> {

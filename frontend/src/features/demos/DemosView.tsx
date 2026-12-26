@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Copy, ExternalLink, Eye, EyeOff, Link2, Loader2, MonitorSmartphone, Pencil, Plus, Trash2 } from "lucide-react";
+import { tr, useLang } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth-context";
 import { apiError } from "@/services/projects.service";
 import { demosService, type Demo, type SaveDemo } from "@/services/demos.service";
@@ -15,6 +16,7 @@ type Draft = { id?: string; oldSlug?: string; body: SaveDemo };
 
 /** Example pages of invented businesses, group by group: make, change, publish, and copy the link to show. */
 export function DemosView() {
+  useLang();
   const { isManager } = useAuth();
   const [groups, setGroups] = useState<ProspectGroup[]>([]);
   const [demos, setDemos] = useState<Demo[] | null>(null);
@@ -26,7 +28,7 @@ export function DemosView() {
   useEffect(() => {
     Promise.all([prospectGroupsService.list(), demosService.list()])
       .then(([g, d]) => { setGroups(g); setDemos(d); })
-      .catch((e) => setError(apiError(e, "Could not load the demos.")));
+      .catch((e) => setError(apiError(e, tr("Could not load the demos."))));
   }, []);
 
   /** Saves, then has the public page (old and new address) read the new version. Throws what went wrong. */
@@ -48,7 +50,7 @@ export function DemosView() {
     try {
       await action();
     } catch (e) {
-      setError(apiError(e, "Could not save the demo."));
+      setError(apiError(e, tr("Could not save the demo.")));
     } finally {
       setBusy(null);
     }
@@ -65,7 +67,7 @@ export function DemosView() {
 
   const ids = new Set(demos?.map((d) => d.groupId ?? "any"));
   const sections = [
-    { key: "any", name: "For any business" },
+    { key: "any", name: tr("For any business") },
     ...groups.filter((g) => g.isActive || ids.has(g.id)).map((g) => ({ key: g.id, name: g.name })),
   ].sort((a, b) => Number(ids.has(b.key)) - Number(ids.has(a.key))); // what exists comes before the empty groups
   const btn = "inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs text-gray-600 hover:bg-gray-100 disabled:opacity-60";
@@ -73,13 +75,12 @@ export function DemosView() {
   return (
     <div className="max-w-5xl space-y-4">
       <Link href="/prospects" className="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-indigo-600">
-        <ArrowLeft className="h-4 w-4" /> Prospects
+        <ArrowLeft className="rtl:-scale-x-100 h-4 w-4" /> {tr("Prospects")}
       </Link>
       <div className="space-y-1 rounded-xl border border-gray-100 bg-white p-4">
-        <h2 className="inline-flex items-center gap-2 text-base font-semibold text-gray-900"><MonitorSmartphone className="h-5 w-5 text-indigo-500" /> Demos</h2>
+        <h2 className="inline-flex items-center gap-2 text-base font-semibold text-gray-900"><MonitorSmartphone className="h-5 w-5 text-indigo-500" /> {tr("Demos")}</h2>
         <p className="text-sm text-gray-600">
-          Example pages of invented businesses, one or more for each group. Show the link to a real business so that it sees what it could have.
-          Anyone with the link can open a published demo; a hidden one opens for nobody. Assistants prepare demos hidden: only you publish.
+          {tr("Example pages of invented businesses, one or more for each group. Show the link to a real business so that it sees what it could have. Anyone with the link can open a published demo; a hidden one opens for nobody. Assistants prepare demos hidden: only you publish.")}
         </p>
       </div>
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
@@ -104,36 +105,36 @@ export function DemosView() {
                 <h3 className="text-sm font-semibold text-gray-900" dir="auto">{s.name}</h3>
                 {items.length > 0 && (
                   <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${look.badge}`}>
-                    {published > 0 ? `${published} ${published === 1 ? "demo" : "demos"} to show` : `${items.length} hidden`}
+                    {published > 0 ? tr("{n} demo to show|{n} demos to show", { n: published }) : tr("{n} hidden", { n: items.length })}
                   </span>
                 )}
               </div>
               {isManager && (
                 <button onClick={() => setChoosing(choosing === s.key ? null : s.key)} aria-expanded={choosing === s.key}
                   className="inline-flex items-center gap-1 rounded-lg border border-dashed border-gray-300 px-3 py-1.5 text-xs text-gray-700 hover:bg-gray-50">
-                  <Plus className="h-3.5 w-3.5" /> Add demo
+                  <Plus className="h-3.5 w-3.5" /> {tr("Add demo")}
                 </button>
               )}
             </div>
             {choosing === s.key && (
               <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-gray-50 p-3 text-xs">
-                <span className="text-gray-600">Start from:</span>
+                <span className="text-gray-600">{tr("Start from:")}</span>
                 {STARTERS.map((x) => (
                   <button key={x.key} onClick={() => start(x.name, x.slug, x.content)} className="rounded-lg bg-indigo-600 px-3 py-1.5 text-white hover:bg-indigo-700">{x.name}</button>
                 ))}
-                <button onClick={() => start("", "", EMPTY_DEMO)} className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-gray-700 hover:bg-gray-100">Empty page</button>
+                <button onClick={() => start("", "", EMPTY_DEMO)} className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-gray-700 hover:bg-gray-100">{tr("Empty page")}</button>
               </div>
             )}
-            {items.length === 0 && choosing !== s.key && <p className="mt-1 text-sm text-gray-400">No demos yet.</p>}
+            {items.length === 0 && choosing !== s.key && <p className="mt-1 text-sm text-gray-400">{tr("No demos yet.")}</p>}
             <div className="divide-y divide-gray-100">
               {items.map((d) => (
                 <div key={d.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-3">
                   <div className="min-w-0 flex-1 basis-56">
                     <p className="flex items-center gap-2 text-sm font-medium text-gray-900">
                       <span className="truncate" dir="auto">{d.title}</span>
-                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${d.isPublished ? "bg-emerald-50 text-emerald-800" : "bg-gray-100 text-gray-600"}`}>{d.isPublished ? "Published" : "Hidden"}</span>
+                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${d.isPublished ? "bg-emerald-50 text-emerald-800" : "bg-gray-100 text-gray-600"}`}>{d.isPublished ? tr("Published") : tr("Hidden")}</span>
                     </p>
-                    <p className="truncate text-xs text-gray-500">/demo/{d.slug}</p>
+                    <p className="truncate text-xs text-gray-500">{tr("/demo/{slug}", { slug: d.slug })}</p>
                   </div>
                   <div className="flex flex-wrap items-center">
                     {busy === d.id && <Loader2 className="h-3.5 w-3.5 animate-spin text-gray-400" />}
@@ -142,14 +143,14 @@ export function DemosView() {
                       <>
                         <button className={btn} disabled={busy !== null}
                           onClick={() => run(d.id, () => save({ id: d.id, body: { ...bodyOf(d), isPublished: !d.isPublished } }))}>
-                          {d.isPublished ? <><EyeOff className="h-3.5 w-3.5" /> Hide</> : <><Eye className="h-3.5 w-3.5" /> Publish</>}
+                          {d.isPublished ? <><EyeOff className="h-3.5 w-3.5" /> {tr("Hide")}</> : <><Eye className="h-3.5 w-3.5" /> {tr("Publish")}</>}
                         </button>
-                        <button className={btn} disabled={busy !== null} onClick={() => setDraft({ id: d.id, oldSlug: d.slug, body: bodyOf(d) })}><Pencil className="h-3.5 w-3.5" /> Edit</button>
-                        <button className={btn} disabled={busy !== null} title="A hidden copy, for this or another group"
-                          onClick={() => setDraft({ body: { ...bodyOf(d), title: `${d.title} (copy)`.slice(0, 100), slug: "", isPublished: false } })}><Copy className="h-3.5 w-3.5" /> Copy</button>
-                        <button className={`${btn} hover:!bg-red-50 hover:text-red-600`} disabled={busy !== null} aria-label={`Delete ${d.title}`}
+                        <button className={btn} disabled={busy !== null} onClick={() => setDraft({ id: d.id, oldSlug: d.slug, body: bodyOf(d) })}><Pencil className="h-3.5 w-3.5" /> {tr("Edit")}</button>
+                        <button className={btn} disabled={busy !== null} title={tr("A hidden copy, for this or another group")}
+                          onClick={() => setDraft({ body: { ...bodyOf(d), title: tr("{title} (copy)", { title: d.title }).slice(0, 100), slug: "", isPublished: false } })}><Copy className="h-3.5 w-3.5" /> {tr("Copy")}</button>
+                        <button className={`${btn} hover:!bg-red-50 hover:text-red-600`} disabled={busy !== null} aria-label={tr("Delete {title}", { title: d.title })}
                           onClick={() => {
-                            if (!window.confirm(`Delete the demo "${d.title}"? Its link stops working for everyone who has it.`)) return;
+                            if (!window.confirm(tr("Delete the demo \"{title}\"? Its link stops working for everyone who has it.", { title: d.title }))) return;
                             run(d.id, async () => { await demosService.remove(d.id); await refresh(d.slug); setDemos(await demosService.list()); });
                           }}><Trash2 className="h-3.5 w-3.5" /></button>
                       </>
@@ -167,21 +168,22 @@ export function DemosView() {
 
 /** Open a published demo and copy its link. */
 export function DemoLinks({ slug, className }: { slug: string; className: string }) {
+  useLang();
   const [copied, setCopied] = useState("");
   async function copy() {
-    const url = `${window.location.origin}/demo/${slug}`;
+    const url = tr("{origin}/demo/{slug}", { origin: window.location.origin, slug });
     try {
       await navigator.clipboard.writeText(url);
-      setCopied("Copied");
+      setCopied(tr("Copied"));
       setTimeout(() => setCopied(""), 2000);
     } catch {
-      window.prompt("Copy the link:", url);
+      window.prompt(`${tr("Copy the link")}:`, url);
     }
   }
   return (
     <>
-      <a href={`/demo/${slug}`} target="_blank" rel="noreferrer" className={className}><ExternalLink className="h-3.5 w-3.5" /> Open</a>
-      <button type="button" onClick={copy} className={className}><Link2 className="h-3.5 w-3.5" /> {copied || "Copy link"}</button>
+      <a href={`/demo/${slug}`} target="_blank" rel="noreferrer" className={className}><ExternalLink className="h-3.5 w-3.5" /> {tr("Open")}</a>
+      <button type="button" onClick={copy} className={className}><Link2 className="h-3.5 w-3.5" /> {copied || tr("Copy link")}</button>
     </>
   );
 }

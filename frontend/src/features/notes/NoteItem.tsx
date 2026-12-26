@@ -5,6 +5,8 @@ import Link from "next/link";
 import {
   Archive, ArchiveRestore, Bot, FolderInput, Inbox, Loader2, Mic, Pencil, RotateCw, Send, Store, Tag, Trash2,
 } from "lucide-react";
+import { tr, useLang } from "@/lib/i18n";
+import { trServer } from "@/lib/serverText";
 import { notesService, type Note } from "@/services/notes.service";
 import { prospectsService, type Prospect } from "@/services/prospects.service";
 import { apiError } from "@/services/projects.service";
@@ -30,6 +32,7 @@ function duration(seconds?: number | null) {
 
 /** One note: text (editable), where it came from, the voice state, where it is filed and what can be done with it. */
 export function NoteItem({ note: n, topics, onChanged, hideBusiness }: Props) {
+  useLang();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(n.text);
   const [filing, setFiling] = useState(false);
@@ -43,7 +46,7 @@ export function NoteItem({ note: n, topics, onChanged, hideBusiness }: Props) {
       onChanged(await action());
       return true;
     } catch (e) {
-      setError(apiError(e, "Could not save."));
+      setError(apiError(e, tr("Could not save.")));
       return false;
     } finally {
       setBusy(false);
@@ -57,28 +60,28 @@ export function NoteItem({ note: n, topics, onChanged, hideBusiness }: Props) {
     <li className={`bg-white border rounded-xl px-4 py-3 space-y-2 ${n.isArchived ? "border-gray-100 opacity-75" : "border-gray-100"}`}>
       <div className="flex flex-wrap items-center gap-1.5 text-xs text-gray-500">
         <span className="font-medium text-gray-700">{israelDateTime(n.createdAt)}</span>
-        {n.source === "Telegram" && <span className="inline-flex items-center gap-0.5" title="Sent to the Telegram bot"><Send className="w-3 h-3" /> Telegram</span>}
-        {n.source === "Assistant" && <span className="inline-flex items-center gap-0.5" title="Added by an AI assistant (Settings → AI assistants)"><Bot className="w-3 h-3" /> Assistant</span>}
-        {voice && <span className="inline-flex items-center gap-0.5" title="Voice message to the Telegram bot"><Mic className="w-3 h-3" /> Voice {duration(n.voiceSeconds)}</span>}
+        {n.source === "Telegram" && <span className="inline-flex items-center gap-0.5" title={tr("Sent to the Telegram bot")}><Send className="rtl:-scale-x-100 w-3 h-3" /> {tr("Telegram")}</span>}
+        {n.source === "Assistant" && <span className="inline-flex items-center gap-0.5" title={tr("Added by an AI assistant (Settings → AI assistants)")}><Bot className="w-3 h-3" /> {tr("Assistant")}</span>}
+        {voice && <span className="inline-flex items-center gap-0.5" title={tr("Voice message to the Telegram bot")}><Mic className="w-3 h-3" /> {tr("Voice {voiceSeconds}", { voiceSeconds: duration(n.voiceSeconds) })}</span>}
         {!hideBusiness && n.prospectId && (
           <Link href={`/prospects/${n.prospectId}`} className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 hover:bg-emerald-100">
-            <Store className="w-3 h-3" /> {n.prospectName ?? "Business"}
+            <Store className="w-3 h-3" /> {n.prospectName ?? tr("Business")}
           </Link>
         )}
         {n.topic && <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700"><Tag className="w-3 h-3" /> {n.topic}</span>}
-        {n.isArchived && <span className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">Archived</span>}
+        {n.isArchived && <span className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">{tr("Archived")}</span>}
       </div>
 
       {waiting && (
         <p className="inline-flex items-center gap-1.5 text-sm text-gray-500">
-          <Loader2 className="w-3.5 h-3.5 animate-spin" /> Turning the voice message into text…
+          <Loader2 className="w-3.5 h-3.5 animate-spin" /> {tr("Turning the voice message into text…")}
         </p>
       )}
       {n.voiceState === "Failed" && (
         <div className="flex flex-wrap items-center gap-2 text-xs text-amber-800 bg-amber-50 rounded-lg px-2.5 py-1.5">
-          <span>Not turned into text{n.voiceError ? `: ${n.voiceError}` : ""}. The voice is still in your Telegram chat with the bot.</span>
+          <span>{tr("Not turned into text{x}. The voice is still in your Telegram chat with the bot.", { x: n.voiceError ? `: ${trServer(n.voiceError)}` : "" })}</span>
           <button disabled={busy} onClick={() => act(() => notesService.transcribe(n.id))} className="inline-flex items-center gap-1 font-medium text-amber-900 hover:underline">
-            <RotateCw className="w-3 h-3" /> Try again
+            <RotateCw className="w-3 h-3" /> {tr("Try again")}
           </button>
         </div>
       )}
@@ -89,8 +92,8 @@ export function NoteItem({ note: n, topics, onChanged, hideBusiness }: Props) {
           <div className="flex gap-2">
             <button disabled={busy} onClick={async () => {
               if (await act(() => notesService.update(n.id, { text: text.trim(), prospectId: n.prospectId, topic: n.topic }))) setEditing(false);
-            }} className="px-3 py-1.5 text-xs rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-60">Save</button>
-            <button onClick={() => { setEditing(false); setText(n.text); }} className="px-3 py-1.5 text-xs rounded-lg text-gray-600 hover:bg-gray-100">Cancel</button>
+            }} className="px-3 py-1.5 text-xs rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-60">{tr("Save")}</button>
+            <button onClick={() => { setEditing(false); setText(n.text); }} className="px-3 py-1.5 text-xs rounded-lg text-gray-600 hover:bg-gray-100">{tr("Cancel")}</button>
           </div>
         </div>
       ) : (
@@ -107,35 +110,35 @@ export function NoteItem({ note: n, topics, onChanged, hideBusiness }: Props) {
       {error && <p className="text-xs text-red-700">{error}</p>}
 
       {!editing && !filing && (
-        <div className="flex flex-wrap items-center gap-1 -ml-2">
+        <div className="flex flex-wrap items-center gap-1 -ms-2">
           {!n.isArchived && (
             <button onClick={() => setFiling(true)} className={`${smallBtn} text-indigo-700 hover:bg-indigo-50 hover:text-indigo-800`}>
-              <FolderInput className="w-3.5 h-3.5" /> {n.inInbox ? "File under…" : "Move…"}
+              <FolderInput className="w-3.5 h-3.5" /> {n.inInbox ? tr("File under…") : tr("Move…")}
             </button>
           )}
           {!n.isArchived && !n.inInbox && (
             <button disabled={busy} onClick={() => act(() => notesService.update(n.id, { text: n.text, prospectId: null, topic: null }))} className={smallBtn}>
-              <Inbox className="w-3.5 h-3.5" /> Back to Inbox
+              <Inbox className="w-3.5 h-3.5" /> {tr("Back to Inbox")}
             </button>
           )}
           {!waiting && (
             <button onClick={() => { setText(n.text); setEditing(true); }} className={smallBtn}>
-              <Pencil className="w-3.5 h-3.5" /> Edit
+              <Pencil className="w-3.5 h-3.5" /> {tr("Edit")}
             </button>
           )}
           {n.isArchived ? (
             <button disabled={busy} onClick={() => act(() => notesService.unarchive(n.id))} className={smallBtn}>
-              <ArchiveRestore className="w-3.5 h-3.5" /> Restore
+              <ArchiveRestore className="w-3.5 h-3.5" /> {tr("Restore")}
             </button>
           ) : (
-            <button disabled={busy} onClick={() => act(() => notesService.archive(n.id))} className={smallBtn} title="Dealt with: out of the lists, kept in Archive">
-              <Archive className="w-3.5 h-3.5" /> Archive
+            <button disabled={busy} onClick={() => act(() => notesService.archive(n.id))} className={smallBtn} title={tr("Dealt with: out of the lists, kept in Archive")}>
+              <Archive className="w-3.5 h-3.5" /> {tr("Archive")}
             </button>
           )}
           <button disabled={busy} onClick={() => {
-            if (window.confirm("Delete this note for good? It cannot be brought back.")) act(async () => { await notesService.remove(n.id); return null; });
-          }} className={`${smallBtn} ml-auto hover:text-red-700 hover:bg-red-50`}>
-            <Trash2 className="w-3.5 h-3.5" /> Delete
+            if (window.confirm(tr("Delete this note for good? It cannot be brought back."))) act(async () => { await notesService.remove(n.id); return null; });
+          }} className={`${smallBtn} ms-auto hover:text-red-700 hover:bg-red-50`}>
+            <Trash2 className="w-3.5 h-3.5" /> {tr("Delete")}
           </button>
         </div>
       )}
@@ -148,6 +151,7 @@ function FilePanel({ note, topics, busy, onCancel, onSave }: {
   note: Note; topics: string[]; busy: boolean; onCancel: () => void;
   onSave: (prospectId: string | null, topic: string | null) => void;
 }) {
+  useLang();
   const [kind, setKind] = useState<"business" | "topic">(note.prospectId ? "business" : "topic");
   const [topic, setTopic] = useState(note.topic ?? "");
   const [q, setQ] = useState("");
@@ -171,7 +175,7 @@ function FilePanel({ note, topics, busy, onCancel, onSave }: {
 
   return (
     <div className="border border-indigo-100 bg-indigo-50/40 rounded-lg p-3 space-y-2">
-      <div className="flex gap-1">{tab("topic", "Topic")}{tab("business", "Business")}</div>
+      <div className="flex gap-1">{tab("topic", tr("Topic"))}{tab("business", tr("Business"))}</div>
       {kind === "topic" ? (
         <form onSubmit={(e) => { e.preventDefault(); if (topic.trim()) onSave(null, topic.trim()); }} className="space-y-2">
           {topics.length > 0 && (
@@ -184,22 +188,22 @@ function FilePanel({ note, topics, busy, onCancel, onSave }: {
           )}
           <div className="flex gap-2">
             <input autoFocus maxLength={100} className={input} value={topic} onChange={(e) => setTopic(e.target.value)}
-              placeholder={topics.length ? "Or a new topic" : "A topic, e.g. Dental clinics, Learning, Ideas"} />
-            <button type="submit" disabled={busy || !topic.trim()} className="px-3 py-1.5 text-xs rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-60">Save</button>
+              placeholder={topics.length ? tr("Or a new topic") : tr("A topic, e.g. Dental clinics, Learning, Ideas")} />
+            <button type="submit" disabled={busy || !topic.trim()} className="px-3 py-1.5 text-xs rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-60">{tr("Save")}</button>
           </div>
         </form>
       ) : (
         <div className="space-y-1.5">
           <input autoFocus className={input} value={q} onChange={(e) => { setQ(e.target.value); if (e.target.value.trim().length < 2) setFound(null); }}
-            placeholder="Business name (from Prospects)" />
+            placeholder={tr("Business name (from Prospects)")} />
           {found !== null && (found.length === 0 ? (
-            <p className="text-xs text-gray-500">No business with that name. Add it in Prospects first.</p>
+            <p className="text-xs text-gray-500">{tr("No business with that name. Add it in Prospects first.")}</p>
           ) : (
             <ul className="bg-white border border-gray-100 rounded-lg divide-y divide-gray-50">
               {found.map((p) => (
                 <li key={p.id}>
                   <button type="button" disabled={busy} onClick={() => onSave(p.id, null)}
-                    className="w-full text-left px-3 py-1.5 text-sm hover:bg-indigo-50">
+                    className="w-full text-start px-3 py-1.5 text-sm hover:bg-indigo-50">
                     {p.name}<span className="text-xs text-gray-500">{p.city ? ` · ${p.city}` : ""}{p.groupName ? ` · ${p.groupName}` : ""}</span>
                   </button>
                 </li>
@@ -208,13 +212,14 @@ function FilePanel({ note, topics, busy, onCancel, onSave }: {
           ))}
         </div>
       )}
-      <button type="button" onClick={onCancel} className="px-2 py-1 text-xs rounded-lg text-gray-600 hover:bg-gray-100">Cancel</button>
+      <button type="button" onClick={onCancel} className="px-2 py-1 text-xs rounded-lg text-gray-600 hover:bg-gray-100">{tr("Cancel")}</button>
     </div>
   );
 }
 
 /** A box to write a note quickly. Ctrl+Enter saves. */
 export function QuickNote({ prospectId, placeholder, onSaved }: { prospectId?: string; placeholder: string; onSaved: (n: Note) => void }) {
+  useLang();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -227,7 +232,7 @@ export function QuickNote({ prospectId, placeholder, onSaved }: { prospectId?: s
       onSaved(await notesService.create({ text: text.trim(), prospectId: prospectId ?? null }));
       setText("");
     } catch (e) {
-      setError(apiError(e, "Could not save the note."));
+      setError(apiError(e, tr("Could not save the note.")));
     } finally {
       setBusy(false);
     }
@@ -240,9 +245,9 @@ export function QuickNote({ prospectId, placeholder, onSaved }: { prospectId?: s
       <div className="flex items-center gap-2">
         <button type="submit" disabled={busy || !text.trim()}
           className="inline-flex items-center gap-1 px-3 py-1.5 text-xs rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-60">
-          {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />} Save note
+          {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />} {tr("Save note")}
         </button>
-        <span className="text-xs text-gray-400">Ctrl+Enter</span>
+        <span className="text-xs text-gray-400">{tr("Ctrl+Enter")}</span>
         {error && <span className="text-xs text-red-700">{error}</span>}
       </div>
     </form>

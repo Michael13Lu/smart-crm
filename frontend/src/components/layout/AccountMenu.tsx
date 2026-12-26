@@ -4,10 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { LogOut, Settings, UserCog } from "lucide-react";
+import { tr, useLang } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth-context";
 
 /** Avatar in the header: who is signed in, quick links and sign out. */
 export function AccountMenu() {
+  useLang();
   const { user, logout, isAdmin } = useAuth();
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -38,34 +40,34 @@ export function AccountMenu() {
 
   return (
     <div ref={ref} className="relative">
-      <button onClick={() => setOpen((o) => !o)} aria-label="Account menu" aria-expanded={open}
-        className="flex items-center gap-2.5 p-0.5 md:pr-2 rounded-full md:rounded-xl hover:bg-gray-100 transition-colors">
+      <button onClick={() => setOpen((o) => !o)} aria-label={tr("Account menu")} aria-expanded={open}
+        className="flex items-center gap-2.5 p-0.5 md:pe-2 rounded-full md:rounded-xl hover:bg-gray-100 transition-colors">
         <span className="w-8 h-8 rounded-full bg-indigo-100 flex items-center justify-center">
           <span className="text-xs font-semibold text-indigo-700">{initials}</span>
         </span>
-        <span className="hidden md:block text-left">
+        <span className="hidden md:block text-start">
           <span className="block text-sm font-medium text-gray-900 leading-none">{user.fullName}</span>
-          <span className="block text-xs text-gray-500 mt-0.5">{user.role}</span>
+          <span className="block text-xs text-gray-500 mt-0.5">{tr(user.role)}</span>
         </span>
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full mt-2 z-50 w-64 max-w-[calc(100vw-1.5rem)] bg-white rounded-xl border border-gray-200 shadow-lg p-1.5">
+        <div className="absolute end-0 top-full mt-2 z-50 w-64 max-w-[calc(100vw-1.5rem)] bg-white rounded-xl border border-gray-200 shadow-lg p-1.5">
           <div className="px-3 py-2.5 border-b border-gray-100 mb-1">
             <p className="text-sm font-medium text-gray-900 truncate">{user.fullName}</p>
             <p className="text-xs text-gray-500 truncate">{user.email}</p>
-            <span className="inline-block mt-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700">{user.role}</span>
+            <span className="inline-block mt-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700">{tr(user.role)}</span>
           </div>
           <Link href="/settings" onClick={() => setOpen(false)} className={item}>
-            <Settings className="w-4 h-4 text-gray-400" /> Settings
+            <Settings className="w-4 h-4 text-gray-400" /> {tr("Settings")}
           </Link>
           {isAdmin && (
             <Link href="/users" onClick={() => setOpen(false)} className={item}>
-              <UserCog className="w-4 h-4 text-gray-400" /> Users
+              <UserCog className="w-4 h-4 text-gray-400" /> {tr("Users")}
             </Link>
           )}
           <button onClick={signOut} className={`${item} text-red-600 hover:bg-red-50`}>
-            <LogOut className="w-4 h-4" /> Sign out
+            <LogOut className="w-4 h-4" /> {tr("Sign out")}
           </button>
         </div>
       )}

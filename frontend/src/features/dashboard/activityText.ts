@@ -1,22 +1,24 @@
+import { trServer } from "@/lib/serverText";
 import { statusLabel } from "@/features/projects/constants";
 import type { ProjectStatus } from "@/types";
+import { msg, tr } from "@/lib/i18n";
 
 /** Journal entry types as the API writes them in "Logged {type}". */
 const LOGGED: Record<string, string> = {
-  WorkReport: "logged work",
-  Meeting: "logged a call or meeting",
-  ClientMessage: "logged a client message",
-  ChangeRequest: "logged a change request",
-  Note: "added a note",
-  Question: "logged a question",
+  WorkReport: msg("logged work"),
+  Meeting: msg("logged a call or meeting"),
+  ClientMessage: msg("logged a client message"),
+  ChangeRequest: msg("logged a change request"),
+  Note: msg("added a note"),
+  Question: msg("logged a question"),
 };
 
 /** Actions whose stored wording talks about "projects" while the app says "orders". */
 const FIXED: Record<string, string> = {
-  "Created project": "created an order",
-  "Created project from client search": "created an order from Find work",
-  "Updated project": "updated the order",
-  "Deleted project": "deleted an order",
+  "Created project": msg("created an order"),
+  "Created project from client search": msg("created an order from Find work"),
+  "Updated project": msg("updated the order"),
+  "Deleted project": msg("deleted an order"),
 };
 
 /**
@@ -25,10 +27,11 @@ const FIXED: Record<string, string> = {
  */
 export function activityText(action: string): string {
   const moved = /^Moved project to (\w+)$/.exec(action);
-  if (moved) return `moved the order to “${statusLabel(moved[1] as ProjectStatus)}”`;
+  if (moved) return tr("moved the order to “{status}”", { status: statusLabel(moved[1] as ProjectStatus) });
   const logged = /^Logged (\w+)$/.exec(action);
-  if (logged && LOGGED[logged[1]]) return LOGGED[logged[1]];
+  if (logged && LOGGED[logged[1]]) return tr(LOGGED[logged[1]]);
   const fixed = FIXED[action];
-  if (fixed) return fixed;
-  return action.charAt(0).toLowerCase() + action.slice(1);
+  if (fixed) return tr(fixed);
+  const text = trServer(action);
+  return text === action ? action.charAt(0).toLowerCase() + action.slice(1) : text;
 }

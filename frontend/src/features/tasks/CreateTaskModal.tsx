@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { X, Loader2 } from "lucide-react";
+import { msg, tr, useLang } from "@/lib/i18n";
 import { tasksService } from "@/services/tasks.service";
 import { projectsService } from "@/services/projects.service";
 import type { ProjectSummary, Task, TaskPriority } from "@/types";
@@ -17,12 +18,13 @@ interface Props {
 }
 
 const PRIORITIES: { value: TaskPriority; label: string }[] = [
-  { value: "Low",    label: "Low"    },
-  { value: "Medium", label: "Medium" },
-  { value: "High",   label: "High"   },
+  { value: "Low",    label: msg("Low")    },
+  { value: "Medium", label: msg("Medium") },
+  { value: "High",   label: msg("High")   },
 ];
 
 export function CreateTaskModal({ open, onClose, onCreated, onUpdated, editTask, defaultProjectId }: Props) {
+  useLang();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [priority, setPriority] = useState<TaskPriority>("Medium");
@@ -89,7 +91,7 @@ export function CreateTaskModal({ open, onClose, onCreated, onUpdated, editTask,
       }
       onClose();
     } catch {
-      setError(isEdit ? "Failed to update task." : "Failed to create task.");
+      setError(isEdit ? tr("Failed to update task.") : tr("Failed to create task."));
     } finally {
       setLoading(false);
     }
@@ -104,7 +106,7 @@ export function CreateTaskModal({ open, onClose, onCreated, onUpdated, editTask,
     >
       <div className="bg-white rounded-2xl shadow-xl w-full max-w-md">
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
-          <h2 className="text-sm font-semibold text-gray-900">{isEdit ? "Edit Task" : "New Task"}</h2>
+          <h2 className="text-sm font-semibold text-gray-900">{isEdit ? tr("Edit Task") : tr("New Task")}</h2>
           <button onClick={onClose} className="p-1.5 rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors">
             <X className="w-4 h-4" />
           </button>
@@ -113,31 +115,31 @@ export function CreateTaskModal({ open, onClose, onCreated, onUpdated, editTask,
         <form onSubmit={handleSubmit} className="px-6 py-5 space-y-4">
           <div>
             <label className="block text-xs font-medium text-gray-700 mb-1.5">
-              Task Title <span className="text-red-500">*</span>
+              {tr("Task Title")} <span className="text-red-500">*</span>
             </label>
             <input
               ref={titleRef}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               required
-              placeholder="Follow up with client…"
+              placeholder={tr("Follow up with client…")}
               className="w-full px-3 py-2 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1.5">Description</label>
+            <label className="block text-xs font-medium text-gray-700 mb-1.5">{tr("Description")}</label>
             <textarea
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               rows={2}
-              placeholder="Optional details…"
+              placeholder={tr("Optional details…")}
               className="w-full px-3 py-2 rounded-xl border border-gray-200 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-gray-700 mb-2">Priority</label>
+            <label className="block text-xs font-medium text-gray-700 mb-2">{tr("Priority")}</label>
             <div className="flex gap-2">
               {PRIORITIES.map(({ value, label }) => (
                 <label key={value} className="flex-1 cursor-pointer">
@@ -165,7 +167,7 @@ export function CreateTaskModal({ open, onClose, onCreated, onUpdated, editTask,
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1.5">Due Date</label>
+            <label className="block text-xs font-medium text-gray-700 mb-1.5">{tr("Due Date")}</label>
             <input
               type="date"
               value={dueDate}
@@ -175,13 +177,13 @@ export function CreateTaskModal({ open, onClose, onCreated, onUpdated, editTask,
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1.5">Order</label>
+            <label className="block text-xs font-medium text-gray-700 mb-1.5">{tr("Order")}</label>
             <select
               value={projectId}
               onChange={(e) => setProjectId(e.target.value)}
               className="w-full px-3 py-2 rounded-xl border border-gray-200 text-sm text-gray-700 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
             >
-              <option value="">No order</option>
+              <option value="">{tr("No order")}</option>
               {orders
                 .filter((o) => o.id === projectId || (o.status !== "Paid" && o.status !== "Lost"))
                 .map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}
@@ -194,11 +196,11 @@ export function CreateTaskModal({ open, onClose, onCreated, onUpdated, editTask,
 
           <div className="flex justify-end gap-2 pt-1">
             <button type="button" onClick={onClose} className="px-4 py-2 rounded-xl text-sm font-medium text-gray-600 border border-gray-200 hover:bg-gray-50 transition-colors">
-              Cancel
+              {tr("Cancel")}
             </button>
             <button type="submit" disabled={loading} className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium transition-colors disabled:opacity-60 disabled:cursor-not-allowed">
               {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              {loading ? (isEdit ? "Saving…" : "Creating…") : (isEdit ? "Save Changes" : "Create Task")}
+              {loading ? (isEdit ? tr("Saving…") : tr("Creating…")) : (isEdit ? tr("Save Changes") : tr("Create Task"))}
             </button>
           </div>
         </form>

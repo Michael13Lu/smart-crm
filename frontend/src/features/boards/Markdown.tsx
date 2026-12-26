@@ -17,8 +17,8 @@ export function Markdown({ text }: { text: string }) {
     if (!list) return;
     const items = list.items.map((it, i) => <li key={i}>{inline(it)}</li>);
     blocks.push(list.ordered
-      ? <ol key={blocks.length} className="list-decimal pl-5 space-y-1">{items}</ol>
-      : <ul key={blocks.length} className="list-disc pl-5 space-y-1">{items}</ul>);
+      ? <ol key={blocks.length} className="list-decimal ps-5 space-y-1">{items}</ol>
+      : <ul key={blocks.length} className="list-disc ps-5 space-y-1">{items}</ul>);
     list = null;
   };
 

@@ -1,16 +1,17 @@
+import { msg } from "@/lib/i18n";
 import type { ContactKind, ContactOutcome, MeetingState, ProspectFinding, ProspectStatus } from "@/services/prospects.service";
 
 export const STATUSES: ProspectStatus[] = ["Found", "Researched", "Contacted", "Replied", "Meeting", "Proposal", "Won", "Lost"];
 
 export const STATUS_LABEL: Record<ProspectStatus, string> = {
-  Found: "Found",
-  Researched: "Checked",
-  Contacted: "Contacted",
-  Replied: "Replied",
-  Meeting: "Call / meeting",
-  Proposal: "Proposal",
-  Won: "Won",
-  Lost: "Lost",
+  Found: msg("Found"),
+  Researched: msg("Checked"),
+  Contacted: msg("Contacted"),
+  Replied: msg("Replied"),
+  Meeting: msg("Call / meeting"),
+  Proposal: msg("Proposal"),
+  Won: msg("Won"),
+  Lost: msg("Lost"),
 };
 
 export const STATUS_STYLE: Record<ProspectStatus, string> = {
@@ -25,14 +26,14 @@ export const STATUS_STYLE: Record<ProspectStatus, string> = {
 };
 
 export const FINDING_LABEL: Record<ProspectFinding, string> = {
-  NoWebsite: "No website",
-  Unreachable: "Site does not open",
-  NoBooking: "No online booking",
-  NotMobile: "Not mobile-friendly",
-  NoContactForm: "No contact form",
-  NoHttps: "No HTTPS",
-  NoWhatsApp: "No WhatsApp button",
-  Outdated: "Not updated for years",
+  NoWebsite: msg("No website"),
+  Unreachable: msg("Site does not open"),
+  NoBooking: msg("No online booking"),
+  NotMobile: msg("Not mobile-friendly"),
+  NoContactForm: msg("No contact form"),
+  NoHttps: msg("No HTTPS"),
+  NoWhatsApp: msg("No WhatsApp button"),
+  Outdated: msg("Not updated for years"),
 };
 
 /** Same colours as the Find work score. */
@@ -44,20 +45,20 @@ export function scoreStyle(score: number) {
 }
 
 export const KIND_LABEL: Record<ContactKind, string> = {
-  Message: "Message",
-  Call: "Call",
-  Visit: "Visit",
-  Meeting: "Meeting",
-  Note: "Note",
+  Message: msg("Message"),
+  Call: msg("Call"),
+  Visit: msg("Visit"),
+  Meeting: msg("Meeting"),
+  Note: msg("Note"),
 };
 
 export const OUTCOME_LABEL: Record<ContactOutcome, string> = {
-  None: "No answer yet",
-  NoAnswer: "Did not answer",
-  Replied: "Replied",
-  Interested: "Interested",
-  NotNow: "Not now",
-  Refused: "Refused — do not contact",
+  None: msg("No answer yet"),
+  NoAnswer: msg("Did not answer"),
+  Replied: msg("Replied"),
+  Interested: msg("Interested"),
+  NotNow: msg("Not now"),
+  Refused: msg("Refused — do not contact"),
 };
 
 export const OUTCOME_STYLE: Record<ContactOutcome, string> = {
@@ -70,14 +71,14 @@ export const OUTCOME_STYLE: Record<ContactOutcome, string> = {
 };
 
 export const MEETING_STATE_LABEL: Record<MeetingState, string> = {
-  Scheduled: "Planned",
-  Held: "Held",
-  Cancelled: "Cancelled",
-  NoShow: "They did not come",
+  Scheduled: msg("Planned"),
+  Held: msg("Held"),
+  Cancelled: msg("Cancelled"),
+  NoShow: msg("They did not come"),
 };
 
 /** Countries offered in the forms (any other name can be typed). Empty or Israel = Israel. */
 export const COUNTRIES = [
-  "Israel", "Russia", "Ukraine", "Belarus", "Kazakhstan", "Georgia", "Moldova", "Cyprus",
-  "United States", "Canada", "United Kingdom", "Germany", "France", "Italy", "Spain", "Netherlands", "Poland",
+  msg("Israel"), msg("Russia"), msg("Ukraine"), msg("Belarus"), msg("Kazakhstan"), msg("Georgia"), msg("Moldova"), msg("Cyprus"),
+  msg("United States"), msg("Canada"), msg("United Kingdom"), msg("Germany"), msg("France"), msg("Italy"), msg("Spain"), msg("Netherlands"), msg("Poland"),
 ];

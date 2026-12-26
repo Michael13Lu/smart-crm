@@ -2,16 +2,17 @@
 
 import { useState, useEffect, useRef } from "react";
 import { X, Loader2 } from "lucide-react";
+import { msg, tr, useLang } from "@/lib/i18n";
 import { dealsService } from "@/services/deals.service";
 import { leadsService } from "@/services/leads.service";
 import type { Deal, DealStage, Lead } from "@/types";
 
 const STAGES: { value: DealStage; label: string }[] = [
-  { value: "New",         label: "New"         },
-  { value: "Contacted",   label: "Contacted"   },
-  { value: "Negotiation", label: "Negotiation" },
-  { value: "ClosedWon",   label: "Won"         },
-  { value: "ClosedLost",  label: "Lost"        },
+  { value: "New",         label: msg("New")         },
+  { value: "Contacted",   label: msg("Contacted")   },
+  { value: "Negotiation", label: msg("Negotiation") },
+  { value: "ClosedWon",   label: msg("Won")         },
+  { value: "ClosedLost",  label: msg("Lost")        },
 ];
 
 interface Props {
@@ -27,6 +28,7 @@ interface Props {
 }
 
 export function DealFormModal({ open, onClose, deal, initialStage, initialLeadId, onSaved }: Props) {
+  useLang();
   const isEdit = !!deal;
 
   const [title, setTitle] = useState("");
@@ -76,7 +78,7 @@ export function DealFormModal({ open, onClose, deal, initialStage, initialLeadId
     e.preventDefault();
     const numValue = parseFloat(value);
     if (isNaN(numValue) || numValue < 0) {
-      setError("Please enter a valid deal value.");
+      setError(tr("Please enter a valid deal value."));
       return;
     }
     setError("");
@@ -105,7 +107,7 @@ export function DealFormModal({ open, onClose, deal, initialStage, initialLeadId
       onSaved(saved);
       onClose();
     } catch {
-      setError(`Failed to ${isEdit ? "update" : "create"} deal. Please try again.`);
+      setError(isEdit ? tr("Failed to update the deal. Please try again.") : tr("Failed to create the deal. Please try again."));
     } finally {
       setLoading(false);
     }
@@ -120,7 +122,7 @@ export function DealFormModal({ open, onClose, deal, initialStage, initialLeadId
     >
       <div className="bg-white rounded-2xl shadow-xl w-full max-w-md">
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
-          <h2 className="text-sm font-semibold text-gray-900">{isEdit ? "Edit Deal" : "New Deal"}</h2>
+          <h2 className="text-sm font-semibold text-gray-900">{isEdit ? tr("Edit Deal") : tr("New Deal")}</h2>
           <button onClick={onClose} className="p-1.5 rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors">
             <X className="w-4 h-4" />
           </button>
@@ -130,14 +132,14 @@ export function DealFormModal({ open, onClose, deal, initialStage, initialLeadId
           {/* Title */}
           <div>
             <label className="block text-xs font-medium text-gray-700 mb-1.5">
-              Deal Title <span className="text-red-500">*</span>
+              {tr("Deal Title")} <span className="text-red-500">*</span>
             </label>
             <input
               ref={titleRef}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               required
-              placeholder="Enterprise SaaS Contract"
+              placeholder={tr("Enterprise SaaS Contract")}
               className="w-full px-3 py-2 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>
@@ -146,7 +148,7 @@ export function DealFormModal({ open, onClose, deal, initialStage, initialLeadId
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-medium text-gray-700 mb-1.5">
-                Value ($) <span className="text-red-500">*</span>
+                {tr("Value ($)")} <span className="text-red-500">*</span>
               </label>
               <input
                 type="number"
@@ -160,14 +162,14 @@ export function DealFormModal({ open, onClose, deal, initialStage, initialLeadId
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1.5">Stage</label>
+              <label className="block text-xs font-medium text-gray-700 mb-1.5">{tr("Stage")}</label>
               <select
                 value={stage}
                 onChange={(e) => setStage(e.target.value as DealStage)}
                 className="w-full px-3 py-2 rounded-xl border border-gray-200 text-sm text-gray-700 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
               >
                 {STAGES.map((s) => (
-                  <option key={s.value} value={s.value}>{s.label}</option>
+                  <option key={s.value} value={s.value}>{tr(s.label)}</option>
                 ))}
               </select>
             </div>
@@ -175,13 +177,13 @@ export function DealFormModal({ open, onClose, deal, initialStage, initialLeadId
 
           {/* Associated Lead */}
           <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1.5">Associated Lead</label>
+            <label className="block text-xs font-medium text-gray-700 mb-1.5">{tr("Associated Lead")}</label>
             <select
               value={leadId}
               onChange={(e) => setLeadId(e.target.value)}
               className="w-full px-3 py-2 rounded-xl border border-gray-200 text-sm text-gray-700 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
             >
-              <option value="">— No lead —</option>
+              <option value="">{tr("— No lead —")}</option>
               {leads.map((l) => (
                 <option key={l.id} value={l.id}>
                   {l.name}{l.company ? ` · ${l.company}` : ""}
@@ -192,7 +194,7 @@ export function DealFormModal({ open, onClose, deal, initialStage, initialLeadId
 
           {/* Closing Date */}
           <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1.5">Expected Close Date</label>
+            <label className="block text-xs font-medium text-gray-700 mb-1.5">{tr("Expected Close Date")}</label>
             <input
               type="date"
               value={closingDate}
@@ -203,12 +205,12 @@ export function DealFormModal({ open, onClose, deal, initialStage, initialLeadId
 
           {/* Notes */}
           <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1.5">Notes</label>
+            <label className="block text-xs font-medium text-gray-700 mb-1.5">{tr("Notes")}</label>
             <textarea
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               rows={2}
-              placeholder="Key context about this deal…"
+              placeholder={tr("Key context about this deal…")}
               className="w-full px-3 py-2 rounded-xl border border-gray-200 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>
@@ -219,11 +221,11 @@ export function DealFormModal({ open, onClose, deal, initialStage, initialLeadId
 
           <div className="flex justify-end gap-2 pt-1">
             <button type="button" onClick={onClose} className="px-4 py-2 rounded-xl text-sm font-medium text-gray-600 border border-gray-200 hover:bg-gray-50 transition-colors">
-              Cancel
+              {tr("Cancel")}
             </button>
             <button type="submit" disabled={loading} className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium transition-colors disabled:opacity-60 disabled:cursor-not-allowed">
               {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              {loading ? (isEdit ? "Saving…" : "Creating…") : (isEdit ? "Save Changes" : "Create Deal")}
+              {loading ? (isEdit ? tr("Saving…") : tr("Creating…")) : (isEdit ? tr("Save Changes") : tr("Create Deal"))}
             </button>
           </div>
         </form>

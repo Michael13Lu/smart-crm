@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { Bot, Loader2, Pencil, Plus } from "lucide-react";
+import { tr, useLang } from "@/lib/i18n";
+import { trServer } from "@/lib/serverText";
 import {
   prospectsService, type ContactKind, type ContactOutcome, type ProspectContact,
 } from "@/services/prospects.service";
@@ -29,6 +31,7 @@ interface Props {
 
 /** Everything that happened with the business, newest first: calls, messages, visits, notes and meeting steps. */
 export function ContactLog({ prospectId, canEdit, doNotContact, nextContactAt, reloadKey, onLogged }: Props) {
+  useLang();
   const [items, setItems] = useState<ProspectContact[] | null>(null);
   const [adding, setAdding] = useState(false);
   const [kind, setKind] = useState<ContactKind>("Call");
@@ -47,7 +50,7 @@ export function ContactLog({ prospectId, canEdit, doNotContact, nextContactAt, r
     let cancelled = false;
     prospectsService.contacts(prospectId)
       .then((list) => { if (!cancelled) setItems(list); })
-      .catch((e) => { if (!cancelled) setError(apiError(e, "Could not load the log.")); });
+      .catch((e) => { if (!cancelled) setError(apiError(e, tr("Could not load the log."))); });
     return () => { cancelled = true; };
   }, [prospectId, reloadKey, reload]);
 
@@ -60,7 +63,7 @@ export function ContactLog({ prospectId, canEdit, doNotContact, nextContactAt, r
       onLogged();
       return true;
     } catch (e) {
-      setError(apiError(e, "Could not save."));
+      setError(apiError(e, tr("Could not save.")));
       return false;
     } finally {
       setBusy(false);
@@ -87,7 +90,7 @@ export function ContactLog({ prospectId, canEdit, doNotContact, nextContactAt, r
   return (
     <section className="bg-white border border-gray-100 rounded-xl p-4 space-y-3">
       <div className="flex items-center gap-2">
-        <h2 className="text-sm font-semibold text-gray-900">Communication log</h2>
+        <h2 className="text-sm font-semibold text-gray-900">{tr("Communication log")}</h2>
         {canEdit && !adding && (
           <button onClick={() => {
             const future = nextContactAt && new Date(nextContactAt).getTime() > Date.now() ? nextContactAt : null;
@@ -96,8 +99,8 @@ export function ContactLog({ prospectId, canEdit, doNotContact, nextContactAt, r
             setAdding(true);
             setKind(doNotContact ? "Note" : "Call");
           }}
-            className="ml-auto inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg border border-indigo-200 text-indigo-700 hover:bg-indigo-50">
-            <Plus className="w-3.5 h-3.5" /> Write down
+            className="ms-auto inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg border border-indigo-200 text-indigo-700 hover:bg-indigo-50">
+            <Plus className="w-3.5 h-3.5" /> {tr("Write down")}
           </button>
         )}
       </div>
@@ -106,45 +109,45 @@ export function ContactLog({ prospectId, canEdit, doNotContact, nextContactAt, r
         <form onSubmit={add} className="border border-gray-100 rounded-lg p-3 space-y-2 bg-gray-50/60">
           <div className="grid gap-2 sm:grid-cols-3">
             <div>
-              <label className={label}>What</label>
+              <label className={label}>{tr("What")}</label>
               <select className={input} value={kind} onChange={(e) => setKind(e.target.value as ContactKind)}>
-                {kinds.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+                {kinds.map((k) => <option key={k} value={k}>{tr(KIND_LABEL[k])}</option>)}
               </select>
             </div>
             {reaches && (
               <div>
-                <label className={label}>Result</label>
+                <label className={label}>{tr("Result")}</label>
                 <select className={input} value={outcome} onChange={(e) => setOutcome(e.target.value as ContactOutcome)}>
-                  {OUTCOMES.map((o) => <option key={o} value={o}>{OUTCOME_LABEL[o]}</option>)}
+                  {OUTCOMES.map((o) => <option key={o} value={o}>{tr(OUTCOME_LABEL[o])}</option>)}
                 </select>
               </div>
             )}
             <div>
-              <label className={label}>When (Israel time)</label>
-              <input type="datetime-local" className={input} value={when} onChange={(e) => setWhen(e.target.value)} title="Empty = now" />
+              <label className={label}>{tr("When (Israel time)")}</label>
+              <input type="datetime-local" className={input} value={when} onChange={(e) => setWhen(e.target.value)} title={tr("Empty = now")} />
             </div>
           </div>
           <textarea rows={2} className={input} value={text} onChange={(e) => setText(e.target.value)}
-            placeholder={reaches ? "What was said (short)" : "The note"} required={!reaches} />
+            placeholder={reaches ? tr("What was said (short)") : tr("The note")} required={!reaches} />
           {reaches && outcome !== "Refused" && (
             <label className="inline-flex items-center gap-1.5 text-xs text-gray-600">
               <input type="checkbox" checked={planFollowUp} onChange={(e) => setPlanFollowUp(e.target.checked)} />
-              {planned ? "Replace the planned next contact with: " : "Plan the next contact "}
-              ({outcome === "NotNow" ? "in a month" : outcome === "Replied" || outcome === "Interested" ? "tomorrow — your move" : "in 4 days"})
-              {planned && <span className="text-gray-500">· now planned for {israelDateTime(planned)}</span>}
+              {planned ? `${tr("Replace the planned next contact with")}: ` : `${tr("Plan the next contact")} `}
+              ({outcome === "NotNow" ? tr("in a month") : outcome === "Replied" || outcome === "Interested" ? tr("tomorrow — your move") : tr("in 4 days")})
+              {planned && <span className="text-gray-500">{tr("· now planned for {planned}", { planned: israelDateTime(planned) })}</span>}
             </label>
           )}
           {outcome === "Refused" && reaches && (
             <p className="text-xs text-red-700 bg-red-50 rounded px-2 py-1">
-              Saving marks the business “do not contact”: no more drafts or follow-ups, planned meetings are cancelled.
+              {tr("Saving marks the business “do not contact”: no more drafts or follow-ups, planned meetings are cancelled.")}
             </p>
           )}
           <div className="flex gap-2">
             <button type="submit" disabled={busy}
               className="inline-flex items-center gap-1 px-3 py-1.5 text-xs rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-60">
-              {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />} Save
+              {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />} {tr("Save")}
             </button>
-            <button type="button" onClick={() => setAdding(false)} className="px-3 py-1.5 text-xs rounded-lg text-gray-600 hover:bg-gray-100">Cancel</button>
+            <button type="button" onClick={() => setAdding(false)} className="px-3 py-1.5 text-xs rounded-lg text-gray-600 hover:bg-gray-100">{tr("Cancel")}</button>
           </div>
         </form>
       )}
@@ -154,20 +157,20 @@ export function ContactLog({ prospectId, canEdit, doNotContact, nextContactAt, r
       {items === null ? (
         <div className="flex justify-center py-4"><Loader2 className="w-5 h-5 animate-spin text-gray-400" /></div>
       ) : items.length === 0 ? (
-        <p className="text-sm text-gray-500">Nothing written down yet.</p>
+        <p className="text-sm text-gray-500">{tr("Nothing written down yet.")}</p>
       ) : (
         <ol className="space-y-2">
           {items.map((c) => (
-            <li key={c.id} className="text-sm border-l-2 border-gray-200 pl-3">
+            <li key={c.id} className="text-sm border-s-2 border-gray-200 ps-3">
               <div className="flex flex-wrap items-center gap-1.5 text-xs text-gray-500">
                 <span className="font-medium text-gray-700">{israelDateTime(c.occurredAt)}</span>
-                <span className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-700">{KIND_LABEL[c.kind]}</span>
-                {c.outcome !== "None" && <span className={`px-1.5 py-0.5 rounded ${OUTCOME_STYLE[c.outcome]}`}>{OUTCOME_LABEL[c.outcome]}</span>}
-                {c.automatic && <span className="inline-flex items-center gap-0.5" title="Written by the system"><Bot className="w-3 h-3" /></span>}
+                <span className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-700">{tr(KIND_LABEL[c.kind])}</span>
+                {c.outcome !== "None" && <span className={`px-1.5 py-0.5 rounded ${OUTCOME_STYLE[c.outcome]}`}>{tr(OUTCOME_LABEL[c.outcome])}</span>}
+                {c.automatic && <span className="inline-flex items-center gap-0.5" title={tr("Written by the system")}><Bot className="w-3 h-3" /></span>}
                 {c.createdByName && <span>· {c.createdByName}</span>}
-                {c.editedAt && <span title={`Changed by ${c.editedByName ?? "?"} on ${israelDateTime(c.editedAt)}`}>· edited</span>}
+                {c.editedAt && <span title={tr("Changed by {editedByName} on {editedAt}", { editedByName: c.editedByName ?? "?", editedAt: israelDateTime(c.editedAt) })}>{tr("· edited")}</span>}
                 {canEdit && !c.automatic && editing?.id !== c.id && (
-                  <button onClick={() => setEditing({ id: c.id, text: c.text, outcome: c.outcome })} className="ml-1 text-gray-400 hover:text-indigo-600" title="Correct">
+                  <button onClick={() => setEditing({ id: c.id, text: c.text, outcome: c.outcome })} className="ms-1 text-gray-400 hover:text-indigo-600" title={tr("Correct")}>
                     <Pencil className="w-3 h-3" />
                   </button>
                 )}
@@ -178,16 +181,16 @@ export function ContactLog({ prospectId, canEdit, doNotContact, nextContactAt, r
                   <div className="flex flex-wrap gap-2 items-center">
                     {c.kind !== "Note" && (
                       <select className={`${input} w-auto`} value={editing.outcome} onChange={(e) => setEditing({ ...editing, outcome: e.target.value as ContactOutcome })}>
-                        {OUTCOMES.map((o) => <option key={o} value={o}>{OUTCOME_LABEL[o]}</option>)}
+                        {OUTCOMES.map((o) => <option key={o} value={o}>{tr(OUTCOME_LABEL[o])}</option>)}
                       </select>
                     )}
                     <button disabled={busy} onClick={async () => { if (await act(() => prospectsService.editContact(prospectId, c.id, editing))) setEditing(null); }}
-                      className="px-3 py-1.5 text-xs rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-60">Save</button>
-                    <button onClick={() => setEditing(null)} className="px-3 py-1.5 text-xs rounded-lg text-gray-600 hover:bg-gray-100">Cancel</button>
+                      className="px-3 py-1.5 text-xs rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-60">{tr("Save")}</button>
+                    <button onClick={() => setEditing(null)} className="px-3 py-1.5 text-xs rounded-lg text-gray-600 hover:bg-gray-100">{tr("Cancel")}</button>
                   </div>
                 </div>
               ) : (
-                c.text && <p className="text-gray-700 whitespace-pre-line mt-0.5">{c.text}</p>
+                c.text && <p className="text-gray-700 whitespace-pre-line mt-0.5">{c.automatic ? trServer(c.text) : c.text}</p>
               )}
             </li>
           ))}

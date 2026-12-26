@@ -1,11 +1,12 @@
 import { type ClassValue, clsx } from 'clsx';
+import { locale, tr } from './i18n';
 
 export function cn(...inputs: ClassValue[]) {
   return clsx(inputs);
 }
 
 export function formatCurrency(value: number): string {
-  return new Intl.NumberFormat('en-US', {
+  return new Intl.NumberFormat(locale('en-US'), {
     style: 'currency',
     currency: 'USD',
     maximumFractionDigits: 0,
@@ -13,7 +14,7 @@ export function formatCurrency(value: number): string {
 }
 
 export function formatDate(dateString: string): string {
-  return new Intl.DateTimeFormat('en-US', {
+  return new Intl.DateTimeFormat(locale('en-US'), {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
@@ -28,10 +29,10 @@ export function formatRelativeTime(dateString: string): string {
   const diffHours = Math.floor(diffMs / 3600000);
   const diffDays = Math.floor(diffMs / 86400000);
 
-  if (diffMins < 1) return 'just now';
-  if (diffMins < 60) return `${diffMins}m ago`;
-  if (diffHours < 24) return `${diffHours}h ago`;
-  if (diffDays < 7) return `${diffDays}d ago`;
+  if (diffMins < 1) return tr('just now');
+  if (diffMins < 60) return tr('{n}m ago', { n: diffMins });
+  if (diffHours < 24) return tr('{n}h ago', { n: diffHours });
+  if (diffDays < 7) return tr('{n}d ago', { n: diffDays });
   return formatDate(dateString);
 }
 
@@ -48,14 +49,14 @@ export function getInitials(name: string): string {
 export function formatMoney(value: number | null | undefined, currency = 'ILS'): string {
   if (value === null || value === undefined) return '—';
   try {
-    return new Intl.NumberFormat('en-IL', { style: 'currency', currency, maximumFractionDigits: 0 }).format(value);
+    return new Intl.NumberFormat(locale('en-IL'), { style: 'currency', currency, maximumFractionDigits: 0 }).format(value);
   } catch {
     return `${Math.round(value)} ${currency}`;
   }
 }
 
 export function formatHours(value: number): string {
-  return `${Number.isInteger(value) ? value : value.toFixed(1)} h`;
+  return tr('{x} h', { x: Number.isInteger(value) ? value : value.toFixed(1) });
 }
 
 /** yyyy-mm-dd for <input type="date"> */

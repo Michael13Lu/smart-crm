@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { Search, Plus, ExternalLink, Users } from "lucide-react";
+import { msg, tr, useLang } from "@/lib/i18n";
 import { leadsService } from "@/services/leads.service";
 import { formatRelativeTime } from "@/lib/utils";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -11,14 +12,15 @@ import { useAuth } from "@/lib/auth-context";
 import type { Lead, LeadStatus } from "@/types";
 
 const STATUS_FILTERS: { label: string; value: LeadStatus | "all" }[] = [
-  { label: "All", value: "all" },
-  { label: "New", value: "New" },
-  { label: "Contacted", value: "Contacted" },
-  { label: "Qualified", value: "Qualified" },
-  { label: "Lost", value: "Lost" },
+  { label: msg("All"), value: "all" },
+  { label: msg("New"), value: "New" },
+  { label: msg("Contacted"), value: "Contacted" },
+  { label: msg("Qualified"), value: "Qualified" },
+  { label: msg("Lost"), value: "Lost" },
 ];
 
 export function LeadsTable() {
+  useLang();
   const { isManager } = useAuth();
   const [leads, setLeads] = useState<Lead[]>([]);
   const [search, setSearch] = useState("");
@@ -55,19 +57,19 @@ export function LeadsTable() {
                   : "bg-white text-gray-600 border border-gray-200 hover:bg-gray-50"
               }`}
             >
-              {f.label}
+              {tr(f.label)}
             </button>
           ))}
         </div>
 
         <div className="flex gap-2 w-full sm:w-auto">
           <div className="relative flex-1 sm:flex-none">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <Search className="absolute start-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search clients..."
-              className="pl-9 pr-4 py-2 w-full sm:w-64 rounded-xl border border-gray-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              placeholder={tr("Search clients...")}
+              className="ps-9 pe-4 py-2 w-full sm:w-64 rounded-xl border border-gray-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>
           {isManager && (
@@ -76,7 +78,7 @@ export function LeadsTable() {
               className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 text-white rounded-xl text-sm font-medium hover:bg-indigo-700 transition-colors whitespace-nowrap"
             >
               <Plus className="w-4 h-4" />
-              Add client
+              {tr("Add client")}
             </button>
           )}
         </div>
@@ -88,12 +90,12 @@ export function LeadsTable() {
           <table className="w-full">
             <thead>
               <tr className="border-b border-gray-100 bg-gray-50/50">
-                <th className="text-left text-xs font-semibold text-gray-500 px-5 py-3">Name</th>
-                <th className="text-left text-xs font-semibold text-gray-500 px-4 py-3 hidden md:table-cell">Company</th>
-                <th className="text-left text-xs font-semibold text-gray-500 px-4 py-3">Status</th>
-                <th className="text-left text-xs font-semibold text-gray-500 px-4 py-3 hidden lg:table-cell">Assigned To</th>
-                <th className="text-left text-xs font-semibold text-gray-500 px-4 py-3 hidden lg:table-cell">Source</th>
-                <th className="text-left text-xs font-semibold text-gray-500 px-4 py-3 hidden xl:table-cell">Added</th>
+                <th className="text-start text-xs font-semibold text-gray-500 px-5 py-3">{tr("Name")}</th>
+                <th className="text-start text-xs font-semibold text-gray-500 px-4 py-3 hidden md:table-cell">{tr("Company")}</th>
+                <th className="text-start text-xs font-semibold text-gray-500 px-4 py-3">{tr("Status")}</th>
+                <th className="text-start text-xs font-semibold text-gray-500 px-4 py-3 hidden lg:table-cell">{tr("Assigned To")}</th>
+                <th className="text-start text-xs font-semibold text-gray-500 px-4 py-3 hidden lg:table-cell">{tr("Source")}</th>
+                <th className="text-start text-xs font-semibold text-gray-500 px-4 py-3 hidden xl:table-cell">{tr("Added")}</th>
                 <th className="px-4 py-3 w-10" />
               </tr>
             </thead>
@@ -137,11 +139,11 @@ export function LeadsTable() {
                               <span className="text-sm text-gray-600">{lead.assignedTo.fullName}</span>
                             </div>
                           ) : (
-                            <span className="text-sm text-gray-400">Unassigned</span>
+                            <span className="text-sm text-gray-400">{tr("Unassigned")}</span>
                           )}
                         </td>
                         <td className="px-4 py-3.5 hidden lg:table-cell">
-                          <span className="text-sm text-gray-500">{lead.source ?? "—"}</span>
+                          <span className="text-sm text-gray-500">{lead.source ? tr(lead.source) : "—"}</span>
                         </td>
                         <td className="px-4 py-3.5 hidden xl:table-cell">
                           <span className="text-sm text-gray-400">{formatRelativeTime(lead.createdAt)}</span>
@@ -164,11 +166,11 @@ export function LeadsTable() {
                       <div className="w-12 h-12 rounded-full bg-gray-100 flex items-center justify-center mb-3">
                         <Users className="w-5 h-5 text-gray-400" />
                       </div>
-                      <p className="text-sm font-medium text-gray-700">No clients found</p>
+                      <p className="text-sm font-medium text-gray-700">{tr("No clients found")}</p>
                       <p className="text-xs text-gray-400 mt-1">
                         {search || statusFilter !== "all"
-                          ? "Try adjusting your filters or search query."
-                          : "Add your first client, then attach orders to them."}
+                          ? tr("Try adjusting your filters or search query.")
+                          : tr("Add your first client, then attach orders to them.")}
                       </p>
                     </div>
                   </td>

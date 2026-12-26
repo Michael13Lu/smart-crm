@@ -5,6 +5,8 @@ import Link from "next/link";
 import {
   Briefcase, Check, ChevronDown, ExternalLink, Loader2, Mail, RefreshCw, Search, Send, Settings2, Sparkles, Star, ThumbsDown, X,
 } from "lucide-react";
+import { locale, msg, tr, trNodes, useLang } from "@/lib/i18n";
+import { trServer } from "@/lib/serverText";
 import {
   findWorkService, type FindWorkSettings, type JobLead, type JobLeadSort, type JobLeadStatus,
 } from "@/services/findWork.service";
@@ -15,19 +17,19 @@ import { AnalysisPanel, VERDICT } from "./AnalysisPanel";
 type Tab = "active" | JobLeadStatus;
 
 const TABS: { label: string; value: Tab }[] = [
-  { label: "All open", value: "active" },
-  { label: "New", value: "New" },
-  { label: "Interesting", value: "Interesting" },
-  { label: "Applied", value: "Applied" },
-  { label: "Skipped", value: "Skipped" },
+  { label: msg("All open"), value: "active" },
+  { label: msg("New"), value: "New" },
+  { label: msg("Interesting"), value: "Interesting" },
+  { label: msg("Applied"), value: "Applied" },
+  { label: msg("Skipped"), value: "Skipped" },
 ];
 
 const SORTS: { label: string; value: JobLeadSort }[] = [
-  { label: "Newest found", value: "found" },
-  { label: "Newest posted", value: "posted" },
-  { label: "Best score", value: "score" },
-  { label: "Fewest bids", value: "bids" },
-  { label: "Largest budget", value: "budget" },
+  { label: msg("Newest found"), value: "found" },
+  { label: msg("Newest posted"), value: "posted" },
+  { label: msg("Best score"), value: "score" },
+  { label: msg("Fewest bids"), value: "bids" },
+  { label: msg("Largest budget"), value: "budget" },
 ];
 
 const STATUS_STYLE: Record<JobLeadStatus, string> = {
@@ -58,13 +60,14 @@ function bidsStyle(bids: number | null) {
 
 function ago(iso: string, now: number) {
   const mins = Math.max(1, Math.floor((now - new Date(iso).getTime()) / 60000));
-  if (mins < 60) return `${mins} min ago`;
+  if (mins < 60) return tr("{mins} min ago", { mins });
   const hours = Math.floor(mins / 60);
-  return hours < 48 ? `${hours} h ago` : `${Math.floor(hours / 24)} days ago`;
+  return hours < 48 ? tr("{hours} h ago", { hours }) : tr("{hours} days ago", { hours: Math.floor(hours / 24) });
 }
 
 /** Client search: listings found on freelance platforms, scored against the search settings. */
 export function FindWorkView() {
+  useLang();
   const { isManager } = useAuth();
   const [tab, setTab] = useState<Tab>("active");
   const [leads, setLeads] = useState<JobLead[] | null>(null);
@@ -99,7 +102,7 @@ export function FindWorkView() {
       setSources(platforms);
       setNow(Date.now());
     } catch (e) {
-      setError(apiError(e, "Failed to load listings."));
+      setError(apiError(e, tr("Failed to load listings.")));
     }
   }, []);
 
@@ -115,7 +118,7 @@ export function FindWorkView() {
       setSettings(s);
       setSources(platforms);
       setNow(Date.now());
-    }).catch((e) => { if (!cancelled) setError(apiError(e, "Failed to load listings.")); });
+    }).catch((e) => { if (!cancelled) setError(apiError(e, tr("Failed to load listings."))); });
     return () => { cancelled = true; };
   }, [tab, search, sort, source]);
 
@@ -126,11 +129,11 @@ export function FindWorkView() {
     try {
       const r = await findWorkService.run();
       setMessage(r.added === 0
-        ? `Checked ${r.fetched} listings — nothing new that fits.`
-        : `Checked ${r.fetched} listings — ${r.added} new${r.notified ? `, ${r.notified} sent to Telegram` : ""}.`);
+        ? tr("Checked {fetched} listings — nothing new that fits.", { fetched: r.fetched })
+        : tr("Checked {fetched} listings — {added} new{x}.", { fetched: r.fetched, added: r.added, x: r.notified ? `, ${tr("{notified} sent to Telegram", { notified: r.notified })}` : "" }));
       await load(tab, search, sort, source);
     } catch (e) {
-      setError(apiError(e, "Search failed."));
+      setError(apiError(e, tr("Search failed.")));
     } finally {
       setRunning(false);
     }
@@ -145,7 +148,7 @@ export function FindWorkView() {
         .map((l) => (l.id === updated.id ? updated : l))
         .filter((l) => (tab === "active" ? l.status !== "Skipped" : l.status === tab)));
     } catch (e) {
-      setError(apiError(e, "Could not update the listing."));
+      setError(apiError(e, tr("Could not update the listing.")));
     } finally {
       setBusyId(null);
     }
@@ -159,14 +162,13 @@ export function FindWorkView() {
           <Search className="w-5 h-5 text-indigo-500 shrink-0" />
           <div className="min-w-0">
             <p className="text-sm font-medium text-gray-900">
-              Freelancer.com, Himalayas, Jobicy, We Work Remotely, Hacker News, your mailbox ·{" "}
-              {settings?.enabled ? "checked automatically" : "automatic search is off"}
+              {tr("Freelancer.com, Himalayas, Jobicy, We Work Remotely, Hacker News, your mailbox · {x}", { x: settings?.enabled ? tr("checked automatically") : tr("automatic search is off") })}
             </p>
             <p className="text-xs text-gray-500 truncate">
               {settings?.lastRunAt
-                ? `Last check ${ago(settings.lastRunAt, now)}: ${settings.lastRunSummary ?? ""}`
-                : "Not checked yet"}
-              {settings?.lastError && <span className="text-red-600"> · {settings.lastError}</span>}
+                ? tr("Last check {lastRunAt}: {lastRunSummary}", { lastRunAt: ago(settings.lastRunAt, now), lastRunSummary: trServer(settings.lastRunSummary ?? "") })
+                : tr("Not checked yet")}
+              {settings?.lastError && <span className="text-red-600"> · {trServer(settings.lastError, "; ")}</span>}
             </p>
           </div>
         </div>
@@ -174,11 +176,11 @@ export function FindWorkView() {
           <>
             <button onClick={() => setShowSettings((v) => !v)}
               className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50">
-              <Settings2 className="w-4 h-4" /> Settings
+              <Settings2 className="w-4 h-4" /> {tr("Settings")}
             </button>
             <button onClick={runNow} disabled={running}
               className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-60">
-              {running ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />} Check now
+              {running ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />} {tr("Check now")}
             </button>
           </>
         )}
@@ -188,14 +190,14 @@ export function FindWorkView() {
       {error && <p className="text-sm text-red-700 bg-red-50 rounded-lg px-3 py-2">{error}</p>}
 
       {showSettings && settings && (
-        <SettingsForm initial={settings} onSaved={(s) => { setSettings(s); setShowSettings(false); setMessage("Search settings saved."); }}
+        <SettingsForm initial={settings} onSaved={(s) => { setSettings(s); setShowSettings(false); setMessage(tr("Search settings saved.")); }}
           onCancel={() => setShowSettings(false)} />
       )}
       {showSettings && isManager && (
         <p className="text-sm text-gray-600 bg-white border border-gray-100 rounded-xl px-4 py-3 flex items-center gap-2">
           <Mail className="w-4 h-4 text-indigo-500 shrink-0" />
-          <span>Your mailbox for job-alert emails is in{" "}
-            <Link href="/settings" className="text-indigo-600 hover:underline">Settings → My mailbox for job alerts</Link>.</span>
+          <span>{trNodes("Your mailbox for job-alert emails is in {link}.", {
+            link: <Link href="/settings" className="text-indigo-600 hover:underline">{tr("Settings → My mailbox for job alerts")}</Link> })}</span>
         </p>
       )}
 
@@ -204,29 +206,29 @@ export function FindWorkView() {
           {TABS.map((t) => (
             <button key={t.value} onClick={() => { setTab(t.value); setLeads(null); }}
               className={`px-3 py-1.5 text-sm rounded-lg whitespace-nowrap ${tab === t.value ? "bg-indigo-600 text-white" : "text-gray-600 hover:bg-gray-100"}`}>
-              {t.label}
+              {tr(t.label)}
             </button>
           ))}
         </div>
         {sources.length > 1 && (
-          <select value={source} onChange={(e) => setSource(e.target.value)} aria-label="Platform"
-            className="ml-auto px-2 py-1.5 text-sm bg-white border border-gray-200 rounded-lg text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
-            <option value="">All platforms</option>
+          <select value={source} onChange={(e) => setSource(e.target.value)} aria-label={tr("Platform")}
+            className="ms-auto px-2 py-1.5 text-sm bg-white border border-gray-200 rounded-lg text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="">{tr("All platforms")}</option>
             {sources.map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
         )}
-        <select value={sort} onChange={(e) => setSort(e.target.value as JobLeadSort)} aria-label="Sort listings"
-          className={`${sources.length > 1 ? "" : "ml-auto "}px-2 py-1.5 text-sm bg-white border border-gray-200 rounded-lg text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500`}>
-          {SORTS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+        <select value={sort} onChange={(e) => setSort(e.target.value as JobLeadSort)} aria-label={tr("Sort listings")}
+          className={`${sources.length > 1 ? "" : "ms-auto "}px-2 py-1.5 text-sm bg-white border border-gray-200 rounded-lg text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500`}>
+          {SORTS.map((s) => <option key={s.value} value={s.value}>{tr(s.label)}</option>)}
         </select>
         <div className="relative w-full sm:w-72">
-          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+          <Search className="absolute start-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
           <input type="text" role="searchbox" value={query} onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search found listings…" aria-label="Search found listings"
-            className="w-full pl-8 pr-8 py-1.5 text-sm bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            placeholder={tr("Search found listings…")} aria-label={tr("Search found listings")}
+            className="w-full ps-8 pe-8 py-1.5 text-sm bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500" />
           {query && (
-            <button onClick={() => setQuery("")} aria-label="Clear search"
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600">
+            <button onClick={() => setQuery("")} aria-label={tr("Clear search")}
+              className="absolute end-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600">
               <X className="w-4 h-4" />
             </button>
           )}
@@ -235,8 +237,7 @@ export function FindWorkView() {
 
       {search && leads !== null && (
         <p className="text-xs text-gray-500">
-          {leads.length === 0 ? "Nothing" : `${leads.length} ${leads.length === 1 ? "listing" : "listings"}`} found for “{search}”
-          {tab !== "active" && ` in ${tab}`}.
+          {leads.length === 0 ? tr("Nothing found for “{search}”.", { search }) : tr("{n} listing found for “{search}”.|{n} listings found for “{search}”.", { n: leads.length, search })}
         </p>
       )}
 
@@ -245,8 +246,8 @@ export function FindWorkView() {
       ) : leads.length === 0 ? (
         <div className="text-center py-12 text-sm text-gray-500 bg-white rounded-xl border border-gray-100">
           {search
-            ? "No found listings match the search. Words are looked up in the title, description and skills."
-            : <>No listings here yet. {isManager && tab === "active" && "Press “Check now” or wait for the next automatic check."}</>}
+            ? tr("No found listings match the search. Words are looked up in the title, description and skills.")
+            : <>{tr("No listings here yet.")} {isManager && tab === "active" && tr("Press “Check now” or wait for the next automatic check.")}</>}
         </div>
       ) : (
         <div className="space-y-3">
@@ -279,6 +280,7 @@ interface LeadCardProps {
 }
 
 function LeadCard({ lead, now, canEdit, busy, expanded, onToggle, onStatus, onOrder, onUpdated }: LeadCardProps) {
+  useLang();
   const [open, setOpen] = useState(false);
   const [checking, setChecking] = useState(false); // the "check the order" panel is open
   const description = lead.description ?? "";
@@ -289,7 +291,7 @@ function LeadCard({ lead, now, canEdit, busy, expanded, onToggle, onStatus, onOr
       <div className="flex items-start gap-3 cursor-pointer"
         onClick={(e) => { if (!(e.target as HTMLElement).closest("a,button")) onToggle(); }}>
         <span className={`shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg text-sm font-semibold ${scoreStyle(lead.score)}`}
-          title="How well the listing fits the search settings (0–100)">
+          title={tr("How well the listing fits the search settings (0–100)")}>
           <Star className="w-3.5 h-3.5" />{lead.score}
         </span>
         <div className="flex-1 min-w-0">
@@ -298,50 +300,49 @@ function LeadCard({ lead, now, canEdit, busy, expanded, onToggle, onStatus, onOr
               className="text-sm font-semibold text-gray-900 hover:text-indigo-600 break-words">
               {lead.title}
             </a>
-            <span className={`text-xs px-2 py-0.5 rounded-full ${STATUS_STYLE[lead.status]}`}>{lead.status}</span>
+            <span className={`text-xs px-2 py-0.5 rounded-full ${STATUS_STYLE[lead.status]}`}>{tr(TABS.find((t) => t.value === lead.status)?.label ?? lead.status)}</span>
             {lead.listingState === "Removed" && (
               <span className="text-xs px-2 py-0.5 rounded-full bg-red-50 text-red-700"
-                title={`Gone from ${lead.source}${lead.listingChangedAt ? " since " + new Date(lead.listingChangedAt).toLocaleString() : ""}: the client no longer sees the bids`}>
-                Removed from {lead.source}
+                title={tr("Gone from {source}{x}: the client no longer sees the bids", { source: lead.source, x: lead.listingChangedAt ? ` ${tr("since {date}", { date: new Date(lead.listingChangedAt).toLocaleString(locale()) })}` : "" })}>
+                {tr("Removed from {source}", { source: lead.source })}
               </span>
             )}
             {lead.listingState === "Closed" && (
               <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-600"
-                title={`Closed on ${lead.source}: the client chose a freelancer or stopped taking bids`}>
-                Closed on {lead.source}
+                title={tr("Closed on {source}: the client chose a freelancer or stopped taking bids", { source: lead.source })}>
+                {tr("Closed on {source}", { source: lead.source })}
               </span>
             )}
-            {lead.notifiedAt && <span title="Sent to Telegram"><Send className="w-3.5 h-3.5 text-sky-500" /></span>}
+            {lead.notifiedAt && <span title={tr("Sent to Telegram")}><Send className="rtl:-scale-x-100 w-3.5 h-3.5 text-sky-500" /></span>}
             {lead.analysis && (
               <button onClick={() => { onToggle(true); setChecking(expanded ? (v) => !v : true); }}
-                title={`Order check: realism ${lead.analysis.realism}/100, conflict risk ${lead.analysis.conflictRisk}/100`}
+                title={tr("Order check: realism {realism}/100, conflict risk {conflictRisk}/100", { realism: lead.analysis.realism, conflictRisk: lead.analysis.conflictRisk })}
                 className={`text-xs px-2 py-0.5 rounded-full inline-flex items-center gap-1 ${VERDICT[lead.analysis.verdict].style}`}>
-                <Sparkles className="w-3 h-3" />{VERDICT[lead.analysis.verdict].label}
+                <Sparkles className="w-3 h-3" />{tr(VERDICT[lead.analysis.verdict].label)}
               </button>
             )}
           </div>
           <p className="text-xs text-gray-500 mt-1">
-            {lead.source} · {lead.budgetText} ·{" "}
+            {lead.source} · <span>{trServer(lead.budgetText)}</span> ·{" "}
             <span className={`inline-block px-1.5 py-0.5 rounded font-semibold ${bidsStyle(lead.bidCount)}`}
               title={lead.bidCount === null
-                ? "This job board does not show how many have applied"
-                : "Bids so far: the fewer, the better the chance"}>
-              {lead.bidCount === null ? "bids not shown" : `${lead.bidCount} ${lead.bidCount === 1 ? "bid" : "bids"}`}
-            </span>{" "}
-            · posted {ago(lead.postedAt, now)}
+                ? tr("This job board does not show how many have applied")
+                : tr("Bids so far: the fewer, the better the chance")}>
+              {lead.bidCount === null ? tr("bids not shown") : tr("{n} bid|{n} bids", { n: lead.bidCount })}
+            </span>{" "}{tr("· posted {postedAt}", { postedAt: ago(lead.postedAt, now) })}
           </p>
         </div>
         <button onClick={() => onToggle()} aria-expanded={expanded} aria-controls={bodyId}
-          title={expanded ? "Collapse" : "Show the listing"} aria-label={expanded ? "Collapse the listing" : "Show the listing"}
+          title={expanded ? tr("Collapse") : tr("Show the listing")} aria-label={expanded ? tr("Collapse the listing") : tr("Show the listing")}
           className="shrink-0 p-1 rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-600">
           <ChevronDown className={`w-4 h-4 transition-transform ${expanded ? "rotate-180" : ""}`} />
         </button>
       </div>
 
       {/* Hidden, not removed: a letter being written survives collapsing the card. */}
-      <div id={bodyId} hidden={!expanded} className="sm:pl-[3.75rem]">
+      <div id={bodyId} hidden={!expanded} className="sm:ps-[3.75rem]">
         <div className="min-w-0">
-          {lead.scoreReasons && <p className="text-xs text-gray-600 mt-1">{lead.scoreReasons}</p>}
+          {lead.scoreReasons && <p className="text-xs text-gray-600 mt-1">{trServer(lead.scoreReasons, "; ")}</p>}
           {description && (
             <p className={`text-sm text-gray-700 mt-2 whitespace-pre-line ${open ? "" : "line-clamp-3"}`}>
               {description}
@@ -349,7 +350,7 @@ function LeadCard({ lead, now, canEdit, busy, expanded, onToggle, onStatus, onOr
           )}
           {description.length > 240 && (
             <button onClick={() => setOpen((v) => !v)} className="text-xs text-indigo-600 hover:underline mt-1">
-              {open ? "Less" : "More"}
+              {open ? tr("Less") : tr("More")}
             </button>
           )}
           {lead.skills && <p className="text-xs text-gray-400 mt-2">{lead.skills}</p>}
@@ -357,46 +358,46 @@ function LeadCard({ lead, now, canEdit, busy, expanded, onToggle, onStatus, onOr
           <div className="flex flex-wrap items-center gap-2 mt-3">
             <a href={lead.url} target="_blank" rel="noopener noreferrer"
               className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50">
-              <ExternalLink className="w-3.5 h-3.5" /> Open listing
+              <ExternalLink className="w-3.5 h-3.5" /> {tr("Open listing")}
             </a>
             {lead.projectId ? (
               <Link href={`/projects/${lead.projectId}`}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100">
-                <Briefcase className="w-3.5 h-3.5" /> Open order
+                <Briefcase className="w-3.5 h-3.5" /> {tr("Open order")}
               </Link>
             ) : canEdit && (
               <button onClick={onOrder} disabled={busy}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-60">
-                <Briefcase className="w-3.5 h-3.5" /> Create order
+                <Briefcase className="w-3.5 h-3.5" /> {tr("Create order")}
               </button>
             )}
             {(canEdit || lead.analysis) && (
               <button onClick={() => setChecking((v) => !v)} aria-expanded={checking}
                 className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg border border-violet-200 text-violet-700 hover:bg-violet-50 ${checking ? "bg-violet-50" : ""}`}>
-                <Sparkles className="w-3.5 h-3.5" /> {lead.analysis ? "Order check" : "Check the order"}
+                <Sparkles className="w-3.5 h-3.5" /> {lead.analysis ? tr("Order check") : tr("Check the order")}
               </button>
             )}
             {canEdit && lead.status !== "Interesting" && lead.status !== "Applied" && (
               <button onClick={() => onStatus("Interesting")} disabled={busy}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg border border-amber-200 text-amber-700 hover:bg-amber-50 disabled:opacity-60">
-                <Star className="w-3.5 h-3.5" /> Interesting
+                <Star className="w-3.5 h-3.5" /> {tr("Interesting")}
               </button>
             )}
             {canEdit && lead.status !== "Applied" && (
               <button onClick={() => onStatus("Applied")} disabled={busy}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg border border-emerald-200 text-emerald-700 hover:bg-emerald-50 disabled:opacity-60">
-                <Check className="w-3.5 h-3.5" /> I applied
+                <Check className="w-3.5 h-3.5" /> {tr("I applied")}
               </button>
             )}
             {canEdit && lead.status !== "Skipped" ? (
               <button onClick={() => onStatus("Skipped")} disabled={busy}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-60">
-                <ThumbsDown className="w-3.5 h-3.5" /> Skip
+                <ThumbsDown className="w-3.5 h-3.5" /> {tr("Skip")}
               </button>
             ) : canEdit && (
               <button onClick={() => onStatus("New")} disabled={busy}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-60">
-                <X className="w-3.5 h-3.5" /> Restore
+                <X className="w-3.5 h-3.5" /> {tr("Restore")}
               </button>
             )}
           </div>
@@ -412,6 +413,7 @@ function SettingsForm({ initial, onSaved, onCancel }: {
   onSaved: (s: FindWorkSettings) => void;
   onCancel: () => void;
 }) {
+  useLang();
   const [s, setS] = useState(initial);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -424,7 +426,7 @@ function SettingsForm({ initial, onSaved, onCancel }: {
     try {
       onSaved(await findWorkService.saveSettings(s));
     } catch (err) {
-      setError(apiError(err, "Could not save the settings."));
+      setError(apiError(err, tr("Could not save the settings.")));
     } finally {
       setSaving(false);
     }
@@ -436,44 +438,44 @@ function SettingsForm({ initial, onSaved, onCancel }: {
     <form onSubmit={save} className="bg-white border border-gray-100 rounded-xl p-4 space-y-4">
       <label className="flex items-center gap-2 text-sm text-gray-800">
         <input type="checkbox" checked={s.enabled} onChange={(e) => set("enabled", e.target.checked)} />
-        Check automatically: Freelancer.com every 15 minutes, job boards every 1–3 hours
+        {tr("Check automatically: Freelancer.com every 15 minutes, job boards every 1–3 hours")}
       </label>
       <div className="grid gap-4 sm:grid-cols-3">
         <div>
-          <label className={label}>Platform skills (one per line)</label>
+          <label className={label}>{tr("Platform skills (one per line)")}</label>
           <textarea rows={8} className={input} value={s.skills} onChange={(e) => set("skills", e.target.value)} />
         </div>
         <div>
-          <label className={label}>Keywords in the title or text</label>
+          <label className={label}>{tr("Keywords in the title or text")}</label>
           <textarea rows={8} className={input} value={s.keywords} onChange={(e) => set("keywords", e.target.value)} />
         </div>
         <div>
-          <label className={label}>Stop words (listing is hidden)</label>
+          <label className={label}>{tr("Stop words (listing is hidden)")}</label>
           <textarea rows={8} className={input} value={s.stopWords} onChange={(e) => set("stopWords", e.target.value)} />
         </div>
       </div>
       <div className="grid gap-4 grid-cols-2 sm:grid-cols-4">
         <div>
-          <label className={label}>Min fixed budget, $</label>
+          <label className={label}>{tr("Min fixed budget, $")}</label>
           <input type="number" min={0} className={input} value={s.minBudgetUsd} onChange={(e) => set("minBudgetUsd", Number(e.target.value))} />
         </div>
         <div>
-          <label className={label}>Min hourly rate, $</label>
+          <label className={label}>{tr("Min hourly rate, $")}</label>
           <input type="number" min={0} className={input} value={s.minHourlyUsd} onChange={(e) => set("minHourlyUsd", Number(e.target.value))} />
         </div>
         <div>
-          <label className={label}>Max bids already</label>
+          <label className={label}>{tr("Max bids already")}</label>
           <input type="number" min={1} max={1000} className={input} value={s.maxBids} onChange={(e) => set("maxBids", Number(e.target.value))} />
         </div>
         <div>
-          <label className={label}>Max age, hours</label>
+          <label className={label}>{tr("Max age, hours")}</label>
           <input type="number" min={1} max={720} className={input} value={s.maxAgeHours} onChange={(e) => set("maxAgeHours", Number(e.target.value))} />
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-4">
         <label className="flex items-center gap-2 text-sm text-gray-800">
           <input type="checkbox" checked={s.notifyTelegram} onChange={(e) => set("notifyTelegram", e.target.checked)} />
-          Telegram alert for new listings with score at least
+          {tr("Telegram alert for new listings with score at least")}
         </label>
         <input type="number" min={0} max={100} className={input.replace("w-full", "w-20")} value={s.notifyMinScore}
           onChange={(e) => set("notifyMinScore", Number(e.target.value))} />
@@ -482,9 +484,9 @@ function SettingsForm({ initial, onSaved, onCancel }: {
       <div className="flex gap-2">
         <button type="submit" disabled={saving}
           className="px-4 py-2 text-sm rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-60">
-          {saving ? "Saving…" : "Save"}
+          {saving ? tr("Saving…") : tr("Save")}
         </button>
-        <button type="button" onClick={onCancel} className="px-4 py-2 text-sm rounded-lg text-gray-600 hover:bg-gray-100">Cancel</button>
+        <button type="button" onClick={onCancel} className="px-4 py-2 text-sm rounded-lg text-gray-600 hover:bg-gray-100">{tr("Cancel")}</button>
       </div>
     </form>
   );

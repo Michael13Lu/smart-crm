@@ -3,20 +3,23 @@
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Zap, AlertCircle } from "lucide-react";
+import { msg, tr, useLang } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth-context";
 import { afterLogin } from "@/lib/after-login";
+import { LanguageSwitcher } from "@/components/layout/LanguageSwitcher";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 
 /** Demo quick-fill is shown only in demo builds (NEXT_PUBLIC_DEMO_MODE=true). Production shows a plain login form. */
 const DEMO_MODE = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
 
 const DEMO_ACCOUNTS = [
-  { label: "Admin", email: "admin@smartcrm.demo", password: "Demo@123!" },
-  { label: "Manager", email: "sarah@smartcrm.demo", password: "Demo@123!" },
-  { label: "Viewer", email: "emily@smartcrm.demo", password: "Demo@123!" },
+  { label: msg("Admin"), email: "admin@smartcrm.demo", password: "Demo@123!" },
+  { label: msg("Manager"), email: "sarah@smartcrm.demo", password: "Demo@123!" },
+  { label: msg("Viewer"), email: "emily@smartcrm.demo", password: "Demo@123!" },
 ];
 
 export default function LoginPage() {
+  useLang();
   const router = useRouter();
   const { login, user, isLoading } = useAuth();
   const [email, setEmail] = useState(DEMO_MODE ? DEMO_ACCOUNTS[0].email : "");
@@ -39,9 +42,9 @@ export default function LoginPage() {
       const status = (err as { response?: { status?: number } })?.response?.status;
       // Only 401 means wrong credentials; no answer or a 5xx means the server is down or waking up.
       setError(
-        status === 401 ? "Invalid email or password."
-        : status === 429 ? "Too many failed attempts. Try again in 15 minutes."
-        : "The server is not responding. Try again in a minute — your password was not checked."
+        status === 401 ? tr("Invalid email or password.")
+        : status === 429 ? tr("Too many failed attempts. Try again in 15 minutes.")
+        : tr("The server is not responding. Try again in a minute — your password was not checked.")
       );
     } finally {
       setLoading(false);
@@ -67,8 +70,7 @@ export default function LoginPage() {
 
         <div>
           <blockquote className="text-2xl font-light leading-relaxed text-slate-200 mb-8">
-            &ldquo;Smart CRM helped us close 40% more deals in the first
-            quarter. The pipeline view alone is worth it.&rdquo;
+            {tr("“Smart CRM helped us close 40% more deals in the first quarter. The pipeline view alone is worth it.”")}
           </blockquote>
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-full bg-indigo-500/30 flex items-center justify-center text-sm font-semibold">
@@ -76,17 +78,18 @@ export default function LoginPage() {
             </div>
             <div>
               <p className="font-medium">Sofia Rodriguez</p>
-              <p className="text-sm text-slate-400">Head of Sales, Acme Corp</p>
+              <p className="text-sm text-slate-400">{tr("Head of Sales, Acme Corp")}</p>
             </div>
           </div>
         </div>
 
-        <p className="text-sm text-slate-500">&copy; 2026 Smart CRM. All rights reserved.</p>
+        <p className="text-sm text-slate-500">{tr("© 2026 Smart CRM. All rights reserved.")}</p>
       </div>
 
       {/* Right panel */}
       <div className="flex-1 flex items-center justify-center p-8 bg-gray-50">
         <div className="w-full max-w-[400px]">
+          <LanguageSwitcher className="mb-8 max-w-[210px]" />
           <div className="flex items-center gap-2 mb-8 lg:hidden">
             <div className="w-8 h-8 rounded-lg bg-indigo-500 flex items-center justify-center">
               <Zap className="w-4 h-4 text-white" />
@@ -95,19 +98,19 @@ export default function LoginPage() {
           </div>
 
           <div className="mb-8">
-            <h2 className="text-2xl font-bold text-gray-900">Welcome back</h2>
-            <p className="mt-1 text-gray-500 text-sm">Sign in to your account</p>
+            <h2 className="text-2xl font-bold text-gray-900">{tr("Welcome back")}</h2>
+            <p className="mt-1 text-gray-500 text-sm">{tr("Sign in to your account")}</p>
           </div>
 
           {/* Demo quick-fill */}
           {DEMO_MODE && <div className="mb-6 p-4 rounded-xl bg-indigo-50 border border-indigo-100">
             <p className="text-xs font-semibold text-indigo-700 mb-2 uppercase tracking-wide">
-              Demo accounts
+              {tr("Demo accounts")}
             </p>
             <div className="flex gap-2">
               {DEMO_ACCOUNTS.map((acc) => (
                 <button
-                  key={acc.label}
+                  key={acc.email}
                   onClick={() => fillDemo(acc)}
                   className={`flex-1 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                     email === acc.email
@@ -115,7 +118,7 @@ export default function LoginPage() {
                       : "bg-white text-indigo-700 hover:bg-indigo-100 border border-indigo-200"
                   }`}
                 >
-                  {acc.label}
+                  {tr(acc.label)}
                 </button>
               ))}
             </div>
@@ -123,9 +126,10 @@ export default function LoginPage() {
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">Email</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1.5">{tr("Email")}</label>
               <input
                 type="email"
+                dir="ltr"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
@@ -135,7 +139,7 @@ export default function LoginPage() {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">Password</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1.5">{tr("Password")}</label>
               <PasswordInput
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -157,13 +161,13 @@ export default function LoginPage() {
               disabled={loading}
               className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-sm transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              {loading ? "Signing in..." : "Sign in"}
+              {loading ? tr("Signing in...") : tr("Sign in")}
             </button>
           </form>
 
           {DEMO_MODE && (
             <p className="mt-6 text-center text-xs text-gray-400">
-              All demo accounts use password:{" "}
+              {tr("All demo accounts use password:")}{" "}
               <span className="font-mono font-medium">Demo@123!</span>
             </p>
           )}

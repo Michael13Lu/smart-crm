@@ -3,9 +3,11 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { Search, Users, Briefcase, CheckSquare, ArrowRight, X } from "lucide-react";
+import { tr, trNodes, useLang } from "@/lib/i18n";
 import { leadsService } from "@/services/leads.service";
 import { projectsService } from "@/services/projects.service";
 import { tasksService } from "@/services/tasks.service";
+import { statusText } from "@/components/ui/StatusBadge";
 import { statusLabel } from "@/features/projects/constants";
 import type { Lead, ProjectSummary, Task } from "@/types";
 
@@ -32,6 +34,7 @@ interface Props {
 }
 
 export function GlobalSearch({ open, onClose }: Props) {
+  useLang();
   const router = useRouter();
   const [query, setQuery] = useState("");
   // Results with the query they belong to: "loading" is simply "the latest query has no results yet".
@@ -104,7 +107,7 @@ export function GlobalSearch({ open, onClose }: Props) {
               type: "task",
               id: t.id,
               title: t.title,
-              subtitle: `${t.priority} priority · ${t.status}`,
+              subtitle: tr("{priority} priority · {status}", { priority: tr(t.priority), status: statusText(t.status) }),
               href: t.relatedProject ? `/projects/${t.relatedProject.id}` : "/tasks",
             });
           });
@@ -143,7 +146,7 @@ export function GlobalSearch({ open, onClose }: Props) {
     order: "bg-emerald-100 text-emerald-600",
     task: "bg-amber-100 text-amber-600",
   };
-  const TYPE_LABELS = { lead: "Client", order: "Order", task: "Task" };
+  const TYPE_LABELS = { lead: tr("Client"), order: tr("Order"), task: tr("Task") };
 
   if (!open) return null;
 
@@ -161,7 +164,7 @@ export function GlobalSearch({ open, onClose }: Props) {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={onKeyDown}
-            placeholder="Search orders, clients, tasks…"
+            placeholder={tr("Search orders, clients, tasks…")}
             className="flex-1 text-sm text-gray-900 placeholder-gray-400 outline-none bg-transparent"
           />
           {query && (
@@ -178,11 +181,11 @@ export function GlobalSearch({ open, onClose }: Props) {
         {query.trim() && (
           <div className="max-h-80 overflow-y-auto py-2">
             {loading && (
-              <div className="px-4 py-8 text-center text-sm text-gray-400">Searching…</div>
+              <div className="px-4 py-8 text-center text-sm text-gray-400">{tr("Searching…")}</div>
             )}
             {!loading && results.length === 0 && (
               <div className="px-4 py-8 text-center text-sm text-gray-400">
-                No results for <span className="font-medium text-gray-600">&ldquo;{query}&rdquo;</span>
+                {trNodes("No results for {query}", { query: <span className="font-medium text-gray-600">&ldquo;{query}&rdquo;</span> })}
               </div>
             )}
             {!loading && results.map((r, i) => (
@@ -190,7 +193,7 @@ export function GlobalSearch({ open, onClose }: Props) {
                 key={`${r.type}-${r.id}`}
                 onClick={() => navigate(r.href)}
                 onMouseEnter={() => setSelected(i)}
-                className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors ${
+                className={`w-full flex items-center gap-3 px-4 py-2.5 text-start transition-colors ${
                   selected === i ? "bg-indigo-50" : "hover:bg-gray-50"
                 }`}
               >
@@ -203,9 +206,9 @@ export function GlobalSearch({ open, onClose }: Props) {
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <span className="text-[10px] text-gray-400 bg-gray-100 px-1.5 py-0.5 rounded-full">
-                    {TYPE_LABELS[r.type]}
+                    {tr(TYPE_LABELS[r.type])}
                   </span>
-                  <ArrowRight className="w-3.5 h-3.5 text-gray-300" />
+                  <ArrowRight className="rtl:-scale-x-100 w-3.5 h-3.5 text-gray-300" />
                 </div>
               </button>
             ))}
@@ -216,9 +219,7 @@ export function GlobalSearch({ open, onClose }: Props) {
         {!query.trim() && (
           <div className="px-4 py-6 text-center">
             <p className="text-xs text-gray-400">
-              Type to search across <span className="font-medium text-gray-500">orders</span>,{" "}
-              <span className="font-medium text-gray-500">clients</span> and{" "}
-              <span className="font-medium text-gray-500">tasks</span>
+              {tr("Type to search across orders, clients and tasks")}
             </p>
           </div>
         )}

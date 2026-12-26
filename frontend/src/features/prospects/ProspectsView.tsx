@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { BarChart3, CalendarClock, FileUp, Layers, ListChecks, Loader2, MapPinned, MonitorSmartphone, Tags, Plus, Search } from "lucide-react";
+import { tr, useLang } from "@/lib/i18n";
 import {
   prospectGroupsService, prospectsService, prospectTraitsService, type Meeting, type Prospect, type ProspectGroup, type ProspectStats,
   type ProspectStatus, type ProspectTrait,
@@ -23,6 +24,7 @@ type Filter = { kind: "all" } | { kind: "due" } | { kind: "unscored" } | { kind:
 
 /** Outreach to local businesses: add by hand, check the site, write a personal message, follow up. */
 export function ProspectsView() {
+  useLang();
   const { isManager } = useAuth();
   const [filter, setFilter] = useState<Filter>({ kind: "all" });
   /** "" = all groups, "none" = businesses without a group, otherwise a group id. */
@@ -71,7 +73,7 @@ export function ProspectsView() {
       setMeetings(m);
       setTraits(t);
       setNow(Date.now());
-    }).catch((e) => { if (!cancelled) setError(apiError(e, "Failed to load businesses.")); });
+    }).catch((e) => { if (!cancelled) setError(apiError(e, tr("Failed to load businesses."))); });
     return () => { cancelled = true; };
   }, [filter, group, query, byTrait, reload]);
 
@@ -94,19 +96,19 @@ export function ProspectsView() {
     <div className="space-y-4 max-w-5xl">
       <div className="flex flex-wrap items-center gap-2">
         <form onSubmit={(e) => { e.preventDefault(); setItems(null); setQuery(q.trim()); }} className="relative flex-1 min-w-[200px]">
-          <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name, city or phone"
-            className="w-full pl-9 pr-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          <Search className="w-4 h-4 text-gray-400 absolute start-3 top-1/2 -translate-y-1/2" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("Name, city or phone")}
+            className="w-full ps-9 pe-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500" />
         </form>
         <select value={group} onChange={(e) => { setItems(null); setGroup(e.target.value); }}
           className="px-3 py-2 text-sm border border-gray-200 rounded-lg bg-white max-w-[220px]">
-          <option value="">All groups</option>
+          <option value="">{tr("All groups")}</option>
           {groups.filter((g) => g.isActive).map((g) => (
             <option key={g.id} value={g.id}>{g.name} ({stats?.byGroup[g.id] ?? 0})</option>
           ))}
-          <option value="none">No group ({stats?.byGroup["none"] ?? 0})</option>
+          <option value="none">{tr("No group ({byGroup})", { byGroup: stats?.byGroup["none"] ?? 0 })}</option>
           {groups.some((g) => !g.isActive) && (
-            <optgroup label="Archived">
+            <optgroup label={tr("Archived")}>
               {groups.filter((g) => !g.isActive).map((g) => (
                 <option key={g.id} value={g.id}>{g.name} ({stats?.byGroup[g.id] ?? 0})</option>
               ))}
@@ -115,44 +117,44 @@ export function ProspectsView() {
         </select>
         <button onClick={() => setManaging((v) => !v)}
           className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50">
-          <Layers className="w-4 h-4" /> Groups
+          <Layers className="w-4 h-4" /> {tr("Groups")}
         </button>
         <button onClick={() => setPanel((v) => (v === "traits" ? null : "traits"))}
           className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50"
-          title="Your own characteristics of businesses: parking, Saturday hours, staff…">
-          <ListChecks className="w-4 h-4" /> Characteristics
+          title={tr("Your own characteristics of businesses: parking, Saturday hours, staff…")}>
+          <ListChecks className="w-4 h-4" /> {tr("Characteristics")}
         </button>
         <Link href="/prices"
           className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50"
-          title="What you sell, with prices: used in meeting preparation">
-          <Tags className="w-4 h-4" /> Price list
+          title={tr("What you sell, with prices: used in meeting preparation")}>
+          <Tags className="w-4 h-4" /> {tr("Price list")}
         </Link>
         <Link href="/prospects/demos"
           className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50"
-          title="Example pages for each group, to show to businesses">
-          <MonitorSmartphone className="w-4 h-4" /> Demos
+          title={tr("Example pages for each group, to show to businesses")}>
+          <MonitorSmartphone className="w-4 h-4" /> {tr("Demos")}
         </Link>
         <button onClick={() => setPanel((v) => (v === "funnel" ? null : "funnel"))}
           className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50">
-          <BarChart3 className="w-4 h-4" /> Funnel
+          <BarChart3 className="w-4 h-4" /> {tr("Funnel")}
         </button>
         {isManager && (
           <Link href="/prospects/search"
             className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50"
-            title="City + kind of business: see on Google what is not in your list yet">
-            <MapPinned className="w-4 h-4" /> Find on Google
+            title={tr("City + kind of business: see on Google what is not in your list yet")}>
+            <MapPinned className="w-4 h-4" /> {tr("Find on Google")}
           </Link>
         )}
         {isManager && (
           <button onClick={() => setImporting((v) => !v)}
             className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50">
-            <FileUp className="w-4 h-4" /> Import
+            <FileUp className="w-4 h-4" /> {tr("Import")}
           </button>
         )}
         {isManager && (
           <button onClick={() => setAdding(true)}
             className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg bg-indigo-600 text-white hover:bg-indigo-700">
-            <Plus className="w-4 h-4" /> Add business
+            <Plus className="w-4 h-4" /> {tr("Add business")}
           </button>
         )}
       </div>
@@ -187,11 +189,11 @@ export function ProspectsView() {
                 <span className={past ? "text-red-700 font-medium" : "text-gray-800 font-medium"}>{israelDateTime(m.startsAt)}</span>
                 <span className="text-gray-800">{m.prospectName}</span>
                 {m.location && <span className="text-xs text-gray-500">{m.location}</span>}
-                {past && <span className="text-xs text-red-600">— sum it up</span>}
+                {past && <span className="text-xs text-red-600">{tr("— sum it up")}</span>}
               </Link>
             );
           })}
-          {meetings.length > 5 && <p className="text-xs text-gray-500">…and {meetings.length - 5} more</p>}
+          {meetings.length > 5 && <p className="text-xs text-gray-500">{tr("…and {n} more", { n: meetings.length - 5 })}</p>}
         </div>
       )}
 
@@ -209,29 +211,29 @@ export function ProspectsView() {
       {/* Funnel: click a stage to see its businesses */}
       <div className="flex gap-1 overflow-x-auto pb-1">
         <button onClick={() => { setItems(null); setFilter({ kind: "all" }); }} className={chip(filter.kind === "all")}>
-          All {stats ? `(${stats.total})` : ""}
+          {tr("All {x}", { x: stats ? `(${stats.total})` : "" })}
         </button>
         <button onClick={() => { setItems(null); setFilter({ kind: "due" }); }}
           className={`${chip(filter.kind === "due")} ${filter.kind !== "due" && stats?.followUpsDue ? "text-red-600 font-medium" : ""}`}>
-          Follow up now {stats ? `(${stats.followUpsDue})` : ""}
+          {tr("Follow up now {x}", { x: stats ? `(${stats.followUpsDue})` : "" })}
         </button>
         <button onClick={() => { setItems(null); setFilter({ kind: "unscored" }); }} className={chip(filter.kind === "unscored")}
-          title="Businesses without a score yet (not the same as a score of 0)">
-          Not scored {stats ? `(${stats.unscored ?? 0})` : ""}
+          title={tr("Businesses without a score yet (not the same as a score of 0)")}>
+          {tr("Not scored {x}", { x: stats ? `(${stats.unscored ?? 0})` : "" })}
         </button>
         <button onClick={() => { setItems(null); setFilter({ kind: "meetings" }); }} className={chip(filter.kind === "meetings")}
-          title="Businesses with a planned meeting">
-          Meetings {stats ? `(${stats.openMeetings ?? 0})` : ""}
+          title={tr("Businesses with a planned meeting")}>
+          {tr("Meetings {x}", { x: stats ? `(${stats.openMeetings ?? 0})` : "" })}
         </button>
         {STATUSES.map((s) => (
           <button key={s} onClick={() => { setItems(null); setFilter({ kind: "status", status: s }); }}
             className={chip(filter.kind === "status" && filter.status === s)}>
-            {STATUS_LABEL[s]} {stats ? `(${stats.byStatus[s] ?? 0})` : ""}
+            {tr(STATUS_LABEL[s])} {stats ? `(${stats.byStatus[s] ?? 0})` : ""}
           </button>
         ))}
         <button onClick={() => { setItems(null); setFilter({ kind: "doNotContact" }); }} className={chip(filter.kind === "doNotContact")}
-          title="They asked not to be contacted">
-          Do not contact {stats ? `(${stats.doNotContact ?? 0})` : ""}
+          title={tr("They asked not to be contacted")}>
+          {tr("Do not contact {x}", { x: stats ? `(${stats.doNotContact ?? 0})` : "" })}
         </button>
       </div>
 
@@ -241,9 +243,9 @@ export function ProspectsView() {
         <div className="flex justify-center py-12"><Loader2 className="w-6 h-6 animate-spin text-gray-400" /></div>
       ) : items.length === 0 ? (
         <div className="text-center py-12 px-4 text-sm text-gray-500 bg-white rounded-xl border border-gray-100 space-y-1">
-          <p>No businesses here yet.</p>
+          <p>{tr("No businesses here yet.")}</p>
           {isManager && filter.kind === "all" && (
-            <p>Find a business on Google Maps or B144, then press “Add business” (or “Import” for a whole CSV list) — the site is checked and a message drafted for you.</p>
+            <p>{tr("Find a business on Google Maps or B144, then press “Add business” (or “Import” for a whole CSV list) — the site is checked and a message drafted for you.")}</p>
           )}
         </div>
       ) : (
@@ -263,19 +265,20 @@ function TraitFilter({ traits, value, onChange }: {
   value: { id: string; value: string } | null;
   onChange: (f: { id: string; value: string } | null) => void;
 }) {
+  useLang();
   const trait = traits.find((t) => t.id === value?.id);
-  const choices: [string, string][] = [["not_checked", "Not checked"], ["checked", "Checked"]];
-  if (trait?.kind === "yes_no") choices.push(["yes", "Yes"], ["no", "No"]);
+  const choices: [string, string][] = [["not_checked", tr("Not checked")], ["checked", tr("Checked")]];
+  if (trait?.kind === "yes_no") choices.push(["yes", tr("Yes")], ["no", tr("No")]);
   if (trait?.kind === "choice") choices.push(...trait.options.map((o): [string, string] => [o, o]));
   const select = "px-3 py-1.5 text-sm border border-gray-200 rounded-lg bg-white max-w-[260px]";
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
-      <span className="text-gray-500">Characteristic</span>
+      <span className="text-gray-500">{tr("Characteristic")}</span>
       <select className={select} value={value?.id ?? ""}
         onChange={(e) => onChange(e.target.value ? { id: e.target.value, value: "not_checked" } : null)}>
-        <option value="">Any</option>
+        <option value="">{tr("Any")}</option>
         {traits.map((t) => (
-          <option key={t.id} value={t.id}>{t.name}{t.groupName ? ` (${t.groupName})` : ""} — checked {t.checked}/{t.applies}</option>
+          <option key={t.id} value={t.id}>{tr("{name}{x} — checked {checked}/{applies}", { name: t.name, x: t.groupName ? ` (${t.groupName})` : "", checked: t.checked, applies: t.applies })}</option>
         ))}
       </select>
       {value && (

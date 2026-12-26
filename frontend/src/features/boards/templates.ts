@@ -1,3 +1,4 @@
+import { msg, tr } from "@/lib/i18n";
 import type { BlockTone, BoardData, BoardEdge, BoardNode } from "@/services/boards.service";
 
 export interface BoardTemplate {
@@ -7,10 +8,10 @@ export interface BoardTemplate {
   data: () => BoardData;
 }
 
-/** Builds a template from rows of blocks: [label, tone, x, y]; arrows by index. */
+/** Builds a template from rows of blocks: [label, tone, x, y]; arrows by index. The texts are in the language of the interface at that moment. */
 function build(blocks: [string, BlockTone, number, number][], arrows: [number, number, string?][]): BoardData {
-  const nodes: BoardNode[] = blocks.map(([label, tone, x, y], i) => ({ id: `t${i}`, position: { x, y }, data: { label, tone } }));
-  const edges: BoardEdge[] = arrows.map(([a, b, label], i) => ({ id: `te${i}`, source: `t${a}`, target: `t${b}`, ...(label ? { label } : {}) }));
+  const nodes: BoardNode[] = blocks.map(([label, tone, x, y], i) => ({ id: `t${i}`, position: { x, y }, data: { label: tr(label), tone } }));
+  const edges: BoardEdge[] = arrows.map(([a, b, label], i) => ({ id: `te${i}`, source: `t${a}`, target: `t${b}`, ...(label ? { label: tr(label) } : {}) }));
   return { nodes, edges };
 }
 
@@ -21,80 +22,80 @@ function build(blocks: [string, BlockTone, number, number][], arrows: [number, n
 export const TEMPLATES: BoardTemplate[] = [
   {
     key: "blank",
-    name: "Blank",
-    hint: "An empty board",
+    name: msg("Blank"),
+    hint: msg("An empty board"),
     data: () => ({ nodes: [], edges: [] }),
   },
   {
     key: "journey",
-    name: "Customer journey",
-    hint: "How a client finds the business, comes, pays and returns — and where they are lost",
+    name: msg("Customer journey"),
+    hint: msg("How a client finds the business, comes, pays and returns — and where they are lost"),
     data: () => build(
       [
-        ["Ищет: Google, соцсети, знакомые", "plain", 0, 120],
-        ["Звонит или пишет", "plain", 260, 120],
-        ["Не ответили — уходит к конкурентам?", "problem", 260, 280],
-        ["Записывается / заказывает", "plain", 520, 120],
-        ["Напоминание перед визитом?", "question", 520, 280],
-        ["Приходит, получает услугу", "plain", 780, 120],
-        ["Платит", "plain", 1040, 120],
-        ["Возвращается? Кто ему напоминает?", "question", 1040, 280],
-        ["Путь клиента (догадки — проверить с владельцем)", "title", 0, 0],
+        [msg("Looks: Google, social networks, friends"), "plain", 0, 120],
+        [msg("Calls or writes"), "plain", 260, 120],
+        [msg("No answer — goes to competitors?"), "problem", 260, 280],
+        [msg("Books / orders"), "plain", 520, 120],
+        [msg("A reminder before the visit?"), "question", 520, 280],
+        [msg("Comes, gets the service"), "plain", 780, 120],
+        [msg("Pays"), "plain", 1040, 120],
+        [msg("Comes back? Who reminds them?"), "question", 1040, 280],
+        [msg("Customer journey (guesses — check with the owner)"), "title", 0, 0],
       ],
-      [[0, 1], [1, 2, "занято, нет ответа"], [1, 3, "ответили"], [3, 4], [4, 5], [5, 6], [6, 7]],
+      [[0, 1], [1, 2, msg("busy, no answer")], [1, 3, msg("answered")], [3, 4], [4, 5], [5, 6], [6, 7]],
     ),
   },
   {
     key: "asis",
-    name: "As is → to be",
-    hint: "The process today and how it should work",
+    name: msg("As is → to be"),
+    hint: msg("The process today and how it should work"),
     data: () => build(
       [
-        ["Как сейчас", "title", 0, 0],
-        ["Шаг 1", "plain", 0, 90],
-        ["Шаг 2 (вручную?)", "plain", 0, 200],
-        ["Где теряется время?", "problem", 0, 310],
-        ["Как надо", "title", 380, 0],
-        ["Шаг 1", "plain", 380, 90],
-        ["Шаг 2 автоматически", "idea", 380, 200],
-        ["Что экономим: часы, шекели в месяц", "question", 380, 310],
+        [msg("As it is now"), "title", 0, 0],
+        [msg("Step 1"), "plain", 0, 90],
+        [msg("Step 2 (by hand?)"), "plain", 0, 200],
+        [msg("Where is time lost?"), "problem", 0, 310],
+        [msg("As it should be"), "title", 380, 0],
+        [msg("Step 1"), "plain", 380, 90],
+        [msg("Step 2 automatic"), "idea", 380, 200],
+        [msg("What we save: hours, shekels a month"), "question", 380, 310],
       ],
-      [[1, 2], [2, 3], [5, 6], [6, 7], [3, 6, "решение"]],
+      [[1, 2], [2, 3], [5, 6], [6, 7], [3, 6, msg("solution")]],
     ),
   },
   {
     key: "money",
-    name: "Money flow",
-    hint: "Where the money comes from and where it goes",
+    name: msg("Money flow"),
+    hint: msg("Where the money comes from and where it goes"),
     data: () => build(
       [
-        ["Откуда деньги", "title", 0, 0],
-        ["Клиенты: услуги", "plain", 0, 90],
-        ["Клиенты: товары", "plain", 0, 190],
-        ["Доход в месяц ?", "question", 300, 140],
-        ["Куда уходят", "title", 600, 0],
-        ["Аренда", "plain", 600, 70],
-        ["Зарплаты", "plain", 600, 140],
-        ["Материалы / закупки", "plain", 600, 210],
-        ["Реклама и программы", "plain", 600, 280],
-        ["Где утекают деньги?", "problem", 300, 300],
+        [msg("Where the money comes from"), "title", 0, 0],
+        [msg("Clients: services"), "plain", 0, 90],
+        [msg("Clients: goods"), "plain", 0, 190],
+        [msg("Income a month ?"), "question", 300, 140],
+        [msg("Where it goes"), "title", 600, 0],
+        [msg("Rent"), "plain", 600, 70],
+        [msg("Salaries"), "plain", 600, 140],
+        [msg("Materials / purchases"), "plain", 600, 210],
+        [msg("Ads and software"), "plain", 600, 280],
+        [msg("Where does money leak?"), "problem", 300, 300],
       ],
       [[1, 3], [2, 3], [3, 5], [3, 6], [3, 7], [3, 8]],
     ),
   },
   {
     key: "swot",
-    name: "Strengths and weaknesses",
-    hint: "What is strong, what is weak, chances and risks",
+    name: msg("Strengths and weaknesses"),
+    hint: msg("What is strong, what is weak, chances and risks"),
     data: () => build(
       [
-        ["Сильные стороны", "title", 0, 0],
+        [msg("Strengths"), "title", 0, 0],
         ["…", "idea", 0, 80],
-        ["Слабые стороны", "title", 340, 0],
+        [msg("Weaknesses"), "title", 340, 0],
         ["…", "problem", 340, 80],
-        ["Возможности", "title", 0, 220],
+        [msg("Opportunities"), "title", 0, 220],
         ["…", "idea", 0, 300],
-        ["Риски", "title", 340, 220],
+        [msg("Risks"), "title", 340, 220],
         ["…", "question", 340, 300],
       ],
       [],

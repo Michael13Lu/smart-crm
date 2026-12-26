@@ -1,3 +1,4 @@
+import { msg, tr, useLang } from "@/lib/i18n";
 import type { LeadStatus, DealStage, TaskStatus, TaskPriority } from "@/types";
 
 type BadgeVariant = "lead" | "deal" | "task" | "priority" | "project";
@@ -36,22 +37,26 @@ const STYLES: Record<string, string> = {
 };
 
 const LABELS: Record<string, string> = {
-  New: "New", Contacted: "Contacted", Qualified: "Qualified", Lost: "Lost",
-  Negotiation: "Negotiation", ClosedWon: "Won", ClosedLost: "Lost",
-  Pending: "Pending", InProgress: "In Progress", Done: "Done",
-  Low: "Low", Medium: "Medium", High: "High",
-  Found: "Found", Clarifying: "Clarifying", BidSent: "Awaiting reply", Agreed: "Agreed",
-  Delivered: "Awaiting payment", Paid: "Paid",
+  New: msg("New"), Contacted: msg("Contacted"), Qualified: msg("Qualified"), Lost: msg("Lost"),
+  Negotiation: msg("Negotiation"), ClosedWon: msg("Won"), ClosedLost: msg("Lost"),
+  Pending: msg("Pending"), InProgress: msg("In Progress"), Done: msg("Done"),
+  Low: msg("Low"), Medium: msg("Medium"), High: msg("High"),
+  Found: msg("Found"), Clarifying: msg("Clarifying"), BidSent: msg("Awaiting reply"), Agreed: msg("Agreed"),
+  Delivered: msg("Awaiting payment"), Paid: msg("Paid"),
 };
 
+/** A status in words, in the chosen language. */
+export const statusText = (status: string) => tr(LABELS[status] ?? status);
+
 export function StatusBadge({ status, className }: StatusBadgeProps) {
+  useLang();
   return (
     <span
       className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
         STYLES[status] ?? "bg-gray-100 text-gray-600"
       } ${className ?? ""}`}
     >
-      {LABELS[status] ?? status}
+      {tr(LABELS[status] ?? status)}
     </span>
   );
 }

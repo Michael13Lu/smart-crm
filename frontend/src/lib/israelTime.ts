@@ -1,3 +1,5 @@
+import { locale } from "@/lib/i18n";
+
 /**
  * Meeting times are typed and shown in Israel time, whatever the computer's own time zone is.
  * The server converts the typed wall-clock time to UTC (summer time included), so the browser only formats.
@@ -20,14 +22,14 @@ export function toIsraelInput(iso: string): string {
 
 /** "Thu 10 Dec, 10:00" in Israel time. */
 export function israelDateTime(iso: string): string {
-  return new Intl.DateTimeFormat("en-GB", {
+  return new Intl.DateTimeFormat(locale(), {
     timeZone: ZONE, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
   }).format(new Date(iso));
 }
 
 /** "10 Dec 2026" in Israel time. */
 export function israelDate(iso: string): string {
-  return new Intl.DateTimeFormat("en-GB", { timeZone: ZONE, day: "numeric", month: "short", year: "numeric" }).format(new Date(iso));
+  return new Intl.DateTimeFormat(locale(), { timeZone: ZONE, day: "numeric", month: "short", year: "numeric" }).format(new Date(iso));
 }
 
 /** A datetime-local value for a moment some days from now, at the given hour (Israel time). */

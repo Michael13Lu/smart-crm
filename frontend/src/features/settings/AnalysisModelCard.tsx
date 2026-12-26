@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { CheckCircle2, Loader2, Sparkles } from "lucide-react";
+import { tr, useLang } from "@/lib/i18n";
 import { findWorkService, type AnalysisLanguage, type AnalysisSettings } from "@/services/findWork.service";
 import { apiError } from "@/services/projects.service";
 
@@ -20,6 +21,7 @@ const pair = (provider: string, model: string) => `${provider}|${model}`;
  * language the check is written in. The model lists come from the providers.
  */
 export function AnalysisModelCard() {
+  useLang();
   const [s, setS] = useState<AnalysisSettings | null>(null);
   const [provider, setProvider] = useState("groq");
   const [model, setModel] = useState("");
@@ -41,7 +43,7 @@ export function AnalysisModelCard() {
 
   useEffect(() => {
     findWorkService.analysisSettings().then(show)
-      .catch((err) => setError(apiError(err, "Could not load the model settings.")));
+      .catch((err) => setError(apiError(err, tr("Could not load the model settings."))));
   }, []);
 
   async function save(e: React.FormEvent) {
@@ -54,7 +56,7 @@ export function AnalysisModelCard() {
       show(await findWorkService.saveAnalysisSettings({ provider, model, useFallback, fallbackProvider, fallbackModel, language }));
       setSaved(true);
     } catch (err) {
-      setError(apiError(err, "Could not save the model settings."));
+      setError(apiError(err, tr("Could not save the model settings.")));
     } finally {
       setBusy(false);
     }
@@ -74,13 +76,10 @@ export function AnalysisModelCard() {
   return (
     <form onSubmit={save} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
       <h2 className="flex items-center gap-1.5 text-sm font-semibold text-gray-900 mb-1">
-        <Sparkles className="w-4 h-4 text-violet-500" /> Model for “Check the order”
+        <Sparkles className="w-4 h-4 text-violet-500" /> {tr("Model for “Check the order”")}
       </h2>
       <p className="text-sm text-gray-500 mb-4">
-        The language model that reads a listing in Find work. Groq and Gemini are used on their free tiers, where each
-        model has its own limit. If the main model is out of its limit or fails, the fallback model (of either provider)
-        answers instead, and the check says so. The scores and the verdict are counted by the CRM from what the model
-        found, so the same listing gets the same numbers.
+        {tr("The language model that reads a listing in Find work. Groq and Gemini are used on their free tiers, where each model has its own limit. If the main model is out of its limit or fails, the fallback model (of either provider) answers instead, and the check says so. The scores and the verdict are counted by the CRM from what the model found, so the same listing gets the same numbers.")}
       </p>
 
       {!s && !error && <Loader2 className="w-4 h-4 animate-spin text-gray-400" />}
@@ -89,18 +88,18 @@ export function AnalysisModelCard() {
         <div className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label className={label} htmlFor="analysis-provider">Provider</label>
+              <label className={label} htmlFor="analysis-provider">{tr("Provider")}</label>
               <select id="analysis-provider" className={input} value={provider}
                 onChange={(e) => { setProvider(e.target.value); setModel(""); changed(); }}>
                 {s.providers.map((p) => (
                   <option key={p.id} value={p.id} disabled={!p.configured && p.id !== s.provider}>
-                    {p.name}{p.id === s.providers[0].id ? " (default)" : ""}{p.configured ? "" : " — not set up"}
+                    {p.name}{p.id === s.providers[0].id ? ` ${tr("(default)")}` : ""}{p.configured ? "" : ` — ${tr("not set up")}`}
                   </option>
                 ))}
               </select>
             </div>
             <div>
-              <label className={label} htmlFor="analysis-language">Language of the check</label>
+              <label className={label} htmlFor="analysis-language">{tr("Language of the check")}</label>
               <select id="analysis-language" className={input} value={language}
                 onChange={(e) => { setLanguage(e.target.value as AnalysisLanguage); changed(); }}>
                 {LANGUAGES.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
@@ -110,41 +109,39 @@ export function AnalysisModelCard() {
 
           {!current.configured && (
             <p className="text-sm text-amber-700 bg-amber-50 rounded-xl px-3 py-2">
-              {current.name} is not set up on the server yet: an administrator adds {current.keyVariable} in the hosting
-              settings. Its models appear after that.
+              {tr("{name} is not set up on the server yet: an administrator adds {keyVariable} in the hosting settings. Its models appear after that.", { name: current.name, keyVariable: current.keyVariable })}
             </p>
           )}
           {s.providers.filter((p) => !p.configured && p.id !== provider).map((p) => (
             <p key={p.id} className="text-xs text-gray-500">
-              {p.name} can be added: an administrator adds {p.keyVariable} in the hosting settings.
+              {tr("{name} can be added: an administrator adds {keyVariable} in the hosting settings.", { name: p.name, keyVariable: p.keyVariable })}
             </p>
           ))}
           {current.configured && current.models.length === 0 && (
             <p className="text-sm text-amber-700 bg-amber-50 rounded-xl px-3 py-2">
-              {current.name} did not send its list of models just now: the saved choice is kept. Try again later.
+              {tr("{name} did not send its list of models just now: the saved choice is kept. Try again later.", { name: current.name })}
             </p>
           )}
           {provider === "gemini" && (
             <p className="text-xs text-gray-500">
-              On Gemini&apos;s free tier Google may use what is sent to improve its products (the listings are public job
-              posts). A model that needs billing answers with an error, and the fallback answers instead.
+              {tr("On Gemini's free tier Google may use what is sent to improve its products (the listings are public job posts). A model that needs billing answers with an error, and the fallback answers instead.")}
             </p>
           )}
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label className={label} htmlFor="analysis-model">Main model</label>
+              <label className={label} htmlFor="analysis-model">{tr("Main model")}</label>
               <select id="analysis-model" className={input} value={model} disabled={models.length === 0}
                 onChange={(e) => { setModel(e.target.value); changed(); }}>
-                <option value="">Default ({current.defaultModel})</option>
+                <option value="">{tr("Default ({defaultModel})", { defaultModel: current.defaultModel })}</option>
                 {models.filter((m) => m !== current.defaultModel || model === m).map((m) => <option key={m} value={m}>{m}</option>)}
               </select>
             </div>
             <div>
-              <label className={label} htmlFor="analysis-fallback">Fallback model</label>
+              <label className={label} htmlFor="analysis-fallback">{tr("Fallback model")}</label>
               <select id="analysis-fallback" className={input} value={fallback} disabled={!useFallback}
                 onChange={(e) => { setFallback(e.target.value); changed(); }}>
-                <option value="">Automatic{automatic}</option>
+                <option value="">{tr("Automatic{automatic}", { automatic })}</option>
                 {s.providers.filter((p) => p.configured || (s.fallbackProvider === p.id && s.fallbackModel)).map((p) => (
                   <optgroup key={p.id} label={p.name}>
                     {[...new Set([...p.models, ...(s.fallbackProvider === p.id && s.fallbackModel ? [s.fallbackModel] : [])])].sort()
@@ -157,16 +154,16 @@ export function AnalysisModelCard() {
           </div>
           <label className="flex items-center gap-2 text-sm text-gray-800">
             <input type="checkbox" checked={useFallback} onChange={(e) => { setUseFallback(e.target.checked); changed(); }} />
-            When the main model is out of its limit or fails, ask the fallback model
+            {tr("When the main model is out of its limit or fails, ask the fallback model")}
           </label>
           <div className="flex items-center gap-3">
             <button type="submit" disabled={busy || !current.configured}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium disabled:opacity-60">
-              {busy && <Loader2 className="w-4 h-4 animate-spin" />} Save
+              {busy && <Loader2 className="w-4 h-4 animate-spin" />} {tr("Save")}
             </button>
             {saved && (
               <span className="inline-flex items-center gap-1 text-sm text-emerald-700">
-                <CheckCircle2 className="w-4 h-4" /> Saved
+                <CheckCircle2 className="w-4 h-4" /> {tr("Saved")}
               </span>
             )}
           </div>

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, ArrowDownRight, ArrowUpRight, Download, Loader2 } from "lucide-react";
+import { locale, tr, useLang } from "@/lib/i18n";
 import { reportsService } from "@/services/reports.service";
 import { apiError } from "@/services/projects.service";
 import { formatDate, formatHours, formatMoney } from "@/lib/utils";
@@ -16,8 +17,8 @@ function monthLabel(key: string, style: "short" | "long" = "short") {
   const [y, m] = key.split("-").map(Number);
   const d = new Date(Date.UTC(y, m - 1, 1));
   return style === "short"
-    ? d.toLocaleString("en", { month: "short", timeZone: "UTC" })
-    : d.toLocaleString("en", { month: "long", year: "numeric", timeZone: "UTC" });
+    ? d.toLocaleString(locale("en"), { month: "short", timeZone: "UTC" })
+    : d.toLocaleString(locale("en"), { month: "long", year: "numeric", timeZone: "UTC" });
 }
 
 /** A clean axis maximum and 4 equal steps (0 / 1,000 / 2,000 …). */
@@ -30,7 +31,7 @@ function niceScale(max: number) {
 }
 
 function compact(n: number) {
-  return n >= 10000 ? new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(n) : n.toLocaleString("en");
+  return n >= 10000 ? new Intl.NumberFormat(locale("en"), { notation: "compact", maximumFractionDigits: 1 }).format(n) : n.toLocaleString(locale("en"));
 }
 
 function csvCell(v: string | number) {
@@ -39,6 +40,7 @@ function csvCell(v: string | number) {
 }
 
 export function IncomeReportView() {
+  useLang();
   const [months, setMonths] = useState(12);
   const [report, setReport] = useState<IncomeReport | null>(null);
   const [loadedFor, setLoadedFor] = useState<number | null>(null);
@@ -49,7 +51,7 @@ export function IncomeReportView() {
   useEffect(() => {
     reportsService.income(months)
       .then((r) => { setReport(r); setError(""); })
-      .catch((e) => setError(apiError(e, "Failed to load the report.")))
+      .catch((e) => setError(apiError(e, tr("Failed to load the report."))))
       .finally(() => setLoadedFor(months));
   }, [months]);
 
@@ -75,8 +77,8 @@ export function IncomeReportView() {
   if (!currency) {
     return (
       <div className={`${card} max-w-xl mx-auto p-8 text-center`}>
-        <p className="text-sm font-medium text-gray-700">No payments yet</p>
-        <p className="text-sm text-gray-500 mt-1">Record a payment on an order — income by month appears here.</p>
+        <p className="text-sm font-medium text-gray-700">{tr("No payments yet")}</p>
+        <p className="text-sm text-gray-500 mt-1">{tr("Record a payment on an order — income by month appears here.")}</p>
       </div>
     );
   }
@@ -93,15 +95,15 @@ export function IncomeReportView() {
   const maxIndex = rows.reduce((best, m, i) => (m.received > rows[best].received ? i : best), 0);
 
   function exportCsv() {
-    const header = ["Date", "Order", "Client", "Currency", "Amount", "Type", "Note"];
+    const header = [tr("Date"), tr("Order"), tr("Client"), tr("Currency"), tr("Amount"), tr("Type"), tr("Note")];
     const lines = payments.map((p) => [
       p.date.slice(0, 10), p.projectTitle, p.client ?? "", p.currency, p.amount,
-      p.summary.startsWith("Prepayment") ? "Prepayment" : "Payment", p.note ?? "",
+      p.summary.startsWith("Prepayment") ? tr("Prepayment") : tr("Payment"), p.note ?? "",
     ].map(csvCell).join(","));
     const blob = new Blob(["﻿" + [header.join(","), ...lines].join("\n")], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `income-${currency}-${report!.fromMonth}-to-${report!.toMonth}.csv`;
+    a.download = tr("income-{currency}-{fromMonth}-to-{toMonth}.csv", { currency, fromMonth: report!.fromMonth, toMonth: report!.toMonth });
     a.click();
     URL.revokeObjectURL(a.href);
   }
@@ -111,7 +113,7 @@ export function IncomeReportView() {
       {/* Filters: one row above the charts */}
       <div className="flex flex-wrap items-center gap-2">
         {report.currencies.length > 1 && (
-          <div className="flex rounded-xl border border-gray-200 bg-white p-0.5" role="tablist" aria-label="Currency">
+          <div className="flex rounded-xl border border-gray-200 bg-white p-0.5" role="tablist" aria-label={tr("Currency")}>
             {report.currencies.map((c) => (
               <button key={c} role="tab" aria-selected={c === currency} onClick={() => setPicked(c)}
                 className={`px-3 py-1.5 rounded-lg text-sm font-medium ${c === currency ? "bg-slate-900 text-white" : "text-gray-600 hover:bg-gray-50"}`}>
@@ -120,39 +122,39 @@ export function IncomeReportView() {
             ))}
           </div>
         )}
-        <select value={months} onChange={(e) => setMonths(Number(e.target.value))} aria-label="Period"
+        <select value={months} onChange={(e) => setMonths(Number(e.target.value))} aria-label={tr("Period")}
           className="px-3 py-2 rounded-xl border border-gray-200 text-sm text-gray-700 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
-          {PERIODS.map((p) => <option key={p} value={p}>Last {p} months</option>)}
+          {PERIODS.map((p) => <option key={p} value={p}>{tr("Last {n} month|Last {n} months", { n: p })}</option>)}
         </select>
         {loading && <Loader2 className="w-4 h-4 animate-spin text-gray-400" />}
         <button onClick={exportCsv} disabled={payments.length === 0}
-          className="ml-auto flex items-center gap-1.5 px-3 py-2 rounded-xl border border-gray-200 bg-white text-sm font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50">
-          <Download className="w-4 h-4" /> Export CSV
+          className="ms-auto flex items-center gap-1.5 px-3 py-2 rounded-xl border border-gray-200 bg-white text-sm font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50">
+          <Download className="w-4 h-4" /> {tr("Export CSV")}
         </button>
       </div>
 
       {/* Stat tiles */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <Tile label={`Received in ${monthLabel(current.month, "long")}`} value={formatMoney(current.received, currency)}>
+        <Tile label={tr("Received in {month}", { month: monthLabel(current.month, "long") })} value={formatMoney(current.received, currency)}>
           {delta !== null ? (
             <span className={`inline-flex items-center gap-0.5 ${delta >= 0 ? "text-emerald-700" : "text-red-700"}`}>
-              {delta >= 0 ? <ArrowUpRight className="w-3.5 h-3.5" /> : <ArrowDownRight className="w-3.5 h-3.5" />}
-              {delta >= 0 ? "+" : ""}{delta.toFixed(0)}% vs {monthLabel(previous.month)}
+              {delta >= 0 ? <ArrowUpRight className="rtl:-scale-x-100 w-3.5 h-3.5" /> : <ArrowDownRight className="w-3.5 h-3.5" />}
+              {tr("{x}{delta}% vs {month}", { x: delta >= 0 ? "+" : "", delta: delta.toFixed(0), month: monthLabel(previous.month) })}
             </span>
-          ) : previous ? <span>{formatMoney(previous.received, currency)} in {monthLabel(previous.month)}</span> : null}
+          ) : previous ? <span>{tr("{received} in {month}", { received: formatMoney(previous.received, currency), month: monthLabel(previous.month) })}</span> : null}
         </Tile>
-        <Tile label="Hours this month" value={formatHours(current.hours)}>
-          {`on ${currency} orders`}
+        <Tile label={tr("Hours this month")} value={formatHours(current.hours)}>
+          {tr("on {currency} orders", { currency })}
         </Tile>
-        <Tile label="Received per hour" value={rate !== null ? formatMoney(rate, currency) : "—"}>
-          {rate !== null ? "this month's money ÷ this month's hours" : "no hours logged this month"}
+        <Tile label={tr("Received per hour")} value={rate !== null ? formatMoney(rate, currency) : "—"}>
+          {rate !== null ? tr("this month's money ÷ this month's hours") : tr("no hours logged this month")}
         </Tile>
-        <Tile label="Awaiting payment" value={formatMoney(owed?.awaitingPayment ?? 0, currency)}>
+        <Tile label={tr("Awaiting payment")} value={formatMoney(owed?.awaitingPayment ?? 0, currency)}>
           {owed && owed.overdue > 0 ? (
             <span className="inline-flex items-center gap-1 text-red-700 font-medium">
-              <AlertTriangle className="w-3.5 h-3.5" /> Overdue: {formatMoney(owed.overdue, currency)} ({owed.overdueOrders})
+              <AlertTriangle className="w-3.5 h-3.5" /> {tr("Overdue: {overdue} ({overdueOrders})", { overdue: formatMoney(owed.overdue, currency), overdueOrders: owed.overdueOrders })}
             </span>
-          ) : <span>{owed ? `${owed.awaitingOrders} delivered order${owed.awaitingOrders === 1 ? "" : "s"}` : "nothing delivered unpaid"}</span>}
+          ) : <span>{owed ? tr("{n} delivered order|{n} delivered orders", { n: owed.awaitingOrders }) : tr("nothing delivered unpaid")}</span>}
         </Tile>
       </div>
 
@@ -160,8 +162,8 @@ export function IncomeReportView() {
       <section className={`${card} p-4 sm:p-6`}>
         <div className="flex flex-wrap items-baseline justify-between gap-2 mb-4">
           <div>
-            <h2 className="text-sm font-semibold text-gray-900">Money received per month, {currency}</h2>
-            <p className="text-xs text-gray-500 mt-0.5">{monthLabel(report.fromMonth, "long")} – {monthLabel(report.toMonth, "long")} · total {formatMoney(totalReceived, currency)}</p>
+            <h2 className="text-sm font-semibold text-gray-900">{tr("Money received per month, {currency}", { currency })}</h2>
+            <p className="text-xs text-gray-500 mt-0.5">{tr("{fromMonth} – {toMonth} · total {totalReceived}", { fromMonth: monthLabel(report.fromMonth, "long"), toMonth: monthLabel(report.toMonth, "long"), totalReceived: formatMoney(totalReceived, currency) })}</p>
           </div>
         </div>
 
@@ -169,7 +171,7 @@ export function IncomeReportView() {
           {/* Y axis */}
           <div className="relative h-48 w-12 shrink-0 text-[11px] text-gray-500 tabular-nums">
             {ticks.map((t) => (
-              <span key={t} className="absolute right-0" style={{ bottom: `${(t / top) * 100}%`, transform: "translateY(50%)" }}>
+              <span key={t} className="absolute end-0" style={{ bottom: `${(t / top) * 100}%`, transform: "translateY(50%)" }}>
                 {compact(t)}
               </span>
             ))}
@@ -197,13 +199,13 @@ export function IncomeReportView() {
                       {hover === i && (
                         <div style={{ bottom: `min(calc(${h}% + 22px), calc(100% - 100px))` }}
                           className={`absolute z-10 w-44 rounded-lg bg-slate-900 text-white text-xs p-2.5 shadow-lg pointer-events-none ${
-                          i < 2 ? "left-0" : i > rows.length - 3 ? "right-0" : "left-1/2 -translate-x-1/2"
+                          i < 2 ? "start-0" : i > rows.length - 3 ? "end-0" : "left-1/2 -translate-x-1/2"
                         }`}>
                           <p className="font-semibold mb-1">{monthLabel(m.month, "long")}</p>
-                          <p className="flex justify-between"><span className="text-slate-300">Received</span>{formatMoney(m.received, currency)}</p>
-                          <p className="flex justify-between"><span className="text-slate-300">Payments</span>{m.payments}</p>
-                          <p className="flex justify-between"><span className="text-slate-300">Hours</span>{formatHours(m.hours)}</p>
-                          <p className="flex justify-between"><span className="text-slate-300">Orders paid</span>{m.ordersPaid}</p>
+                          <p className="flex justify-between"><span className="text-slate-300">{tr("Received")}</span>{formatMoney(m.received, currency)}</p>
+                          <p className="flex justify-between"><span className="text-slate-300">{tr("Payments")}</span>{m.payments}</p>
+                          <p className="flex justify-between"><span className="text-slate-300">{tr("Hours")}</span>{formatHours(m.hours)}</p>
+                          <p className="flex justify-between"><span className="text-slate-300">{tr("Orders paid")}</span>{m.ordersPaid}</p>
                         </div>
                       )}
                     </div>
@@ -227,24 +229,24 @@ export function IncomeReportView() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
         {/* Table view of the chart */}
         <section className={`${card} overflow-hidden`}>
-          <h2 className="px-4 sm:px-6 py-4 text-sm font-semibold text-gray-900 border-b border-gray-100">By month</h2>
+          <h2 className="px-4 sm:px-6 py-4 text-sm font-semibold text-gray-900 border-b border-gray-100">{tr("By month")}</h2>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="text-left text-xs text-gray-500">
-                  <th className="px-4 sm:px-6 py-2 font-medium">Month</th>
-                  <th className="px-2 py-2 font-medium text-right">Received</th>
-                  <th className="px-2 py-2 font-medium text-right">Hours</th>
-                  <th className="px-4 sm:px-6 py-2 font-medium text-right">Per hour</th>
+                <tr className="text-start text-xs text-gray-500">
+                  <th className="px-4 sm:px-6 py-2 font-medium">{tr("Month")}</th>
+                  <th className="px-2 py-2 font-medium text-end">{tr("Received")}</th>
+                  <th className="px-2 py-2 font-medium text-end">{tr("Hours")}</th>
+                  <th className="px-4 sm:px-6 py-2 font-medium text-end">{tr("Per hour")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-50">
                 {[...rows].reverse().map((m) => (
                   <tr key={m.month}>
                     <td className="px-4 sm:px-6 py-2 text-gray-700 whitespace-nowrap">{monthLabel(m.month, "long")}</td>
-                    <td className="px-2 py-2 text-right tabular-nums text-gray-900 font-medium">{m.received ? formatMoney(m.received, currency) : "—"}</td>
-                    <td className="px-2 py-2 text-right tabular-nums text-gray-600">{m.hours ? formatHours(m.hours) : "—"}</td>
-                    <td className="px-4 sm:px-6 py-2 text-right tabular-nums text-gray-600">
+                    <td className="px-2 py-2 text-end tabular-nums text-gray-900 font-medium">{m.received ? formatMoney(m.received, currency) : "—"}</td>
+                    <td className="px-2 py-2 text-end tabular-nums text-gray-600">{m.hours ? formatHours(m.hours) : "—"}</td>
+                    <td className="px-4 sm:px-6 py-2 text-end tabular-nums text-gray-600">
                       {m.hours > 0 && m.received > 0 ? formatMoney(m.received / m.hours, currency) : "—"}
                     </td>
                   </tr>
@@ -257,16 +259,16 @@ export function IncomeReportView() {
         {/* Payments */}
         <section className={`${card} overflow-hidden`}>
           <h2 className="px-4 sm:px-6 py-4 text-sm font-semibold text-gray-900 border-b border-gray-100">
-            Payments <span className="font-normal text-gray-400">({payments.length})</span>
+            {tr("Payments")} <span className="font-normal text-gray-400">({payments.length})</span>
           </h2>
-          {payments.length === 0 && <p className="px-6 py-8 text-center text-sm text-gray-400">No payments in this period.</p>}
+          {payments.length === 0 && <p className="px-6 py-8 text-center text-sm text-gray-400">{tr("No payments in this period.")}</p>}
           <ul className="divide-y divide-gray-50 max-h-[26rem] overflow-y-auto">
             {payments.map((p, i) => (
               <li key={`${p.projectId}-${p.date}-${i}`} className="flex items-start justify-between gap-3 px-4 sm:px-6 py-2.5">
                 <div className="min-w-0">
                   <Link href={`/projects/${p.projectId}`} className="text-sm text-gray-900 hover:text-indigo-600 hover:underline line-clamp-1">{p.projectTitle}</Link>
                   <p className="text-[11px] text-gray-500">
-                    {formatDate(p.date)}{p.client ? ` · ${p.client}` : ""}{p.summary.startsWith("Prepayment") ? " · prepayment" : ""}{p.note ? ` · ${p.note}` : ""}
+                    {formatDate(p.date)}{p.client ? ` · ${p.client}` : ""}{p.summary.startsWith("Prepayment") ? ` · ${tr("prepayment")}` : ""}{p.note ? ` · ${p.note}` : ""}
                   </p>
                 </div>
                 <span className="text-sm font-semibold text-gray-900 tabular-nums whitespace-nowrap">{formatMoney(p.amount, p.currency)}</span>
@@ -277,7 +279,7 @@ export function IncomeReportView() {
       </div>
 
       <p className="text-xs text-gray-400">
-        Months are calendar months (UTC). Money is counted when it was received; currencies are never added together.
+        {tr("Months are calendar months (UTC). Money is counted when it was received; currencies are never added together.")}
       </p>
     </div>
   );

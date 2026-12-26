@@ -39,3 +39,41 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
 }
+
+/* The page waits, unpainted, for its language (src/lib/i18n.tsx) */
+html[data-lang-wait] body {
+  visibility: hidden;
+}
+
+/*
+ * Hebrew interface: names, dates and numbers next to each other keep their own order,
+ * and what the user typed is read in the direction of its own language.
+ */
+[dir="rtl"] :is(span, b, strong, a, button, label) {
+  unicode-bidi: isolate;
+}
+
+[dir="rtl"] :is(input, textarea, .whitespace-pre-wrap, .whitespace-pre-line) {
+  unicode-bidi: plaintext;
+}
+
+[dir="rtl"] ::placeholder {
+  unicode-bidi: plaintext;
+  text-align: right;
+}
+
+/* English or Russian text stays beside its label, at the right edge */
+[dir="rtl"] [dir="auto"]:not(ul) {
+  text-align: right;
+}
+
+/* A cut line keeps its beginning */
+[dir="rtl"] .truncate:not(:has(*)) {
+  unicode-bidi: plaintext;
+  text-align: right;
+}
+
+[dir="rtl"] :is(code, kbd, pre, .font-mono) {
+  direction: ltr;
+  unicode-bidi: isolate;
+}

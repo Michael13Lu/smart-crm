@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { X, Loader2 } from "lucide-react";
+import { msg, tr, useLang } from "@/lib/i18n";
 import { leadsService } from "@/services/leads.service";
 import type { Lead } from "@/types";
 
@@ -13,9 +14,10 @@ interface Props {
   onCreated: (lead: Lead) => void;
 }
 
-const SOURCES = ["Website", "LinkedIn", "Referral", "Cold Outreach", "Event", "Other"];
+const SOURCES = [msg("Website"), "LinkedIn", msg("Referral"), msg("Cold Outreach"), msg("Event"), msg("Other")];
 
 export function CreateLeadModal({ open, onClose, initialLead, onCreated }: Props) {
+  useLang();
   const isEdit = !!initialLead;
 
   const [name, setName] = useState("");
@@ -77,7 +79,7 @@ export function CreateLeadModal({ open, onClose, initialLead, onCreated }: Props
       onCreated(lead);
       onClose();
     } catch {
-      setError(`Failed to ${isEdit ? "update" : "create"} lead. Please try again.`);
+      setError(isEdit ? tr("Failed to update the client. Please try again.") : tr("Failed to create the client. Please try again."));
     } finally {
       setLoading(false);
     }
@@ -93,7 +95,7 @@ export function CreateLeadModal({ open, onClose, initialLead, onCreated }: Props
       <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
-          <h2 className="text-sm font-semibold text-gray-900">{isEdit ? "Edit client" : "New client"}</h2>
+          <h2 className="text-sm font-semibold text-gray-900">{isEdit ? tr("Edit client") : tr("New client")}</h2>
           <button
             onClick={onClose}
             className="p-1.5 rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors"
@@ -107,20 +109,20 @@ export function CreateLeadModal({ open, onClose, initialLead, onCreated }: Props
           <div className="grid grid-cols-2 gap-4">
             <div className="col-span-2 sm:col-span-1">
               <label className="block text-xs font-medium text-gray-700 mb-1.5">
-                Full Name <span className="text-red-500">*</span>
+                {tr("Full Name")} <span className="text-red-500">*</span>
               </label>
               <input
                 ref={nameRef}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 required
-                placeholder="John Smith"
+                placeholder={tr("John Smith")}
                 className="w-full px-3 py-2 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
             <div className="col-span-2 sm:col-span-1">
               <label className="block text-xs font-medium text-gray-700 mb-1.5">
-                Email <span className="text-red-500">*</span>
+                {tr("Email")} <span className="text-red-500">*</span>
               </label>
               <input
                 type="email"
@@ -135,16 +137,16 @@ export function CreateLeadModal({ open, onClose, initialLead, onCreated }: Props
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1.5">Company</label>
+              <label className="block text-xs font-medium text-gray-700 mb-1.5">{tr("Company")}</label>
               <input
                 value={company}
                 onChange={(e) => setCompany(e.target.value)}
-                placeholder="Acme Corp"
+                placeholder={tr("Acme Corp")}
                 className="w-full px-3 py-2 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1.5">Phone</label>
+              <label className="block text-xs font-medium text-gray-700 mb-1.5">{tr("Phone")}</label>
               <input
                 type="tel"
                 value={phone}
@@ -156,26 +158,26 @@ export function CreateLeadModal({ open, onClose, initialLead, onCreated }: Props
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1.5">Source</label>
+            <label className="block text-xs font-medium text-gray-700 mb-1.5">{tr("Source")}</label>
             <select
               value={source}
               onChange={(e) => setSource(e.target.value)}
               className="w-full px-3 py-2 rounded-xl border border-gray-200 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
             >
-              <option value="">Select source…</option>
+              <option value="">{tr("Select source…")}</option>
               {SOURCES.map((s) => (
-                <option key={s} value={s}>{s}</option>
+                <option key={s} value={s}>{tr(s)}</option>
               ))}
             </select>
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1.5">Notes</label>
+            <label className="block text-xs font-medium text-gray-700 mb-1.5">{tr("Notes")}</label>
             <textarea
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               rows={3}
-              placeholder="Initial context about this lead…"
+              placeholder={tr("Initial context about this lead…")}
               className="w-full px-3 py-2 rounded-xl border border-gray-200 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>
@@ -192,7 +194,7 @@ export function CreateLeadModal({ open, onClose, initialLead, onCreated }: Props
               onClick={onClose}
               className="px-4 py-2 rounded-xl text-sm font-medium text-gray-600 border border-gray-200 hover:bg-gray-50 transition-colors"
             >
-              Cancel
+              {tr("Cancel")}
             </button>
             <button
               type="submit"
@@ -201,8 +203,8 @@ export function CreateLeadModal({ open, onClose, initialLead, onCreated }: Props
             >
               {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               {loading
-                ? (isEdit ? "Saving…" : "Creating…")
-                : (isEdit ? "Save Changes" : "Create client")}
+                ? (isEdit ? tr("Saving…") : tr("Creating…"))
+                : (isEdit ? tr("Save Changes") : tr("Create client"))}
             </button>
           </div>
         </form>

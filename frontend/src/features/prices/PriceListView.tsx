@@ -2,6 +2,7 @@
 
 import { Fragment, useEffect, useState } from "react";
 import { Check, History, Loader2, Pencil, Plus, Tags, Trash2 } from "lucide-react";
+import { msg, tr, useLang } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth-context";
 import { apiError } from "@/services/projects.service";
 import { serviceOffersService, type SaveServiceOffer, type ServiceOffer } from "@/services/prospects.service";
@@ -9,12 +10,13 @@ import { PriceForm } from "./PriceForm";
 import { PriceHistory } from "./PriceHistory";
 import { byCategory, EMPTY, hasPrice, range } from "./shared";
 
-const FILTERS = [{ key: "all", label: "All" }, { key: "approved", label: "Approved" }, { key: "draft", label: "Drafts" }] as const;
+const FILTERS = [{ key: "all", label: msg("All") }, { key: "approved", label: msg("Approved") }, { key: "draft", label: msg("Drafts") }] as const;
 const icon = "rounded-lg p-2 text-gray-500 hover:bg-gray-100 disabled:opacity-50";
 const DASH = <span className="text-gray-400">—</span>;
 
 /** What the user sells, for how much and how much work it is: one table he edits himself. Assistants add drafts, he approves them. */
 export function PriceListView() {
+  useLang();
   const { isManager } = useAuth();
   const [items, setItems] = useState<ServiceOffer[] | null>(null);
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["key"]>("all");
@@ -26,7 +28,7 @@ export function PriceListView() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    serviceOffersService.list().then(setItems).catch((e) => setError(apiError(e, "Could not load the price list.")));
+    serviceOffersService.list().then(setItems).catch((e) => setError(apiError(e, tr("Could not load the price list."))));
   }, []);
 
   async function run(action: () => Promise<unknown>) {
@@ -38,7 +40,7 @@ export function PriceListView() {
       setVersion((v) => v + 1);
       setEditing(null);
     } catch (e) {
-      setError(apiError(e, "Could not save."));
+      setError(apiError(e, tr("Could not save.")));
     } finally {
       setBusy(false);
     }
@@ -53,13 +55,13 @@ export function PriceListView() {
     <span className="flex items-center justify-end">
       {isManager && !o.approved && hasPrice(o) && (
         <button disabled={busy} onClick={() => save(o.id, { ...o, approved: true })}
-          className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1.5 text-xs text-white hover:bg-emerald-800 disabled:opacity-60"><Check className="h-3.5 w-3.5" /> Approve</button>
+          className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1.5 text-xs text-white hover:bg-emerald-800 disabled:opacity-60"><Check className="h-3.5 w-3.5" /> {tr("Approve")}</button>
       )}
-      <button onClick={() => setHistory(history === o.id ? null : o.id)} aria-label={`History of ${o.name}`} title="History" className={icon}><History className="h-4 w-4" /></button>
+      <button onClick={() => setHistory(history === o.id ? null : o.id)} aria-label={tr("History of {name}", { name: o.name })} title={tr("History")} className={icon}><History className="h-4 w-4" /></button>
       {isManager && <>
-        <button disabled={busy} onClick={() => setEditing(o.id)} aria-label={`Edit ${o.name}`} title="Edit" className={icon}><Pencil className="h-4 w-4" /></button>
-        <button disabled={busy} aria-label={`Delete ${o.name}`} title="Delete" className={`${icon} hover:text-red-600`}
-          onClick={() => { if (window.confirm(`Delete “${o.name}”? The history keeps its last values.`)) void run(() => serviceOffersService.remove(o.id)); }}><Trash2 className="h-4 w-4" /></button>
+        <button disabled={busy} onClick={() => setEditing(o.id)} aria-label={tr("Edit {name}", { name: o.name })} title={tr("Edit")} className={icon}><Pencil className="h-4 w-4" /></button>
+        <button disabled={busy} aria-label={tr("Delete {name}", { name: o.name })} title={tr("Delete")} className={`${icon} hover:text-red-600`}
+          onClick={() => { if (window.confirm(tr("Delete “{name}”? The history keeps its last values.", { name: o.name }))) void run(() => serviceOffersService.remove(o.id)); }}><Trash2 className="h-4 w-4" /></button>
       </>}
     </span>
   );
@@ -71,10 +73,9 @@ export function PriceListView() {
   return (
     <div className="space-y-4">
       <div className="space-y-1 rounded-xl border border-gray-100 bg-white p-4">
-        <h2 className="inline-flex items-center gap-2 text-base font-semibold text-gray-900"><Tags className="h-5 w-5 text-indigo-500" /> Price list</h2>
+        <h2 className="inline-flex items-center gap-2 text-base font-semibold text-gray-900"><Tags className="h-5 w-5 text-indigo-500" /> {tr("Price list")}</h2>
         <p className="text-sm text-gray-600">
-          Your services, prices and hours of work. Clients do not see this page. Your assistants read it and add drafts; only you approve a price,
-          and only approved prices go into meeting notes and proposals.
+          {tr("Your services, prices and hours of work. Clients do not see this page. Your assistants read it and add drafts; only you approve a price, and only approved prices go into meeting notes and proposals.")}
         </p>
       </div>
       {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
@@ -83,33 +84,33 @@ export function PriceListView() {
         {FILTERS.map((f) => (
           <button key={f.key} onClick={() => setFilter(f.key)} aria-pressed={filter === f.key}
             className={`rounded-lg px-3 py-1.5 text-xs ${filter === f.key ? "bg-gray-900 text-white" : "bg-white text-gray-700 hover:bg-gray-100"}`}>
-            {f.label}{f.key === "draft" && drafts > 0 ? ` (${drafts})` : ""}
+            {tr(f.label)}{f.key === "draft" && drafts > 0 ? ` (${drafts})` : ""}
           </button>
         ))}
         <span className="ms-auto flex gap-1">
           <button onClick={() => setHistory(history === "" ? null : "")} aria-pressed={history === ""}
-            className="inline-flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs text-gray-700 hover:bg-gray-50"><History className="h-3.5 w-3.5" /> History</button>
+            className="inline-flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs text-gray-700 hover:bg-gray-50"><History className="h-3.5 w-3.5" /> {tr("History")}</button>
           {isManager && <button onClick={() => setEditing("new")}
-            className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs text-white hover:bg-indigo-700"><Plus className="h-3.5 w-3.5" /> Add</button>}
+            className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs text-white hover:bg-indigo-700"><Plus className="h-3.5 w-3.5" /> {tr("Add")}</button>}
         </span>
       </div>
 
       {history !== null && <PriceHistory key={`${history}-${version}`} offerId={history || undefined} name={items?.find((o) => o.id === history)?.name} onClose={() => setHistory(null)} />}
       {editing === "new" && form("new", EMPTY)}
       {!items && !error && <Loader2 className="h-5 w-5 animate-spin text-gray-400" />}
-      {items && shown.length === 0 && <p className="rounded-xl border border-dashed border-gray-200 p-6 text-center text-sm text-gray-500">Nothing here yet.</p>}
+      {items && shown.length === 0 && <p className="rounded-xl border border-dashed border-gray-200 p-6 text-center text-sm text-gray-500">{tr("Nothing here yet.")}</p>}
 
       {/* A wide screen: one table */}
       {shown.length > 0 && (
         <div className="hidden overflow-x-auto rounded-xl border border-gray-100 bg-white xl:block">
           <table className="w-full text-sm">
-            <thead className="border-b border-gray-100 text-left text-xs text-gray-500">
-              <tr>{["Service", "Hours", "First clients", "Usual price", "Monthly", "Per hour", "Extra costs, terms", "Status", ""].map((h) => <th key={h} className="px-3 py-2 font-medium">{h}</th>)}</tr>
+            <thead className="border-b border-gray-100 text-start text-xs text-gray-500">
+              <tr>{[tr("Service"), tr("Hours"), tr("First clients"), tr("Usual price"), tr("Monthly"), tr("Per hour"), tr("Extra costs, terms"), tr("Status"), ""].map((h) => <th key={h} className="px-3 py-2 font-medium">{h}</th>)}</tr>
             </thead>
             <tbody>
               {byCategory(shown).map(([category, list]) => (
                 <Fragment key={category}>
-                  <tr><th colSpan={9} dir="auto" className="bg-gray-50 px-3 py-1.5 text-start text-xs font-semibold text-gray-700">{category || "No category"}</th></tr>
+                  <tr><th colSpan={9} dir="auto" className="bg-gray-50 px-3 py-1.5 text-start text-xs font-semibold text-gray-700">{category || tr("No category")}</th></tr>
                   {list.map((o) => editing === o.id ? (
                     <tr key={o.id}><td colSpan={9} className="p-2">{form(o.id, o)}</td></tr>
                   ) : (
@@ -136,13 +137,13 @@ export function PriceListView() {
       <div className="space-y-4 xl:hidden">
         {byCategory(shown).map(([category, list]) => (
           <section key={category} className="space-y-2">
-            <h3 dir="auto" className="text-xs font-semibold text-gray-700">{category || "No category"}</h3>
+            <h3 dir="auto" className="text-xs font-semibold text-gray-700">{category || tr("No category")}</h3>
             {list.map((o) => editing === o.id ? <div key={o.id}>{form(o.id, o)}</div> : (
               <div key={o.id} className="space-y-2 rounded-xl border border-gray-100 bg-white p-3 text-sm">
                 <div className="flex items-start gap-2"><div className="min-w-0 flex-1"><Title o={o} /></div><Status o={o} /></div>
                 <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 sm:grid-cols-5">
-                  {[["First clients", range(o.firstPrice, o.firstPrice, o.currency)], ["Usual price", range(o.priceFrom, o.priceTo, o.currency)], ["Monthly", range(o.monthlyFrom, o.monthlyTo, o.currency)],
-                    ["Per hour", range(o.hourlyRate, o.hourlyRate, o.currency)], ["Hours", range(o.hoursFrom, o.hoursTo, "h")]].filter(([, v]) => v).map(([k, v]) => (
+                  {[[tr("First clients"), range(o.firstPrice, o.firstPrice, o.currency)], [tr("Usual price"), range(o.priceFrom, o.priceTo, o.currency)], [tr("Monthly"), range(o.monthlyFrom, o.monthlyTo, o.currency)],
+                    [tr("Per hour"), range(o.hourlyRate, o.hourlyRate, o.currency)], [tr("Hours"), range(o.hoursFrom, o.hoursTo, "h")]].filter(([, v]) => v).map(([k, v]) => (
                     <div key={k}><dt className="text-xs text-gray-500">{k}</dt><dd className="font-medium text-gray-900">{v}</dd></div>
                   ))}
                 </dl>
@@ -167,7 +168,8 @@ function Title({ o }: { o: ServiceOffer }) {
 }
 
 function Status({ o }: { o: ServiceOffer }) {
+  useLang();
   return o.approved
-    ? <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800">Approved</span>
-    : <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">Draft</span>;
+    ? <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800">{tr("Approved")}</span>
+    : <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">{tr("Draft")}</span>;
 }

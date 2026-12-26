@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { ExternalLink, Loader2, Sparkles } from "lucide-react";
+import { tr, useLang } from "@/lib/i18n";
+import { trServer } from "@/lib/serverText";
 import {
   addressService, duplicateConflict, isIsrael, prospectsService, type Prospect, type ScoreSuggestion, type ProspectGroup, type ProspectLanguage, type ProspectStatus, type SaveProspect,
 } from "@/services/prospects.service";
@@ -35,6 +37,7 @@ interface Props {
 
 /** Add or edit a business. The site is checked by the server when it is new or changed. */
 export function ProspectForm({ prospect, groups, defaultGroupId, placeId, defaultCity, defaultCountry, searchedFor, googleHint, onSaved, onCancel }: Props) {
+  useLang();
   const [f, setF] = useState<SaveProspect>({
     name: prospect?.name ?? "",
     groupId: prospect ? prospect.groupId ?? null : defaultGroupId ?? groups.find((g) => g.isActive)?.id ?? null,
@@ -48,7 +51,7 @@ export function ProspectForm({ prospect, groups, defaultGroupId, placeId, defaul
     contactPerson: prospect?.contactPerson ?? "",
     language: prospect?.language ?? "he",
     source: prospect?.source ?? "Google Maps",
-    notes: prospect?.notes ?? (searchedFor ? `Found in a Google search: ${searchedFor}${defaultCity ? `, ${defaultCity}` : ""}.` : ""),
+    notes: prospect?.notes ?? (searchedFor ? tr("Found in a Google search: {searchedFor}{x}.", { searchedFor, x: defaultCity ? `, ${defaultCity}` : "" }) : ""),
     problem: prospect?.problem ?? "",
     offer: prospect?.offer ?? "",
     status: prospect?.status,
@@ -100,7 +103,7 @@ export function ProspectForm({ prospect, groups, defaultGroupId, placeId, defaul
         scoreReach: s.reach.value ?? x.scoreReach ?? null,
       }));
     } catch (e) {
-      setError(apiError(e, "Could not suggest a score."));
+      setError(apiError(e, tr("Could not suggest a score.")));
     } finally {
       setSuggesting(false);
     }
@@ -122,16 +125,14 @@ export function ProspectForm({ prospect, groups, defaultGroupId, placeId, defaul
     } catch (err) {
       // A business that only looks like one in the list (a branch, a shared call-centre phone): the user decides.
       const dup = duplicateConflict(err);
-      if (dup?.possible && window.confirm(`${dup.message}.
-
-Save it as a separate business anyway?`)) {
+      if (dup?.possible && window.confirm(tr("{message}.\n\nSave it as a separate business anyway?", { message: dup.message }))) {
         try {
           onSaved(await send({ ...body, allowDuplicate: true }));
         } catch (err2) {
-          setError(apiError(err2, "Could not save the business."));
+          setError(apiError(err2, tr("Could not save the business.")));
         }
       } else {
-        setError(apiError(err, "Could not save the business."));
+        setError(apiError(err, tr("Could not save the business.")));
       }
     } finally {
       setSaving(false);
@@ -154,104 +155,102 @@ Save it as a separate business anyway?`)) {
       {placeId && !prospect && (
         <div className="text-xs text-gray-600 bg-sky-50 border border-sky-100 rounded-lg px-3 py-2 space-y-1">
           <p>
-            Linked to the Google place, so a later search shows it as “in the list”. Your own search (city, what you looked for,
-            group) is filled in. Google’s terms do not allow saving its data, so its name and address are only grey hints in the
-            fields: type the name as the business writes it, and add the phone and site from its sign, site, a call or a visit.
+            {tr("Linked to the Google place, so a later search shows it as “in the list”. Your own search (city, what you looked for, group) is filled in. Google’s terms do not allow saving its data, so its name and address are only grey hints in the fields: type the name as the business writes it, and add the phone and site from its sign, site, a call or a visit.")}
           </p>
           {hint?.mapsUrl && (
             <a href={hint.mapsUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-indigo-700 hover:underline">
-              <ExternalLink className="w-3.5 h-3.5" /> Open it on Google Maps to see the phone and site
+              <ExternalLink className="w-3.5 h-3.5" /> {tr("Open it on Google Maps to see the phone and site")}
             </a>
           )}
         </div>
       )}
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
-          <label className={label}>Business name *</label>
+          <label className={label}>{tr("Business name *")}</label>
           <input required className={input} value={f.name} onChange={(e) => set("name", e.target.value)} autoFocus dir="auto"
             placeholder={hint?.name ?? ""} />
         </div>
         <div>
-          <label className={label}>Group</label>
+          <label className={label}>{tr("Group")}</label>
           <select className={input} value={f.groupId ?? ""} onChange={(e) => set("groupId", e.target.value || null)}>
             {groups.filter((g) => g.isActive || g.id === prospect?.groupId).map((g) => (
-              <option key={g.id} value={g.id}>{g.name}{g.isActive ? "" : " (archived)"}</option>
+              <option key={g.id} value={g.id}>{g.name}{g.isActive ? "" : ` ${tr("(archived)")}`}</option>
             ))}
-            <option value="">No group</option>
+            <option value="">{tr("No group")}</option>
           </select>
         </div>
         <div>
-          {field("website", "Website", "example.co.il")}
+          {field("website", tr("Website"), "example.co.il")}
           {!hasSite && (
             <div className="mt-1.5 space-y-1.5">
               <label className="inline-flex items-center gap-1.5 text-xs text-gray-600">
                 <input type="checkbox" checked={noWebsite} onChange={(e) => setNoWebsite(e.target.checked)} />
-                No website — I looked and found none
+                {tr("No website — I looked and found none")}
               </label>
               {noWebsite && (
-                <input className={input} placeholder="Where you looked: Google Maps, Google search…" value={searchedIn}
+                <input className={input} placeholder={tr("Where you looked: Google Maps, Google search…")} value={searchedIn}
                   onChange={(e) => setSearchedIn(e.target.value)} />
               )}
             </div>
           )}
         </div>
-        {field("phone", "Phone", "050-1234567")}
+        {field("phone", tr("Phone"), "050-1234567")}
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className={label}>Country</label>
+            <label className={label}>{tr("Country")}</label>
             <input className={input} list="prospect-countries" value={f.country ?? ""} onChange={(e) => set("country", e.target.value)} />
-            <datalist id="prospect-countries">{COUNTRIES.map((c) => <option key={c} value={c} />)}</datalist>
+            <datalist id="prospect-countries">{COUNTRIES.map((c) => <option key={c} value={c}>{tr(c)}</option>)}</datalist>
           </div>
           <div>
-            <label className={label}>City</label>
+            <label className={label}>{tr("City")}</label>
             <SuggestInput className={input} placeholder={inIsrael ? "ראשון לציון" : ""} dir="auto"
               value={f.city ?? ""} onChange={(v) => set("city", v)}
               suggestions={cities.map((c) => ({ value: c.name, hint: c.nameEn }))} />
           </div>
         </div>
-        {field("contactPerson", "Contact person", "Owner or manager")}
-        {field("email", "Email", "", "email")}
-        {field("socialUrl", "Instagram / Facebook", "https://instagram.com/…")}
+        {field("contactPerson", tr("Contact person"), tr("Owner or manager"))}
+        {field("email", tr("Email"), "", "email")}
+        {field("socialUrl", tr("Instagram / Facebook"), "https://instagram.com/…")}
         <div>
-          <label className={label}>Address</label>
+          <label className={label}>{tr("Address")}</label>
           <SuggestInput className={input} dir="auto"
-            placeholder={hint?.address ?? (inIsrael ? "Street and number" : "")}
+            placeholder={hint?.address ?? (inIsrael ? tr("Street and number") : "")}
             value={f.address ?? ""} onChange={(v) => set("address", v)}
             suggestions={streets.map((s) => ({ value: s }))} />
-          {inIsrael && !cityText && <p className="mt-1 text-[11px] text-gray-400">Choose the city first to get street suggestions.</p>}
+          {inIsrael && !cityText && <p className="mt-1 text-[11px] text-gray-400">{tr("Choose the city first to get street suggestions.")}</p>}
         </div>
-        {field("source", "Found on", "Google Maps, B144, Facebook…")}
+        {field("source", tr("Found on"), tr("Google Maps, B144, Facebook…"))}
         <div>
-          <label className={label}>Message language</label>
+          <label className={label}>{tr("Message language")}</label>
           <select className={input} value={f.language} onChange={(e) => set("language", e.target.value as ProspectLanguage)}>
-            <option value="he">Hebrew</option>
-            <option value="ru">Russian</option>
+            <option value="he">עברית</option>
+            <option value="ru">Русский</option>
             <option value="en">English</option>
           </select>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className={label}>Google rating</label>
+            <label className={label}>{tr("Google rating")}</label>
             <input type="number" min={0} max={5} step={0.1} className={input} placeholder="4.8"
               value={f.rating ?? ""} onChange={(e) => set("rating", num(e.target.value, 5))} />
           </div>
           <div>
-            <label className={label}>Reviews</label>
+            <label className={label}>{tr("Reviews")}</label>
             <input type="number" min={0} className={input} placeholder="120"
               value={f.reviewCount ?? ""} onChange={(e) => set("reviewCount", e.target.value === "" ? null : Math.max(0, Math.round(Number(e.target.value))))} />
           </div>
         </div>
         {prospect && (
           <div>
-            <label className={label}>Stage</label>
+            <label className={label}>{tr("Stage")}</label>
             <select className={input} value={f.status} onChange={(e) => set("status", e.target.value as ProspectStatus)}>
-              {STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
+              {STATUSES.map((s) => <option key={s} value={s}>{tr(STATUS_LABEL[s])}</option>)}
             </select>
           </div>
         )}
         {prospect && (
           <div>
-            <label className={label}>Next contact</label>
+            <label className={label}>{tr("Next contact")}</label>
             <input type="date" className={input} value={f.nextContactAt ? f.nextContactAt.slice(0, 10) : ""}
               onChange={(e) => set("nextContactAt", e.target.value ? `${e.target.value}T06:00:00Z` : null)} />
           </div>
@@ -260,43 +259,43 @@ Save it as a separate business anyway?`)) {
       {/* The score: three separate questions instead of one guess */}
       <div className="border border-gray-100 rounded-lg p-3 space-y-2 bg-gray-50/50">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-medium text-gray-700">Score (0–100)</span>
-          <span className="text-xs text-gray-500">need 50% · can pay 30% · reach 20%</span>
+          <span className="text-xs font-medium text-gray-700">{tr("Score (0–100)")}</span>
+          <span className="text-xs text-gray-500">{tr("need 50% · can pay 30% · reach 20%")}</span>
           {prospect && (
             <button type="button" onClick={suggest} disabled={suggesting}
-              className="ml-auto inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-lg border border-indigo-200 text-indigo-700 hover:bg-indigo-50 disabled:opacity-60"
-              title="Fills the parts from the saved card: site check, group, reviews, phone">
-              {suggesting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />} Suggest
+              className="ms-auto inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-lg border border-indigo-200 text-indigo-700 hover:bg-indigo-50 disabled:opacity-60"
+              title={tr("Fills the parts from the saved card: site check, group, reviews, phone")}>
+              {suggesting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />} {tr("Suggest")}
             </button>
           )}
         </div>
         <div className="grid gap-3 sm:grid-cols-4">
-          {([["scoreNeed", "Need", "No site, no booking…", suggestion?.need],
-             ["scoreValue", "Can pay", "Kind of business, reviews", suggestion?.value],
-             ["scoreReach", "Reach", "Mobile, contact person", suggestion?.reach]] as const).map(([key, title, hint, part]) => (
+          {([["scoreNeed", tr("Need"), tr("No site, no booking…"), suggestion?.need],
+             ["scoreValue", tr("Can pay"), tr("Kind of business, reviews"), suggestion?.value],
+             ["scoreReach", tr("Reach"), tr("Mobile, contact person"), suggestion?.reach]] as const).map(([key, title, hint, part]) => (
             <div key={key}>
               <label className={label} title={hint}>{title}</label>
               <input type="number" min={0} max={100} className={input} disabled={!!counted && key === "scoreNeed"}
-                placeholder={counted && key !== "scoreNeed" ? `${key === "scoreValue" ? counted.value : counted.reach} (worked out)` : hint}
-                title={counted && key === "scoreNeed" ? "Counted from the characteristics with points" : undefined}
+                placeholder={counted && key !== "scoreNeed" ? tr("{x} (worked out)", { x: key === "scoreValue" ? counted.value : counted.reach }) : hint}
+                title={counted && key === "scoreNeed" ? tr("Counted from the characteristics with points") : undefined}
                 value={(counted && key === "scoreNeed" ? counted.need : f[key]) ?? ""} onChange={(e) => set(key, num(e.target.value, 100))} />
               {part && (
                 <ul className="mt-1 space-y-0.5 text-[11px] text-gray-500">
-                  {part.reasons.map((r) => <li key={r}>• {r}</li>)}
+                  {part.reasons.map((r) => <li key={r}>• {trServer(r)}</li>)}
                 </ul>
               )}
             </div>
           ))}
           <div>
-            <label className={label}>Total</label>
+            <label className={label}>{tr("Total")}</label>
             {counted ? (
-              <div className="px-3 py-2 text-sm font-semibold text-gray-800" title="Counted by the system when you save">
+              <div className="px-3 py-2 text-sm font-semibold text-gray-800" title={tr("Counted by the system when you save")}>
                 {Math.round((counted.need! * 50 + (f.scoreValue ?? counted.value) * 30 + (f.scoreReach ?? counted.reach) * 20) / 100)}
               </div>
             ) : allParts ? (
               <div className="px-3 py-2 text-sm font-semibold text-gray-800">{total}</div>
             ) : (
-              <input type="number" min={0} max={100} className={input} placeholder="Or type one number"
+              <input type="number" min={0} max={100} className={input} placeholder={tr("Or type one number")}
                 value={f.score ?? ""} onChange={(e) => set("score", num(e.target.value, 100))} />
             )}
           </div>
@@ -304,29 +303,29 @@ Save it as a separate business anyway?`)) {
       </div>
       <div className="grid sm:grid-cols-2 gap-3">
         <div>
-          <label className={label}>Problem</label>
+          <label className={label}>{tr("Problem")}</label>
           <textarea rows={2} maxLength={1000} className={input} value={f.problem ?? ""} onChange={(e) => set("problem", e.target.value)}
-            placeholder="What they visibly lack: no online booking, calls only…" />
+            placeholder={tr("What they visibly lack: no online booking, calls only…")} />
         </div>
         <div>
-          <label className={label}>What to offer</label>
+          <label className={label}>{tr("What to offer")}</label>
           <textarea rows={2} maxLength={1000} className={input} value={f.offer ?? ""} onChange={(e) => set("offer", e.target.value)}
-            placeholder="Your idea for this business (drafted messages still use the group's offer)" />
+            placeholder={tr("Your idea for this business (drafted messages still use the group's offer)")} />
         </div>
       </div>
       <div>
-        <label className={label}>Notes</label>
+        <label className={label}>{tr("Notes")}</label>
         <textarea rows={3} className={input} value={f.notes ?? ""} onChange={(e) => set("notes", e.target.value)}
-          placeholder="What you saw, who you talked to, what they need…" />
+          placeholder={tr("What you saw, who you talked to, what they need…")} />
       </div>
       {error && <p className="text-sm text-red-700">{error}</p>}
       <div className="flex items-center gap-2">
         <button type="submit" disabled={saving}
           className="inline-flex items-center gap-1.5 px-4 py-2 text-sm rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-60">
           {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-          {saving ? (f.website ? "Saving and checking the site…" : "Saving…") : "Save"}
+          {saving ? (f.website ? tr("Saving and checking the site…") : tr("Saving…")) : tr("Save")}
         </button>
-        <button type="button" onClick={onCancel} className="px-4 py-2 text-sm rounded-lg text-gray-600 hover:bg-gray-100">Cancel</button>
+        <button type="button" onClick={onCancel} className="px-4 py-2 text-sm rounded-lg text-gray-600 hover:bg-gray-100">{tr("Cancel")}</button>
       </div>
     </form>
   );

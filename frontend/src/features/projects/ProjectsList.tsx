@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import {
   Briefcase, Plus, Target, Timer, Wallet, Gauge, LayoutGrid, Table2, Search, HelpCircle, CalendarClock,
 } from "lucide-react";
+import { tr, useLang, ltr } from "@/lib/i18n";
+import { trServer } from "@/lib/serverText";
 import { projectsService, apiError } from "@/services/projects.service";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useAuth } from "@/lib/auth-context";
@@ -34,7 +36,7 @@ function Stat({ icon: Icon, label, value, hint }: {
 
 function pct(v?: number | null, signed = false) {
   if (v === null || v === undefined) return "—";
-  return `${signed && v > 0 ? "+" : ""}${v}%`;
+  return ltr(`${signed && v > 0 ? "+" : ""}${v}%`);
 }
 
 /** Budget from the listing: "30–250 USD", "5,000 ILS" or "not specified". */
@@ -46,8 +48,8 @@ function perCurrency(rows: CurrencyMoney[] | undefined, pick: (m: CurrencyMoney)
 
 export function budgetText(p: Pick<ProjectSummary, "clientBudget" | "clientBudgetMax" | "currency">) {
   const { clientBudget: from, clientBudgetMax: to, currency } = p;
-  if (from == null && to == null) return NA;
-  if (from != null && to != null && to !== from) return `${formatMoney(from, currency)}–${formatMoney(to, currency)}`;
+  if (from == null && to == null) return tr(NA);
+  if (from != null && to != null && to !== from) return ltr(`${formatMoney(from, currency)}–${formatMoney(to, currency)}`);
   return formatMoney(from ?? to, currency);
 }
 
@@ -56,18 +58,20 @@ function isOverdue(date?: string | null) {
 }
 
 function NearestDate({ p }: { p: ProjectSummary }) {
+  useLang();
   if (!p.nearestDate) return null;
   const overdue = isOverdue(p.nearestDate.date);
   return (
     <span className={`inline-flex items-center gap-1 text-[11px] ${overdue ? "text-red-600 font-medium" : "text-gray-500"}`}>
       <CalendarClock className="w-3 h-3" />
-      {p.nearestDate.label}: {formatDate(p.nearestDate.date)}{overdue ? " · overdue" : ""}
+      {trServer(p.nearestDate.label)}: {formatDate(p.nearestDate.date)}{overdue ? ` · ${tr("overdue")}` : ""}
     </span>
   );
 }
 
 // ── Board card: status column + next step + nearest date, nothing more ──
 function BoardCard({ p, draggable }: { p: ProjectSummary; draggable: boolean }) {
+  useLang();
   return (
     <Link
       href={`/projects/${p.id}`}
@@ -77,16 +81,16 @@ function BoardCard({ p, draggable }: { p: ProjectSummary; draggable: boolean }) 
     >
       <p className="text-sm font-semibold text-gray-900 leading-snug">{p.title}</p>
       <p className="text-[11px] text-gray-400 mt-0.5">
-        {p.lead?.name ?? "client not specified"}{p.platform ? ` · ${p.platform}` : ""}
+        {p.lead?.name ?? tr("client not specified")}{p.platform ? ` · ${tr(p.platform)}` : ""}
       </p>
       <p className={`text-xs mt-2 ${p.nextAction ? "text-gray-700" : "text-amber-600"}`}>
-        → {p.nextAction ?? "no next action"}
+        → {p.nextAction ?? tr("no next action")}
       </p>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2">
         <NearestDate p={p} />
         {p.metrics.openQuestions > 0 && (
           <span className="inline-flex items-center gap-1 text-[11px] text-amber-700">
-            <HelpCircle className="w-3 h-3" /> {p.metrics.openQuestions} open
+            <HelpCircle className="w-3 h-3" /> {tr("{openQuestions} open", { openQuestions: p.metrics.openQuestions })}
           </span>
         )}
       </div>
@@ -118,7 +122,7 @@ function Board({ projects, canEdit, onMove }: {
             }`}
           >
             <div className="flex items-center justify-between px-3 py-2.5">
-              <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${col.column}`}>{col.short}</span>
+              <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${col.column}`}>{tr(col.short)}</span>
               <span className="text-xs text-gray-400">{items.length}</span>
             </div>
             <div className="px-2 pb-2 space-y-2 min-h-16">
@@ -132,6 +136,7 @@ function Board({ projects, canEdit, onMove }: {
 }
 
 export function ProjectsList() {
+  useLang();
   const router = useRouter();
   const { isManager } = useAuth();
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
@@ -160,7 +165,7 @@ export function ProjectsList() {
       await projectsService.setStatus(id, status);
       load();
     } catch (e) {
-      setError(apiError(e, "Could not change the status."));
+      setError(apiError(e, tr("Could not change the status.")));
       load();
     }
   }
@@ -184,40 +189,40 @@ export function ProjectsList() {
     <div className="space-y-5">
       {/* How well we sell and estimate */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <Stat icon={Target} label="Win rate" value={pct(insights?.winRatePercent)}
-          hint={insights ? `${insights.bidsWon} won · ${insights.bidsLost} lost` : undefined} />
-        <Stat icon={Timer} label="Estimate accuracy" value={pct(insights?.avgHoursVariancePercent, true)}
-          hint="Actual vs planned hours (finished work)" />
-        <Stat icon={Gauge} label="Real hourly rate"
+        <Stat icon={Target} label={tr("Win rate")} value={pct(insights?.winRatePercent)}
+          hint={insights ? tr("{bidsWon} won · {bidsLost} lost", { bidsWon: insights.bidsWon, bidsLost: insights.bidsLost }) : undefined} />
+        <Stat icon={Timer} label={tr("Estimate accuracy")} value={pct(insights?.avgHoursVariancePercent, true)}
+          hint={tr("Actual vs planned hours (finished work)")} />
+        <Stat icon={Gauge} label={tr("Real hourly rate")}
           value={perCurrency(insights?.money.filter((m) => m.avgEffectiveHourlyRate != null), (m) => m.avgEffectiveHourlyRate!)}
-          hint="Price ÷ actual hours (finished work)" />
-        <Stat icon={Wallet} label="Received" value={perCurrency(insights?.money, (m) => m.received)}
-          hint={insights ? `${perCurrency(insights.money.filter((m) => m.awaitingPayment > 0), (m) => m.awaitingPayment, "nothing")} awaiting payment` : undefined} />
+          hint={tr("Price ÷ actual hours (finished work)")} />
+        <Stat icon={Wallet} label={tr("Received")} value={perCurrency(insights?.money, (m) => m.received)}
+          hint={insights ? tr("{money} awaiting payment", { money: perCurrency(insights.money.filter((m) => m.awaitingPayment > 0), (m) => m.awaitingPayment, tr("nothing")) }) : undefined} />
       </div>
 
       {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative flex-1 min-w-[180px]">
-          <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search client, title, next step…"
-            className="w-full pl-9 pr-3 py-2 rounded-xl border border-gray-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          <Search className="w-4 h-4 text-gray-400 absolute start-3 top-1/2 -translate-y-1/2" />
+          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={tr("Search client, title, next step…")}
+            className="w-full ps-9 pe-3 py-2 rounded-xl border border-gray-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
         </div>
         <select value={payment} onChange={(e) => setPayment(e.target.value as PaymentFilter)}
           className="px-3 py-2 rounded-xl border border-gray-200 bg-white text-sm text-gray-700">
-          <option value="all">Payment: all</option>
-          <option value="awaiting">Awaiting payment</option>
-          <option value="unpaid">Not fully paid</option>
-          <option value="paid">Paid</option>
+          <option value="all">{tr("Payment: all")}</option>
+          <option value="awaiting">{tr("Awaiting payment")}</option>
+          <option value="unpaid">{tr("Not fully paid")}</option>
+          <option value="paid">{tr("Paid")}</option>
         </select>
         <label className="flex items-center gap-1.5 text-sm text-gray-600 px-2">
-          <input type="checkbox" checked={dueSoon != null} onChange={(e) => setDueSoon(e.target.checked ? Date.now() + 7 * 86400000 : null)} /> Due ≤ 7 days
+          <input type="checkbox" checked={dueSoon != null} onChange={(e) => setDueSoon(e.target.checked ? Date.now() + 7 * 86400000 : null)} /> {tr("Due ≤ 7 days")}
         </label>
         <label className="flex items-center gap-1.5 text-sm text-gray-600 px-2">
-          <input type="checkbox" checked={showClosed} onChange={(e) => setShowClosed(e.target.checked)} /> Show closed
+          <input type="checkbox" checked={showClosed} onChange={(e) => setShowClosed(e.target.checked)} /> {tr("Show closed")}
         </label>
         <div className="flex rounded-xl border border-gray-200 bg-white p-0.5">
-          {([["board", LayoutGrid], ["table", Table2]] as const).map(([v, Icon]) => (
-            <button key={v} onClick={() => setView(v)} aria-label={`${v} view`}
+          {([["board", tr("Board view"), LayoutGrid], ["table", tr("Table view"), Table2]] as const).map(([v, name, Icon]) => (
+            <button key={v} onClick={() => setView(v)} aria-label={name}
               className={`p-1.5 rounded-lg ${view === v ? "bg-slate-900 text-white" : "text-gray-500 hover:bg-gray-100"}`}>
               <Icon className="w-4 h-4" />
             </button>
@@ -226,7 +231,7 @@ export function ProjectsList() {
         {isManager && (
           <button onClick={() => setCreateOpen(true)}
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium">
-            <Plus className="w-4 h-4" /> New order
+            <Plus className="w-4 h-4" /> {tr("New order")}
           </button>
         )}
       </div>
@@ -242,18 +247,18 @@ export function ProjectsList() {
       ) : visible.length === 0 ? (
         <div className="py-16 text-center text-sm text-gray-400 bg-white rounded-2xl border border-gray-100">
           <Briefcase className="w-8 h-8 mx-auto mb-2 text-gray-300" />
-          Nothing matches.
+          {tr("Nothing matches.")}
         </div>
       ) : (
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-x-auto">
           <table className="w-full text-sm min-w-[760px]">
             <thead>
-              <tr className="text-left text-xs text-gray-400 border-b border-gray-100">
-                <th className="px-5 py-3 font-medium">Order</th>
-                <th className="px-3 py-3 font-medium">Status</th>
-                <th className="px-3 py-3 font-medium">Next step</th>
-                <th className="px-3 py-3 font-medium text-right">Agreed / received</th>
-                <th className="px-3 py-3 font-medium text-right">Hours plan / actual</th>
+              <tr className="text-start text-xs text-gray-400 border-b border-gray-100">
+                <th className="px-5 py-3 font-medium">{tr("Order")}</th>
+                <th className="px-3 py-3 font-medium">{tr("Status")}</th>
+                <th className="px-3 py-3 font-medium">{tr("Next step")}</th>
+                <th className="px-3 py-3 font-medium text-end">{tr("Agreed / received")}</th>
+                <th className="px-3 py-3 font-medium text-end">{tr("Hours plan / actual")}</th>
               </tr>
             </thead>
             <tbody>
@@ -265,7 +270,7 @@ export function ProjectsList() {
                     <td className="px-5 py-3">
                       <Link href={`/projects/${p.id}`} className="font-medium text-gray-900 hover:text-indigo-600">{p.title}</Link>
                       <p className="text-xs text-gray-400 mt-0.5">
-                        {p.lead?.name ?? "client not specified"}{p.platform ? ` · ${p.platform}` : ""} · budget {budgetText(p)}
+                        {tr("{name}{x} · budget {p}", { name: p.lead?.name ?? tr("client not specified"), x: p.platform ? ` · ${tr(p.platform)}` : "", p: budgetText(p) })}
                       </p>
                     </td>
                     <td className="px-3 py-3"><StatusBadge type="project" status={p.status} /></td>
@@ -273,11 +278,11 @@ export function ProjectsList() {
                       <p className="text-gray-700">{p.nextAction ?? <span className="text-amber-600">—</span>}</p>
                       <NearestDate p={p} />
                     </td>
-                    <td className="px-3 py-3 text-right text-gray-700">
-                      {p.agreedPrice != null ? formatMoney(p.agreedPrice, p.currency) : <span className="text-gray-400">{NA}</span>}
-                      <p className="text-[11px] text-gray-400">{p.paidAmount ? `${formatMoney(p.paidAmount, p.currency)} received` : "nothing received"}</p>
+                    <td className="px-3 py-3 text-end text-gray-700">
+                      {p.agreedPrice != null ? formatMoney(p.agreedPrice, p.currency) : <span className="text-gray-400">{tr(NA)}</span>}
+                      <p className="text-[11px] text-gray-400">{p.paidAmount ? tr("{paidAmount} received", { paidAmount: formatMoney(p.paidAmount, p.currency) }) : tr("nothing received")}</p>
                     </td>
-                    <td className={`px-3 py-3 text-right ${over ? "text-red-600 font-medium" : "text-gray-600"}`}>
+                    <td className={`px-3 py-3 text-end ${over ? "text-red-600 font-medium" : "text-gray-600"}`}>
                       {formatHours(p.metrics.estimateHours)} / {formatHours(p.metrics.loggedHours)}
                     </td>
                   </tr>

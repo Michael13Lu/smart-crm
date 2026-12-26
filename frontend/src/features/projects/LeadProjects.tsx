@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Briefcase, Plus } from "lucide-react";
+import { tr, useLang } from "@/lib/i18n";
 import { projectsService } from "@/services/projects.service";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { formatMoney } from "@/lib/utils";
@@ -12,6 +13,7 @@ import type { ProjectSummary } from "@/types";
 
 /** Client's orders, shown on the lead (client) page. */
 export function LeadProjects({ leadId, canEdit }: { leadId: string; canEdit: boolean }) {
+  useLang();
   const router = useRouter();
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [open, setOpen] = useState(false);
@@ -25,13 +27,13 @@ export function LeadProjects({ leadId, canEdit }: { leadId: string; canEdit: boo
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
           <Briefcase className="w-4 h-4 text-gray-400" />
-          <h2 className="text-sm font-semibold text-gray-900">Projects</h2>
+          <h2 className="text-sm font-semibold text-gray-900">{tr("Projects")}</h2>
           {projects.length > 0 && (
             <span className="text-xs bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded-full">{projects.length}</span>
           )}
         </div>
         {canEdit && (
-          <button onClick={() => setOpen(true)} title="New project for this client"
+          <button onClick={() => setOpen(true)} title={tr("New project for this client")}
             className="p-1.5 rounded-lg text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors">
             <Plus className="w-4 h-4" />
           </button>
@@ -39,7 +41,7 @@ export function LeadProjects({ leadId, canEdit }: { leadId: string; canEdit: boo
       </div>
 
       {projects.length === 0 ? (
-        <p className="text-sm text-gray-400">No projects for this client yet.</p>
+        <p className="text-sm text-gray-400">{tr("No projects for this client yet.")}</p>
       ) : (
         <div className="space-y-2">
           {projects.map((p) => (
