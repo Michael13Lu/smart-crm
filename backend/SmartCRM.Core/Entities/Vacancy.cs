@@ -230,11 +230,13 @@ public sealed record JobSearchSettings
     public List<DayOfWeek> Days { get; init; } = [];
     /// <summary>A Telegram message about new vacancies.</summary>
     public bool Notify { get; init; } = true;
+    /// <summary>Save everything the sources give, also what does not fit: the user filters the list himself. Otherwise only the best, by the profile.</summary>
+    public bool SaveAll { get; init; } = true;
     /// <summary>Also save vacancies that do not state something required.</summary>
     public bool IncludeClarify { get; init; } = true;
     /// <summary>A language model reads the text of new vacancies: a translation and the facts the board did not mark.</summary>
     public bool Read { get; init; } = true;
-    /// <summary>At most this many new vacancies in one search, the best first.</summary>
+    /// <summary>At most this many new vacancies in one search, the best first; with <see cref="SaveAll"/>, how many of the new ones a model reads and Telegram tells about.</summary>
     public int MaxNew { get; init; } = 10;
     /// <summary>Names of the sources; empty = all.</summary>
     public List<string> Sources { get; init; } = [];
@@ -258,6 +260,8 @@ public sealed record JobSearchReport
     public int AlreadySaved { get; init; }
     public int Added { get; init; }
     public int LeftOut { get; init; }
+    /// <summary>Published so long ago that they would be deleted at once: not saved.</summary>
+    public int Old { get; init; }
     /// <summary>Read by a language model before the report, and how many of them turned out not to fit.</summary>
     public int Read { get; init; }
     public int ReadNotFitting { get; init; }

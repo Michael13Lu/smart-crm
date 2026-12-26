@@ -425,6 +425,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         });
 
         // Find job: vacancies and search profiles, private to their owner
+        builder.Entity<ApplicationUser>().Property(x => x.VacancyKeepDays).HasDefaultValue(30).HasSentinel(-1);
         builder.Entity<Vacancy>(e =>
         {
             e.Property(x => x.Facts).AsJson();

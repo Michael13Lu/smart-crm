@@ -107,6 +107,8 @@ builder.Services.AddHttpClient<SmartCRM.API.Services.IVacancyFetcher, SmartCRM.A
     c.MaxResponseContentBufferSize = 10_000_000;
 });
 builder.Services.AddSingleton<SmartCRM.API.Services.VacancyFeeds>();
+builder.Services.AddMemoryCache();
+builder.Services.AddScoped<SmartCRM.API.Services.VacancyShelf>();
 builder.Services.AddScoped<SmartCRM.API.Services.VacancyMail>();
 builder.Services.AddScoped<SmartCRM.API.Services.VacancyReader>();
 builder.Services.AddScoped<SmartCRM.API.Services.VacancySearch>();

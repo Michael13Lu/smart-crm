@@ -1,4 +1,4 @@
-import type { ContractKind, Day, EmploymentKind, FitGroup, FreeTime, JobCriteria, JobCriterion, JobSearchSettings, LanguageLevel, LanguageSkill, PayPeriod, SaveJobProfile, VacancyFacts, VacancyStatus, WorkFormat } from "@/services/vacancies.service";
+import type { ContractKind, Day, EmploymentKind, FitGroup, FreeTime, JobCriteria, JobCriterion, JobSearchSettings, LanguageLevel, LanguageSkill, PayPeriod, SaveJobProfile, VacancyFacts, VacancyStage, VacancyStatus, WorkFormat } from "@/services/vacancies.service";
 
 type Options<T extends string> = [T, string][];
 export const DAYS: Options<Day> = [["Sunday", "Sun"], ["Monday", "Mon"], ["Tuesday", "Tue"], ["Wednesday", "Wed"], ["Thursday", "Thu"], ["Friday", "Fri"], ["Saturday", "Sat"]];
@@ -26,12 +26,12 @@ export const FIT: Record<FitGroup, { label: string; badge: string }> = {
 
 /** Closed for others, but one the user applied for goes on. */
 export const stageOf = (v: { facts: VacancyFacts; status: VacancyStatus }) =>
-  STAGES.find((s) => s.statuses.includes(v.status) && !(v.facts.closed && s.key === "found"))?.key ?? "archive";
+  STAGES.find((s) => s.statuses.includes(v.status) && !(v.facts.closed && s.key === "Found"))?.key ?? "Archive";
 /** Which vacancies are on the way, and which are over. */
-export const STAGES: { key: string; label: string; statuses: VacancyStatus[] }[] = [
-  { key: "found", label: "Found", statuses: ["New", "Considering"] },
-  { key: "applied", label: "Applications", statuses: ["Preparing", "Applied", "Waiting", "Interview", "Test", "Offer"] },
-  { key: "archive", label: "Archive", statuses: ["Accepted", "Refused", "Skipped"] },
+export const STAGES: { key: VacancyStage; label: string; statuses: VacancyStatus[] }[] = [
+  { key: "Found", label: "Found", statuses: ["New", "Considering"] },
+  { key: "Applied", label: "Applications", statuses: ["Preparing", "Applied", "Waiting", "Interview", "Test", "Offer"] },
+  { key: "Archive", label: "Archive", statuses: ["Accepted", "Refused", "Skipped"] },
 ];
 
 export const EMPTY_FACTS: VacancyFacts = { title: "", closed: false };
@@ -39,7 +39,7 @@ export const EMPTY_CRITERIA: JobCriteria = {
   timeZone: "Asia/Jerusalem", country: "Israel", free: [], occupations: [], industries: [], skills: [], excludeWords: [], employment: [], contracts: [], formats: [],
   employerCountries: [], cities: [], salaryCurrency: "ILS", salaryPer: "Hour", languages: [], hasDegree: false, rules: {},
 };
-export const EMPTY_SEARCH: JobSearchSettings = { auto: false, times: ["08:00"], days: [], notify: true, includeClarify: true, read: true, maxNew: 10, sources: [] };
+export const EMPTY_SEARCH: JobSearchSettings = { auto: false, times: ["08:00"], days: [], notify: true, saveAll: true, includeClarify: true, read: true, maxNew: 10, sources: [] };
 const WEEKDAYS: Day[] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"];
 /** Starting points for a new profile; everything can be changed. */
 export const TEMPLATES: SaveJobProfile[] = [

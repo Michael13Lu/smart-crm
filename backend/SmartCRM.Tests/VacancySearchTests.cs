@@ -149,7 +149,7 @@ public class VacancySearchTests(CrmApp app) : IClassFixture<CrmApp>
 
     private static string Remotive(params (int Id, string Title, string Where)[] jobs) => JsonSerializer.Serialize(new
     {
-        jobs = jobs.Select(j => new { url = $"https://remotive.com/remote-jobs/{j.Id}", title = j.Title, company_name = $"Company {j.Id}", category = "Customer Service", job_type = "full_time", publication_date = "2026-12-24T10:00:00", candidate_required_location = j.Where, description = "Text" }),
+        jobs = jobs.Select(j => new { url = $"https://remotive.com/remote-jobs/{j.Id}", title = j.Title, company_name = $"Company {j.Id}", category = "Customer Service", job_type = "full_time", publication_date = DateTime.UtcNow.AddDays(-2).ToString("s"), candidate_required_location = j.Where, description = "Text" }),
     });
 
     [Fact]
@@ -163,7 +163,7 @@ public class VacancySearchTests(CrmApp app) : IClassFixture<CrmApp>
         object Profile(int maxNew) => new
         {
             name = "Support", criteria = new { occupations = new[] { "support" }, rules = new { FromMyCountry = new { level = "Required" } } },
-            search = new { maxNew, sources = new[] { "Remotive", "Remote OK", "We Work Remotely", "Jobicy" } },
+            search = new { saveAll = false, maxNew, sources = new[] { "Remotive", "Remote OK", "We Work Remotely", "Jobicy" } },
         };
         var profile = await Read<JobProfileDto>(await client.PostJson("/api/vacancies/profiles", Profile(2)));
         Assert.Equal((false, null as DateTime?), (profile.Search.Auto, profile.NextSearchAt));

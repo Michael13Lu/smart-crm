@@ -16,7 +16,7 @@ const isLink = (url?: string | null): url is string => !!url && /^https?:\/\//i.
 export function VacancyCard({ v, cvs, open, onToggle, onChanged }: { v: Vacancy; cvs: JobCv[]; open: boolean; onToggle: () => void; onChanged: (v?: Vacancy) => void }) {
   const f = v.facts;
   const a = v.application;
-  const dates = [a.appliedOn && `applied ${day(a.appliedOn)}`, a.cvName && `CV: ${a.cvName}`, a.interviewAt && `interview ${moment(a.interviewAt)}`, stageOf(v) !== "archive" && !a.appliedOn && f.deadline && `apply before ${day(f.deadline)}`].filter(Boolean);
+  const dates = [a.appliedOn && `applied ${day(a.appliedOn)}`, a.cvName && `CV: ${a.cvName}`, a.interviewAt && `interview ${moment(a.interviewAt)}`, stageOf(v) !== "Archive" && !a.appliedOn && f.deadline && `apply before ${day(f.deadline)}`].filter(Boolean);
   const late = f.nextStepOn && f.nextStepOn <= today();
   return (
     <article id={v.id} className={`rounded-xl border bg-white text-sm ${open ? "border-indigo-200" : "border-gray-100"}`}>

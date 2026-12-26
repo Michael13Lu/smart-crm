@@ -17,6 +17,8 @@ public sealed class VacancySearch(AppDbContext db, IVacancyFetcher fetcher, Vaca
     public static readonly TimeSpan KeepReports = TimeSpan.FromDays(90);
     private const int MaxInMessage = 5;
     private const int MaxOpenChecks = 15;
+    /// <summary>With everything saved: a protection from a source that goes mad.</summary>
+    private const int MaxSaved = 500;
     /// <summary>One search at a time: the server is small, and two would save the same vacancy twice.</summary>
     private static readonly SemaphoreSlim OneAtATime = new(1, 1);
     private static readonly string? AppUrl = Environment.GetEnvironmentVariable("FRONTEND_URL")?.TrimEnd('/');
@@ -66,6 +68,7 @@ public sealed class VacancySearch(AppDbContext db, IVacancyFetcher fetcher, Vaca
 
             var (found, sources) = await AskSourcesAsync(profile, nowUtc, ct);
             (added, var report) = await SaveAsync(profile, found, nowUtc, ct);
+            await DeleteOldAsync(profile.UserId, nowUtc, ct);
             run = new JobSearchRun { UserId = profile.UserId, ProfileId = profile.Id, ProfileName = profile.Name, Manual = manual, StartedAt = nowUtc, Report = report with { Sources = sources } };
             db.JobSearchRuns.Add(run);
             await db.SaveChangesAsync(ct);
@@ -103,7 +106,8 @@ public sealed class VacancySearch(AppDbContext db, IVacancyFetcher fetcher, Vaca
         return (found, reports);
     }
 
-    private async Task<(List<(Vacancy V, Fit Fit)> Added, JobSearchReport Report)> SaveAsync(JobProfile p, List<FoundVacancy> found, DateTime nowUtc, CancellationToken ct)
+    /// <returns>The best of what was saved, and the report about everything.</returns>
+    private async Task<(List<(Vacancy V, Fit Fit)> Best, JobSearchReport Report)> SaveAsync(JobProfile p, List<FoundVacancy> found, DateTime nowUtc, CancellationToken ct)
     {
         var today = DateOnly.FromDateTime(nowUtc);
         // A title the board has cut short ("Customer service rep...") can stand for several vacancies of one company
@@ -117,8 +121,9 @@ public sealed class VacancySearch(AppDbContext db, IVacancyFetcher fetcher, Vaca
         }
 
         var seen = new HashSet<Guid>(); var inThisSearch = new HashSet<string>();
-        var fresh = new List<(VacancyFacts Facts, Fit Fit)>();
-        int looked = 0, unfit = 0;
+        var fresh = new List<(VacancyFacts Facts, Fit Fit, bool Suits)>();
+        int looked = 0, unfit = 0, old = 0;
+        var keep = p.User!.VacancyKeepDays;
         foreach (var item in found)
         {
             var f = VacancyRules.Clean(VacancyRules.Shortened(VacancyRules.Clean(item.Facts)));
@@ -131,26 +136,32 @@ public sealed class VacancySearch(AppDbContext db, IVacancyFetcher fetcher, Vaca
             if (twin is not null) inThisSearch.Add(twin);
             looked++;
             if (byKey.TryGetValue(key, out var id) || (twin is not null && byKey.TryGetValue(twin, out id))) { seen.Add(id); continue; }
+            // Otherwise one deleted for its age would come back with the next search
+            if (keep > 0 && f.PostedOn < today.AddDays(-keep)) { old++; continue; }
             var fit = JobFit.Evaluate(f, p, nowUtc);
-            if (fit.Group == FitGroup.No || (fit.Group == FitGroup.Clarify && !p.Search.IncludeClarify) || !IsRelevant(fit)) unfit++;
-            else fresh.Add((f, fit));
+            var suits = fit.Group != FitGroup.No && (fit.Group != FitGroup.Clarify || p.Search.IncludeClarify) && IsRelevant(fit);
+            if (!suits) unfit++;
+            if (suits || p.Search.SaveAll) fresh.Add((f, fit, suits));
         }
 
         // Seen again on its board today: still open
         foreach (var v in await db.Vacancies.Where(v => seen.Contains(v.Id)).ToListAsync(ct))
             if (v.Facts.CheckedOn != today) v.Facts = v.Facts with { CheckedOn = today };
 
-        var added = new List<(Vacancy, Fit)>();
-        foreach (var (facts, fit) in fresh.OrderBy(x => x.Fit.Group).ThenByDescending(x => x.Fit.Score ?? 0).ThenByDescending(x => x.Facts.PostedOn).Take(p.Search.MaxNew))
+        var added = new List<(Vacancy, Fit)>(); var saved = 0;
+        foreach (var (facts, fit, suits) in fresh.OrderByDescending(x => x.Suits).ThenBy(x => x.Fit.Group).ThenByDescending(x => x.Fit.Score ?? 0).ThenByDescending(x => x.Facts.PostedOn).Take(p.Search.SaveAll ? MaxSaved : p.Search.MaxNew))
         {
-            var v = new Vacancy { UserId = p.UserId, AddedBy = Author, ReadWanted = p.Search.Read && reader.IsReady && VacancyReader.HasText(facts) };
+            // The free limits of the models would not be enough for everything: only the best are read and told about
+            var best = suits && added.Count < p.Search.MaxNew;
+            var v = new Vacancy { UserId = p.UserId, AddedBy = Author, ReadWanted = best && p.Search.Read && reader.IsReady && VacancyReader.HasText(facts) };
             VacancyRules.SetFacts(v, facts);
             db.Vacancies.Add(v);
             db.VacancyEvents.Add(VacancyRules.Note(v, VacancyEventKind.Added, $"{facts.Source}, profile “{p.Name}”", Author, byUser: false));
-            added.Add((v, fit));
+            saved++;
+            if (best) added.Add((v, fit));
         }
         await db.SaveChangesAsync(ct);
-        return (added, new JobSearchReport { Checked = looked, NotFitting = unfit, AlreadySaved = seen.Count, Added = added.Count, LeftOut = fresh.Count - added.Count });
+        return (added, new JobSearchReport { Checked = looked, NotFitting = unfit, AlreadySaved = seen.Count, Added = saved, LeftOut = fresh.Count - saved, Old = old });
     }
 
     /// <summary>
@@ -205,6 +216,26 @@ public sealed class VacancySearch(AppDbContext db, IVacancyFetcher fetcher, Vaca
 
     private static string E(string? s, int max) => WebUtility.HtmlEncode(s is null ? "" : s.Length <= max ? s : s[..(max - 1)] + "…");
 
+    // ── What nobody needed ────────────────────────────────────────
+
+    /// <summary>
+    /// Deletes vacancies that came long ago and that neither the user nor his assistants did anything with. A status, a comment,
+    /// a changed fact, a letter or an analysis keeps one for good.
+    /// </summary>
+    public async Task<int> DeleteOldAsync(string? userId, DateTime nowUtc, CancellationToken ct)
+    {
+        var deleted = 0;
+        foreach (var u in await db.Users.Where(u => u.VacancyKeepDays > 0 && (userId == null || u.Id == userId)).Select(u => new { u.Id, u.VacancyKeepDays }).ToListAsync(ct))
+        {
+            var before = nowUtc.AddDays(-u.VacancyKeepDays);
+            var old = await db.Vacancies.AsNoTracking().Where(v => v.UserId == u.Id && v.CreatedAt < before && v.Status == VacancyStatus.New).Where(VacancyRules.Untouched)
+                .Select(v => new { v.Id, v.Application, v.Analysis }).ToListAsync(ct);
+            var ids = old.Where(v => v.Analysis.At is null && v.Application == new VacancyApplication()).Select(v => v.Id).ToList();
+            if (ids.Count > 0) deleted += await db.Vacancies.Where(v => ids.Contains(v.Id) && v.Status == VacancyStatus.New).ExecuteDeleteAsync(ct);
+        }
+        return deleted;
+    }
+
     // ── Is it still open ──────────────────────────────────────────
 
     /// <summary>
@@ -216,9 +247,10 @@ public sealed class VacancySearch(AppDbContext db, IVacancyFetcher fetcher, Vaca
         var before = DateOnly.FromDateTime(nowUtc).AddDays(-2);
         var hosts = VacancySources.All.Select(s => s.Host + "/").ToList();
         VacancyStatus[] over = [VacancyStatus.Accepted, VacancyStatus.Refused, VacancyStatus.Skipped];
-        var candidates = (await db.Vacancies.AsNoTracking().Where(v => v.UrlKey != null && !over.Contains(v.Status) && v.User!.IsActive).ToListAsync(ct))
-            .Where(v => !v.Facts.Closed && (v.Facts.CheckedOn is not { } on || on <= before) && hosts.Any(v.UrlKey!.StartsWith)).ToArray();
-        Random.Shared.Shuffle(candidates);
+        // A part of them, chosen by chance: there can be thousands
+        var candidates = (await db.Vacancies.AsNoTracking().Where(v => v.UrlKey != null && !over.Contains(v.Status) && v.User!.IsActive && hosts.Any(h => v.UrlKey.StartsWith(h)))
+                .OrderBy(_ => EF.Functions.Random()).Take(MaxOpenChecks * 10).ToListAsync(ct))
+            .Where(v => !v.Facts.Closed && (v.Facts.CheckedOn is not { } on || on <= before)).ToArray();
         var closed = 0;
         foreach (var one in candidates.Take(MaxOpenChecks))
         {
@@ -253,6 +285,7 @@ public sealed class VacancySearchWorker(IServiceScopeFactory scopes, ILogger<Vac
                 await search.RunDueAsync(DateTime.UtcNow, stoppingToken);
                 if (DateTime.UtcNow - opened < TimeSpan.FromDays(1)) continue;
                 opened = DateTime.UtcNow;
+                await search.DeleteOldAsync(null, opened, stoppingToken);
                 await search.CloseGoneAsync(opened, stoppingToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException) { log.LogWarning(ex, "Find job: the automatic search failed"); }

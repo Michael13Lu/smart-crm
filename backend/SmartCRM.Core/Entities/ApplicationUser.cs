@@ -15,6 +15,9 @@ public class ApplicationUser : IdentityUser
     public DateTime? TelegramLinkCodeExpiresAt { get; set; }
     public DateOnly? TelegramDigestSentOn { get; set; }
 
+    /// <summary>Find job: a vacancy the user did not touch is deleted this many days after it came; 0 = never.</summary>
+    public int VacancyKeepDays { get; set; } = 30;
+
     // Navigation
     public ICollection<Lead> AssignedLeads { get; set; } = [];
     public ICollection<Deal> AssignedDeals { get; set; } = [];

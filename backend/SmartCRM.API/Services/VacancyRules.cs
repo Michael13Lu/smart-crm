@@ -92,6 +92,11 @@ public static class VacancyRules
     }
 
     public const int MaxTimes = 6;
+    public const int MaxKeepDays = 365;
+
+    /// <summary>Only found, read by a model or seen closed: neither the user nor an assistant did anything with it since.</summary>
+    public static readonly System.Linq.Expressions.Expression<Func<Vacancy, bool>> Untouched =
+        v => !v.Events.Any(e => e.ByUser || (e.Kind != VacancyEventKind.Added && e.AuthorName != VacancySearch.Author && !e.AuthorName.StartsWith("AI, ")));
 
     public static JobSearchSettings Clean(JobSearchSettings s) => s with { Times = List(s.Times).Order().ToList(), Days = (s.Days ?? []).Distinct().Order().ToList(), Sources = List(s.Sources) };
 
@@ -99,7 +104,7 @@ public static class VacancyRules
     {
         if (!FactsJson.CanStore(s)) return "One of the choices has an unknown value.";
         if (s.Times.Count is 0 or > MaxTimes || s.Times.Any(t => JobFit.Time(t) is null)) return $"Choose 1 to {MaxTimes} times for the search, written as HH:mm.";
-        if (s.MaxNew is < 1 or > 50) return "New vacancies in one search: from 1 to 50.";
+        if (s.MaxNew is < 1 or > 50) return "The best new vacancies in one search: from 1 to 50.";
         if (s.Sources.FirstOrDefault(x => x != VacancySources.Mail && VacancySources.All.All(v => v.Name != x)) is { } unknown) return $"There is no source \"{unknown}\".";
         return null;
     }

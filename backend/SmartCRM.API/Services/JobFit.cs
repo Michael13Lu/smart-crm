@@ -47,7 +47,7 @@ public static class JobFit
         profiles.Select(p => Evaluate(v, p, nowUtc)).OrderBy(f => f.Group).ThenByDescending(f => f.Score ?? 0).FirstOrDefault();
 
     /// <summary>Null when the profile says nothing about the criterion.</summary>
-    private static (FitAnswer Answer, string Detail)? Check(JobCriterion criterion, VacancyFacts v, JobCriteria c, DateTime nowUtc)
+    public static (FitAnswer Answer, string Detail)? Check(JobCriterion criterion, VacancyFacts v, JobCriteria c, DateTime nowUtc)
     {
         switch (criterion)
         {
@@ -181,7 +181,7 @@ public static class JobFit
         return (PerMonth(top, per) >= PerMonth(min, c.SalaryPer) ? FitAnswer.Yes : FitAnswer.No,
             $"up to {Num(top)} {v.Currency} {Per(per)}, you want {Num(min)} {Per(c.SalaryPer)}{(guess ? " (counted as 40 h a week)" : "")}");
 
-        decimal PerMonth(decimal amount, PayPeriod period) => period switch { PayPeriod.Hour => amount * month, PayPeriod.Year => amount / 12, _ => amount };
+        decimal PerMonth(decimal amount, PayPeriod period) => period switch { PayPeriod.Hour => Math.Round(amount * month, 2), PayPeriod.Year => Math.Round(amount / 12, 2), _ => amount };
     }
 
     private static (FitAnswer, string)? Languages(VacancyFacts v, JobCriteria c)

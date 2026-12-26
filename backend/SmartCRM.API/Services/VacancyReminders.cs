@@ -18,7 +18,8 @@ public static class VacancyReminders
     private static readonly VacancyStatus[] Over = [VacancyStatus.Accepted, VacancyStatus.Refused, VacancyStatus.Skipped];
 
     public static async Task<List<AgendaItemDto>> ForAsync(AppDbContext db, string userId, DateTime nowUtc) =>
-        (await db.Vacancies.AsNoTracking().Where(v => v.UserId == userId && !Over.Contains(v.Status)).ToListAsync())
+        // One just found and not touched has no dates of the user's; there can be thousands of them
+        (await db.Vacancies.AsNoTracking().Where(v => v.UserId == userId && !Over.Contains(v.Status) && (v.Status != VacancyStatus.New || v.AddedBy != VacancySearch.Author || v.Events.Count > 1)).ToListAsync())
         .SelectMany(v => For(v, IsraelTime.ToLocal(nowUtc))).ToList();
 
     /// <param name="now">The clock time in Israel.</param>

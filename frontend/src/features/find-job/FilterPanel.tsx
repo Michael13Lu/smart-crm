@@ -1,0 +1,79 @@
+"use client";
+
+import { SlidersHorizontal } from "lucide-react";
+import type { FitGroup, VacancyFilter, VacancyPage } from "@/services/vacancies.service";
+import { inputClass, NumberField, PickMany, SelectField } from "./fields";
+import { EMPLOYMENT, FIT, FORMATS, PERIODS } from "./shared";
+
+export const EMPTY_FILTER: VacancyFilter = {
+  words: "", sources: [], formats: [], employment: [], groups: [], city: "", days: null, payFrom: null, currency: "ILS", per: "Month", experienceMax: null,
+  myHours: false, myLanguages: false, myCountry: false, unstated: true, sort: "Newest",
+};
+const KEY = "find-job-filter";
+
+/** The filter stays in this browser. A part added later, or a broken record, takes the empty value. */
+export function savedFilter(): VacancyFilter {
+  try { return { ...EMPTY_FILTER, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") }; } catch { return EMPTY_FILTER; }
+}
+export function saveFilter(f: VacancyFilter) {
+  try { localStorage.setItem(KEY, JSON.stringify(f)); } catch { /* a private window: only not remembered */ }
+}
+/** How many things are chosen, without the words and the order. */
+export const chosen = (f: VacancyFilter) =>
+  [f.sources.length, f.formats.length, f.employment.length, f.groups.length, f.city, f.days, f.payFrom != null, f.experienceMax != null, f.myHours, f.myLanguages, f.myCountry, !f.unstated].filter(Boolean).length;
+
+const DAYS: [string, string][] = [["0", "Today"], ["1", "Since yesterday"], ["3", "Last 3 days"], ["7", "Last week"], ["14", "Last 2 weeks"]];
+const CURRENCIES: [string, string][] = [["ILS", "₪"], ["USD", "$"], ["EUR", "€"]];
+const KEEP: [string, string][] = [["7", "7 days"], ["14", "14 days"], ["30", "30 days"], ["60", "60 days"], ["90", "90 days"], ["0", "Never"]];
+
+/** What to show, as on a job board. Everything that was found is in the list until the user filters it. */
+export function FilterPanel({ filter, page, country, busy, onChange, onKeepDays }: { filter: VacancyFilter; page: VacancyPage; country?: string; busy: boolean; onChange: (f: VacancyFilter) => void; onKeepDays: (days: number) => void }) {
+  const set = (part: Partial<VacancyFilter>) => onChange({ ...filter, ...part });
+  const count = chosen(filter);
+  const names = [...new Set([...page.sources.map((s) => s.name), ...filter.sources])];
+  const keep = String(page.keepDays);
+  const check = (key: "myHours" | "myLanguages" | "myCountry" | "unstated", text: string) => (
+    <label className="flex items-center gap-2 text-xs text-gray-700"><input type="checkbox" checked={filter[key]} onChange={(e) => set({ [key]: e.target.checked })} /> {text}</label>
+  );
+  return (
+    <details className="rounded-xl border border-gray-100 bg-white">
+      <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-gray-900"><SlidersHorizontal aria-hidden className="me-1.5 inline h-4 w-4 text-indigo-500" />Filters{count > 0 ? ` (${count})` : ""}</summary>
+      <div className="grid gap-3 border-t border-gray-100 p-4 sm:grid-cols-2 lg:grid-cols-4">
+        <PickMany name="Site" value={filter.sources} options={names.map((n) => [n, `${n} (${page.sources.find((s) => s.name === n)?.count ?? 0})`])} onChange={(sources) => set({ sources })} />
+        {country !== undefined && <PickMany name="Compared with my profile" value={filter.groups} options={(Object.keys(FIT) as FitGroup[]).map((g) => [g, `${FIT[g].label} (${page.groups[g] ?? 0})`])} onChange={(groups) => set({ groups })} />}
+        <PickMany name="Where to work" value={filter.formats} options={FORMATS} onChange={(formats) => set({ formats })} />
+        <PickMany name="Employment" value={filter.employment} options={EMPLOYMENT} onChange={(employment) => set({ employment })} />
+        <SelectField name="Published" empty="Any time" value={filter.days == null ? null : String(filter.days)} options={DAYS} onChange={(v) => set({ days: v == null ? null : Number(v) })} />
+        <label className="block text-xs text-gray-600">City
+          <input dir="auto" list="vacancy-cities" value={filter.city} onChange={(e) => set({ city: e.target.value })} className={inputClass} />
+          <datalist id="vacancy-cities">{page.cities.map((c) => <option key={c} value={c} />)}</datalist>
+        </label>
+        <div className="flex items-end gap-1 sm:col-span-2">
+          <div className="min-w-0 flex-1"><NumberField name="Pay, from" value={filter.payFrom} onChange={(payFrom) => set({ payFrom })} /></div>
+          <select aria-label="Currency" value={filter.currency} onChange={(e) => set({ currency: e.target.value })} className="rounded-lg border border-gray-200 bg-white px-2 py-2 text-sm text-gray-900">{CURRENCIES.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
+          <select aria-label="Pay per" value={filter.per} onChange={(e) => set({ per: e.target.value as VacancyFilter["per"] })} className="rounded-lg border border-gray-200 bg-white px-2 py-2 text-sm text-gray-900">{PERIODS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
+        </div>
+        <NumberField name="Experience asked, up to, years" value={filter.experienceMax} onChange={(experienceMax) => set({ experienceMax })} />
+        <div className="space-y-2">
+          {country !== undefined && <>
+            {check("myHours", "The hours fit my free time")}
+            {check("myLanguages", "I know the languages")}
+            {country && check("myCountry", `Open to people in ${country}`)}
+          </>}
+        </div>
+        <div className="space-y-2 sm:col-span-2">
+          {check("unstated", "Also show vacancies that do not say")}
+          <p className="text-xs text-gray-500">Many do not state the hours, the pay or the place. Turned off, only those that say it and match are left.</p>
+        </div>
+        <div className="flex flex-wrap items-end justify-between gap-3 border-t border-gray-100 pt-3 sm:col-span-2 lg:col-span-4">
+          <label className="text-xs text-gray-600">Delete vacancies I did not touch after
+            <select disabled={busy} value={keep} onChange={(e) => onKeepDays(Number(e.target.value))} className={inputClass}>
+              {(KEEP.some(([k]) => k === keep) ? KEEP : [...KEEP, [keep, `${keep} days`]]).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+            </select>
+          </label>
+          <button type="button" disabled={count === 0} onClick={() => onChange({ ...EMPTY_FILTER, words: filter.words, sort: filter.sort })} className="rounded-lg border border-gray-200 px-3 py-2 text-xs text-gray-700 hover:bg-gray-50 disabled:opacity-50">Clear the filters</button>
+        </div>
+      </div>
+    </details>
+  );
+}

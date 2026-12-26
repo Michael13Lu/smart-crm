@@ -30,6 +30,16 @@ public record VacancySourceDto(string Name, string About, string? Url);
 /// <param name="MailBoards">Boards whose job alert emails are read.</param>
 public record VacancySourcesDto(List<VacancySourceDto> Sources, bool MailConnected, IReadOnlyList<string> MailBoards, bool TelegramLinked, bool ReaderReady);
 public record ReadAllDto(int Waiting);
+/// <param name="Ids">Only these; null = every one not read yet.</param>
+public record ReadAllRequest(List<Guid>? Ids = null);
+/// <param name="ProfileId">Compare with this profile; null = each with the one it suits best.</param>
+/// <param name="Open">A vacancy a link leads to: shown first, whatever the filter; without a stage its own stage opens.</param>
+public record FindVacanciesRequest(VacancyFilter? Filter = null, VacancyStage? Stage = null, Guid? ProfileId = null, Guid? Open = null, int Take = 50);
+public record SourceCountDto(string Name, int Count);
+/// <param name="Total">How many pass the filter; the list holds the first of them.</param>
+/// <param name="Groups">How many of each group pass the rest of the filter.</param>
+public record VacancyPageDto(VacancyStage Stage, int Total, List<VacancyDto> Vacancies, Dictionary<string, int> Stages, Dictionary<string, int> Groups, List<SourceCountDto> Sources, List<string> Cities, int Waiting, int KeepDays);
+public record KeepDaysDto(int Days);
 
 /// <summary>
 /// Find job: vacancies the user and his assistants collected, compared with his search profiles. Every user sees only his own.
@@ -38,7 +48,7 @@ public record ReadAllDto(int Waiting);
 [ApiController]
 [Route("api/vacancies")]
 [Authorize]
-public class VacanciesController(AppDbContext db, VacancySearch search, VacancyMail mail, VacancyReader reader) : ControllerBase
+public class VacanciesController(AppDbContext db, VacancySearch search, VacancyMail mail, VacancyReader reader, VacancyShelf shelf) : ControllerBase
 {
     private const int MaxListed = 1000;
     private string UserId => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)!;
@@ -50,6 +60,52 @@ public class VacanciesController(AppDbContext db, VacancySearch search, VacancyM
         if (profileId is not null && profiles.Count == 0) return NotFound();
         var list = await db.Vacancies.AsNoTracking().Where(v => v.UserId == UserId).OrderByDescending(v => v.CreatedAt).Take(MaxListed).ToListAsync(ct);
         return Sorted(list, profiles).ToList();
+    }
+
+    /// <summary>A page of the list with the user's filter, and the numbers for its buttons.</summary>
+    [HttpPost("find")]
+    public async Task<ActionResult<VacancyPageDto>> Find(FindVacanciesRequest r, CancellationToken ct)
+    {
+        var profiles = await Profiles(r.ProfileId, ct);
+        if (r.ProfileId is not null && profiles.Count == 0) return NotFound();
+        var filter = r.Filter ?? new VacancyFilter();
+        if (filter.Days is < 0 or > 3650) return BadRequest(new { message = "The number of days is wrong." });
+        var now = DateTime.UtcNow;
+        var all = await shelf.AllAsync(UserId, ct);
+        var linked = r.Open is { } open ? all.FirstOrDefault(v => v.Id == open) : null;
+        var stage = r.Stage ?? (linked is null ? VacancyStage.Found : VacancyFilter.StageOf(linked));
+        var here = all.Where(v => VacancyFilter.StageOf(v) == stage).ToList();
+        var passed = here.Where(filter.Matcher(profiles.FirstOrDefault()?.Criteria, now)).Select(v => (V: v, Fit: JobFit.Best(v.Facts, profiles, now))).ToList();
+        var groups = passed.Where(x => x.Fit is not null).CountBy(x => x.Fit!.Group.ToString()).ToDictionary();
+        if (filter.Groups.Count > 0) passed = passed.Where(x => x.Fit is { } f && filter.Groups.Contains(f.Group)).ToList();
+        if (linked is not null && VacancyFilter.StageOf(linked) == stage && passed.All(x => x.V.Id != linked.Id)) passed.Add((linked, JobFit.Best(linked.Facts, profiles, now)));
+
+        var sorted = passed.OrderByDescending(x => x.V.Id == linked?.Id);
+        sorted = filter.Sort switch
+        {
+            VacancySort.Newest => sorted.ThenByDescending(x => VacancyFilter.Day(x.V)),
+            // Different currencies are not compared: each stands together
+            VacancySort.Pay => sorted.ThenBy(x => MonthlyPay(x.V.Facts) is null).ThenByDescending(x => x.V.Facts.Currency == filter.Currency).ThenBy(x => x.V.Facts.Currency).ThenByDescending(x => MonthlyPay(x.V.Facts)),
+            _ => sorted,
+        };
+        var list = sorted.ThenBy(x => x.Fit?.Group ?? FitGroup.Fits).ThenByDescending(x => x.Fit?.Score ?? 0).ThenByDescending(x => x.V.CreatedAt).ThenBy(x => x.V.Id)
+            .Take(Math.Clamp(r.Take, 1, 500)).Select(x => ToDto(x.V, x.Fit)).ToList();
+        return new VacancyPageDto(stage, passed.Count, list, all.CountBy(v => VacancyFilter.StageOf(v).ToString()).ToDictionary(), groups,
+            here.Where(v => v.Facts.Source is not null).CountBy(v => v.Facts.Source!).OrderByDescending(x => x.Value).Take(30).Select(x => new SourceCountDto(x.Key, x.Value)).ToList(),
+            here.Where(v => v.Facts.City is not null).SelectMany(v => v.Facts.City!.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)).CountBy(c => c).OrderByDescending(x => x.Value).Take(100).Select(x => x.Key).ToList(),
+            all.Count(v => v.ReadWanted), await db.Users.Where(u => u.Id == UserId).Select(u => u.VacancyKeepDays).FirstOrDefaultAsync(ct));
+
+        static decimal? MonthlyPay(VacancyFacts f) => (f.SalaryTo ?? f.SalaryFrom) is not { } pay || f.SalaryPer is not { } per ? null
+            : per switch { PayPeriod.Hour => pay * (f.HoursPerWeek ?? 40) * 52 / 12, PayPeriod.Year => pay / 12, _ => pay };
+    }
+
+    /// <summary>After how many days a vacancy nobody touched is deleted; 0 = never.</summary>
+    [HttpPut("keep-days")]
+    public async Task<ActionResult<KeepDaysDto>> SetKeepDays(KeepDaysDto r, CancellationToken ct)
+    {
+        if (r.Days is < 0 or > VacancyRules.MaxKeepDays) return BadRequest(new { message = $"From 1 to {VacancyRules.MaxKeepDays} days, or 0 to keep everything." });
+        await db.Users.Where(u => u.Id == UserId).ExecuteUpdateAsync(s => s.SetProperty(u => u.VacancyKeepDays, r.Days), ct);
+        return r;
     }
 
     [HttpGet("{id:guid}")]
@@ -125,20 +181,21 @@ public class VacanciesController(AppDbContext db, VacancySearch search, VacancyM
         return await Details(v, ct);
     }
 
-    /// <summary>Puts every open vacancy not read yet in the queue: it is read in the background, a couple a minute.</summary>
+    /// <summary>Puts open vacancies not read yet in the queue: they are read in the background, a couple a minute.</summary>
     [HttpPost("read-all")]
-    public async Task<ActionResult<ReadAllDto>> ReadAll(CancellationToken ct)
+    public async Task<ActionResult<ReadAllDto>> ReadAll([FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] ReadAllRequest? r, CancellationToken ct)
     {
         if (!reader.IsReady) return BadRequest(new { message = "No language model is set up on the server." });
         VacancyStatus[] over = [VacancyStatus.Accepted, VacancyStatus.Refused, VacancyStatus.Skipped];
-        var list = await db.Vacancies.Where(v => v.UserId == UserId && !over.Contains(v.Status)).ToListAsync(ct);
+        var ids = r?.Ids;
+        var list = await db.Vacancies.Where(v => v.UserId == UserId && !over.Contains(v.Status) && (ids == null || ids.Contains(v.Id))).ToListAsync(ct);
         foreach (var v in list.Where(v => !v.ReadWanted && v.Reading.At is null && !v.Facts.Closed && VacancyReader.HasText(v.Facts)))
         {
             v.ReadWanted = true;
             v.Reading = new();
         }
         await db.SaveChangesAsync(ct);
-        return new ReadAllDto(list.Count(v => v.ReadWanted));
+        return new ReadAllDto(await db.Vacancies.CountAsync(v => v.UserId == UserId && v.ReadWanted, ct));
     }
 
     [HttpPost("{id:guid}/comments")]

@@ -109,20 +109,37 @@ export interface JobCriteria {
   rules: Partial<Record<JobCriterion, { level: CriterionLevel; weight: number }>>;
 }
 /** How Smart CRM itself searches with a profile. No days = every day, no sources = all. */
-export interface JobSearchSettings { auto: boolean; times: string[]; days: Day[]; notify: boolean; includeClarify: boolean; read: boolean; maxNew: number; sources: string[] }
+export interface JobSearchSettings { auto: boolean; times: string[]; days: Day[]; notify: boolean; saveAll: boolean; includeClarify: boolean; read: boolean; maxNew: number; sources: string[] }
 export interface SaveJobProfile { name: string; enabled: boolean; criteria: JobCriteria; search: JobSearchSettings }
 export interface JobProfile extends SaveJobProfile { id: string; updatedAt: string; lastSearchAt?: string | null; nextSearchAt?: string | null }
 
 export interface JobSearchRun {
   id: string; profileId: string; profileName: string; manual: boolean; startedAt: string;
-  report: { sources: { source: string; found: number; note?: string | null; error?: string | null }[]; checked: number; notFitting: number; alreadySaved: number; added: number; leftOut: number; read: number; readNotFitting: number; notified: boolean };
+  report: { sources: { source: string; found: number; note?: string | null; error?: string | null }[]; checked: number; notFitting: number; alreadySaved: number; added: number; leftOut: number; old: number; read: number; readNotFitting: number; notified: boolean };
 }
 export interface VacancySources { sources: { name: string; about: string; url?: string | null }[]; mailConnected: boolean; mailBoards: string[]; telegramLinked: boolean; readerReady: boolean }
 
+export type VacancyStage = "Found" | "Applied" | "Archive";
+/** What the user chose above the list; empty = any. */
+export interface VacancyFilter {
+  words: string; sources: string[]; formats: WorkFormat[]; employment: EmploymentKind[]; groups: FitGroup[]; city: string; days?: number | null;
+  payFrom?: number | null; currency: string; per: PayPeriod; experienceMax?: number | null; myHours: boolean; myLanguages: boolean; myCountry: boolean;
+  /** Also those that do not state what is filtered by. */
+  unstated: boolean; sort: "Newest" | "BestFit" | "Pay";
+}
+/** open = a vacancy a link leads to: it comes first, whatever the filter. */
+export interface FindVacancies { filter: VacancyFilter; stage?: VacancyStage; profileId?: string; open?: string; take: number }
+export interface VacancyPage {
+  stage: VacancyStage; total: number; vacancies: Vacancy[]; stages: Partial<Record<VacancyStage, number>>; groups: Partial<Record<FitGroup, number>>;
+  sources: { name: string; count: number }[]; cities: string[]; waiting: number; keepDays: number;
+}
+
 const URL = "/api/vacancies";
 export const vacanciesService = {
-  /** Compared with one profile, or each with the one it suits best. */
-  list: async (profileId?: string) => (await api.get<Vacancy[]>(URL, { params: { profileId: profileId || undefined } })).data,
+  /** A page of the list. Compared with one profile, or each with the one it suits best. */
+  find: async (r: FindVacancies) => (await api.post<VacancyPage>(`${URL}/find`, r)).data,
+  /** 0 = never delete. */
+  setKeepDays: async (days: number) => { await api.put(`${URL}/keep-days`, { days }); },
   get: async (id: string) => (await api.get<VacancyDetails>(`${URL}/${id}`)).data,
   create: async (facts: VacancyFacts) => (await api.post<VacancyDetails>(URL, facts)).data,
   update: async (id: string, facts: VacancyFacts) => (await api.put<VacancyDetails>(`${URL}/${id}`, facts)).data,
@@ -130,8 +147,8 @@ export const vacanciesService = {
   /** A language model translates it and fills in what the text states. */
   read: async (id: string) => (await api.post<VacancyDetails>(`${URL}/${id}/read`, {}, { timeout: 200_000 })).data,
   analyze: async (id: string) => (await api.post<VacancyDetails>(`${URL}/${id}/analyze`, {}, { timeout: 200_000 })).data,
-  /** All open ones not read yet, in the background. */
-  readAll: async () => (await api.post<{ waiting: number }>(`${URL}/read-all`)).data,
+  /** Those of them that are not read yet, in the background. */
+  readAll: async (ids: string[]) => (await api.post<{ waiting: number }>(`${URL}/read-all`, { ids })).data,
   comment: async (id: string, text: string) => (await api.post<VacancyDetails>(`${URL}/${id}/comments`, { text })).data,
   remove: async (id: string) => { await api.delete(`${URL}/${id}`); },
   /** applied = the user has just sent it: the status changes too. */
