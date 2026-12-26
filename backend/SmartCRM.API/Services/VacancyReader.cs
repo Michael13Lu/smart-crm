@@ -54,6 +54,23 @@ public sealed class VacancyReader(AppDbContext db, JobAnalyzers analyzers, LeadS
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>The strong and weak sides for this user, compared with the profile the vacancy suits best. Only by the button.</summary>
+    public async Task AnalyzeAsync(Vacancy v, CancellationToken ct)
+    {
+        var s = await settings.GetSettingsAsync(v.UserId, ct);
+        var (main, fallback) = await JobAnalysisModels.ForUserAsync(analyzers, s, ct);
+        var profiles = await db.JobProfiles.AsNoTracking().Where(p => p.UserId == v.UserId && p.Enabled).OrderBy(p => p.CreatedAt).ToListAsync(ct);
+        var fit = JobFit.Best(v.Facts, profiles, DateTime.UtcNow);
+        var profile = profiles.FirstOrDefault(p => p.Id == fit?.ProfileId);
+        var system = VacancyAnalysisPrompt.System(JobAnalysisLanguages.Names[JobAnalysisLanguages.Of(s.AnalysisLanguage)]);
+        var user = VacancyAnalysisPrompt.User(v.Facts, profile, fit);
+        var (answer, by, _, _) = await JobAnalysisModels.AskAsync(async m =>
+            VacancyAnalysisPrompt.Parse(await m.Analyzer.AskJsonAsync(system, user, m.Model, ct), v.Facts) ?? throw new JobAnalysisException("the model's answer could not be read, try again"),
+            main, fallback, log, "Vacancy analysis");
+        v.Analysis = answer with { At = DateTime.UtcNow, By = by.ToString(), Profile = profile?.Name };
+        await db.SaveChangesAsync(ct);
+    }
+
     /// <summary>Right after the automatic search, before its message. What the limits do not let through now stays in the queue.</summary>
     public async Task<int> ReadFoundAsync(IEnumerable<Vacancy> found, CancellationToken ct)
     {

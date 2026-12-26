@@ -57,10 +57,7 @@ public static partial class VacancyReadingPrompt
     /// <param name="known">What is known already: it is never changed.</param>
     public static (VacancyFacts Facts, Dictionary<string, string> Quotes, List<string> LeftOut)? Merge(string answer, VacancyFacts known, string country = "Israel")
     {
-        JsonObject? json;
-        try { json = answer.IndexOf('{') is >= 0 and var a && answer.LastIndexOf('}') is var b && b > a ? JsonNode.Parse(answer[a..(b + 1)]) as JsonObject : null; }
-        catch (JsonException) { json = null; }
-        if (json is null) return null;
+        if (Json(answer) is not { } json) return null;
 
         var text = Text(known);
         var plain = Plain(text);
@@ -83,10 +80,13 @@ public static partial class VacancyReadingPrompt
                 { } one => [one.ToString()],
                 null => [],
             };
-            // Words left out in the middle are not a change of the words
-            words = [.. words.SelectMany(w => w.Split(["…", "..."], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))];
+            words = [.. words.SelectMany(Parts)];
             var quote = string.Join(" … ", words);
             if (value is JsonArray { Count: 0 } && name != "languages") continue;
+            // Each skill was looked for in the text itself
+            if (name == "skills") { Put(name, value, string.Join(" … ", words.Where(w => plain.Contains(Plain(w))))); continue; }
+            // "No" without words is only another way to say "not stated"
+            if (words.Count == 0 && value is JsonValue no && no.TryGetValue(out bool yes) && !yes) continue;
             if (words.Count == 0 || words.Any(w => Plain(w).Length < 2 || !plain.Contains(Plain(w))) || !Agrees(name, value, quote)) { leftOut.Add(name); continue; }
             Put(name, value, quote.Length > 300 ? quote[..300] : quote);
         }
@@ -143,8 +143,8 @@ public static partial class VacancyReadingPrompt
         {
             if (!decimal.TryParse(value.ToString(), NumberStyles.Number, CultureInfo.InvariantCulture, out var number)) return false;
             var numbers = Numbers().Matches(quote).Select(m => decimal.TryParse(Grouping().Replace(m.Value, ""), NumberStyles.Number, CultureInfo.InvariantCulture, out var n) ? n : -1).ToList();
-            // Years and hours may be written in words
-            if (numbers.Count == 0) return !name.StartsWith("salary");
+            // Years and hours may be written in words; "no experience" has to be said, not only a number missing
+            if (numbers.Count == 0) return !name.StartsWith("salary") && (number > 0 || None().IsMatch(quote));
             return numbers.Contains(number) || (Thousands().IsMatch(quote) && numbers.Contains(number / 1000));
         }
         if (name is "workFrom" or "workTo")
@@ -155,6 +155,25 @@ public static partial class VacancyReadingPrompt
                 || Midday().IsMatch(quote);
         }
         return true;
+    }
+
+    /// <summary>The JSON object in the answer, whatever is written around it.</summary>
+    public static JsonObject? Json(string answer)
+    {
+        var (a, b) = (answer.IndexOf('{'), answer.LastIndexOf('}'));
+        try { return a >= 0 && b > a ? JsonNode.Parse(answer[a..(b + 1)]) as JsonObject : null; }
+        catch (JsonException) { return null; }
+    }
+
+    /// <summary>Words left out in the middle of a quote are not a change of the words.</summary>
+    private static IEnumerable<string> Parts(string quote) => quote.Split(["…", "..."], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    /// <summary>The quote is in the text, word for word.</summary>
+    public static bool IsIn(string text, string quote)
+    {
+        var plain = Plain(text);
+        var parts = Parts(quote).Select(Plain).ToList();
+        return parts.Count > 0 && parts.All(p => p.Length >= 2 && plain.Contains(p));
     }
 
     /// <summary>Letters as they are compared: without case, extra spaces, marks of direction and kinds of quotes and dashes.</summary>
@@ -176,6 +195,8 @@ public static partial class VacancyReadingPrompt
     private static partial Regex Grouping();
     [GeneratedRegex(@"\d\s?k\b|אלף|тыс|thousand", RegexOptions.IgnoreCase)]
     private static partial Regex Thousands();
+    [GeneratedRegex(@"\b(no|not|without|never|zero|entry.level)\b|n't|ללא|אין|בלי|לא |\bбез\b|\bне\b", RegexOptions.IgnoreCase)]
+    private static partial Regex None();
     [GeneratedRegex(@"\d{1,2}")]
     private static partial Regex Hours();
     [GeneratedRegex(@"noon|midnight|חצות|צהריים", RegexOptions.IgnoreCase)]

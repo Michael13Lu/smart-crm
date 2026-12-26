@@ -311,6 +311,7 @@ public partial class McpController
             id = v.Id, status = v.Status.ToString(), addedBy = v.AddedBy, addedAt = v.CreatedAt,
             facts = JsonSerializer.SerializeToNode(v.Facts, FactsJson.Options),
             readByAi = v.Reading.Quotes.Count > 0 ? new { model = v.Reading.By, words = v.Reading.Quotes } : null,
+            analysisByAi = v.Analysis.At is null ? null : v.Analysis,
             application = JsonSerializer.SerializeToNode(v.Application, FactsJson.Options),
             fits = JsonSerializer.SerializeToNode(profiles.Select(p => JobFit.Evaluate(v.Facts, p, DateTime.UtcNow)), FactsJson.Options), history,
         };

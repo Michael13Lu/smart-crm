@@ -72,7 +72,13 @@ export interface VacancyApplication {
 export interface JobCv { id: string; name: string; fileName: string; size: number; createdAt: string; usedIn: number; forAssistants: boolean }
 /** What a language model read in the text: the facts it found with the words of the vacancy ("" = written by the model or worked out). */
 export interface VacancyReading { at?: string | null; by?: string | null; quotes: Partial<Record<keyof VacancyFacts, string>>; leftOut?: string[]; tries: number; problem?: string | null }
-export interface Vacancy { reading: VacancyReading; readWanted: boolean; id: string; facts: VacancyFacts; status: VacancyStatus; application: VacancyApplication; addedBy: string; createdAt: string; updatedAt: string; fit?: Fit | null }
+export interface AnalysisPoint { text: string; quote: string }
+/** Strong and weak sides in a language model's opinion; no "at" = not analyzed yet. */
+export interface VacancyAnalysis {
+  at?: string | null; by?: string | null; profile?: string | null; summary?: string | null; advice?: string | null;
+  strengths: AnalysisPoint[]; weaknesses: AnalysisPoint[]; missing: string[]; myStrengths: string[]; myGaps: string[]; risks: string[]; leftOut: number;
+}
+export interface Vacancy { analysis: VacancyAnalysis; verdict?: "apply" | "careful" | "skip" | null; reading: VacancyReading; readWanted: boolean; id: string; facts: VacancyFacts; status: VacancyStatus; application: VacancyApplication; addedBy: string; createdAt: string; updatedAt: string; fit?: Fit | null }
 export interface VacancyEvent { id: string; kind: "Added" | "Status" | "Changed" | "Comment"; text: string; author: string; byUser: boolean; createdAt: string }
 export interface VacancyDetails { vacancy: Vacancy; fits: Fit[]; history: VacancyEvent[] }
 
@@ -123,6 +129,7 @@ export const vacanciesService = {
   setStatus: async (id: string, status: VacancyStatus) => (await api.post<VacancyDetails>(`${URL}/${id}/status`, { status })).data,
   /** A language model translates it and fills in what the text states. */
   read: async (id: string) => (await api.post<VacancyDetails>(`${URL}/${id}/read`, {}, { timeout: 200_000 })).data,
+  analyze: async (id: string) => (await api.post<VacancyDetails>(`${URL}/${id}/analyze`, {}, { timeout: 200_000 })).data,
   /** All open ones not read yet, in the background. */
   readAll: async () => (await api.post<{ waiting: number }>(`${URL}/read-all`)).data,
   comment: async (id: string, text: string) => (await api.post<VacancyDetails>(`${URL}/${id}/comments`, { text })).data,

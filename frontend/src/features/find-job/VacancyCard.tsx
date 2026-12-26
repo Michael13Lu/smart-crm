@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { ChevronDown, ExternalLink, Loader2, Pencil, Sparkles, Trash2, TriangleAlert } from "lucide-react";
 import { apiError } from "@/services/projects.service";
 import { vacanciesService, type Fit, type JobCv, type Vacancy, type VacancyDetails, type VacancyFacts, type VacancyReading, type VacancyStatus } from "@/services/vacancies.service";
+import { AnalysisSection, VERDICT } from "./AnalysisSection";
 import { ApplicationSection } from "./ApplicationSection";
 import { inputClass } from "./fields";
 import { CONTRACTS, CRITERIA, day, EMPLOYMENT, FIT, FORMATS, hours, label, languages, moment, pay, stageOf, STATUSES, today } from "./shared";
@@ -24,6 +25,7 @@ export function VacancyCard({ v, cvs, open, onToggle, onChanged }: { v: Vacancy;
           <span className="flex flex-wrap items-center gap-1.5">
             {v.fit && <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${FIT[v.fit.group].badge}`}>{FIT[v.fit.group].label}{v.fit.score != null ? ` · ${v.fit.score}%` : ""}</span>}
             <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-700">{label(STATUSES, v.status)}</span>
+            {v.verdict && <span title="AI analysis" className={`rounded-full px-2 py-0.5 text-xs ${VERDICT[v.verdict].badge}`}>AI: {VERDICT[v.verdict].label}</span>}
             {f.closed && <span className="rounded-full bg-gray-200 px-2 py-0.5 text-xs text-gray-700">No longer open</span>}
             {v.readWanted && <span className="rounded-full bg-violet-50 px-2 py-0.5 text-xs text-violet-800">Waits for AI to read it</span>}
             {f.warnings && <span className="inline-flex items-center gap-1 text-xs text-red-700"><TriangleAlert className="h-3.5 w-3.5" /> Be careful</span>}
@@ -50,6 +52,7 @@ function Details({ id, cvs, onChanged }: { id: string; cvs: JobCv[]; onChanged: 
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
   const [reading, setReading] = useState(false);
+  const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => { vacanciesService.get(id).then(setD).catch((e) => setError(apiError(e, "Could not load the vacancy."))); }, [id]);
 
@@ -64,6 +67,11 @@ function Details({ id, cvs, onChanged }: { id: string; cvs: JobCv[]; onChanged: 
     setReading(true);
     await run(() => vacanciesService.read(id));
     setReading(false);
+  }
+  async function analyze() {
+    setAnalyzing(true);
+    await run(() => vacanciesService.analyze(id));
+    setAnalyzing(false);
   }
   async function remove() {
     if (!window.confirm("Delete this vacancy with its history? An assistant may then bring it again. To hide it for good, choose “Not for me”.")) return;
@@ -95,6 +103,7 @@ function Details({ id, cvs, onChanged }: { id: string; cvs: JobCv[]; onChanged: 
         </span>
       </div>
       <ApplicationSection v={d.vacancy} cvs={cvs} busy={busy} onSave={(a, applied) => run(() => vacanciesService.saveApplication(id, a, applied))} onError={(e) => setError(apiError(e, "Could not do it."))} />
+      <AnalysisSection v={d.vacancy} busy={busy} working={analyzing} onAnalyze={analyze} />
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="space-y-4">{d.fits.length === 0 ? <p className="text-xs text-gray-600">Add a search profile to see whether it fits you.</p> : d.fits.map((x) => <FitTable key={x.profileId} fit={x} />)}</div>
         <Facts f={f} reading={d.vacancy.reading} />

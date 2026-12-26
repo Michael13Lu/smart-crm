@@ -9,7 +9,7 @@ using SmartCRM.Infrastructure.Data;
 namespace SmartCRM.API.Controllers;
 
 /// <param name="Fit">Compared with the profile asked for, or with the one it suits best; null without profiles.</param>
-public record VacancyDto(Guid Id, VacancyFacts Facts, VacancyStatus Status, VacancyApplication Application, string AddedBy, DateTime CreatedAt, DateTime UpdatedAt, Fit? Fit, VacancyReading Reading, bool ReadWanted);
+public record VacancyDto(Guid Id, VacancyFacts Facts, VacancyStatus Status, VacancyApplication Application, string AddedBy, DateTime CreatedAt, DateTime UpdatedAt, Fit? Fit, VacancyReading Reading, bool ReadWanted, VacancyAnalysis Analysis, string? Verdict);
 public record VacancyEventDto(Guid Id, VacancyEventKind Kind, string Text, string Author, bool ByUser, DateTime CreatedAt);
 public record VacancyDetailsDto(VacancyDto Vacancy, List<Fit> Fits, List<VacancyEventDto> History);
 public record VacancyStatusRequest(VacancyStatus Status);
@@ -110,6 +110,18 @@ public class VacanciesController(AppDbContext db, VacancySearch search, VacancyM
         if (!reader.IsReady) return BadRequest(new { message = "No language model is set up on the server." });
         try { await reader.ReadAsync(v, ct); }
         catch (JobAnalysisException e) { return BadRequest(new { message = "Could not read the vacancy: " + e.Message + "." }); }
+        return await Details(v, ct);
+    }
+
+    /// <summary>A language model weighs the vacancy for the user: strong and weak sides, what is missing, what to ask.</summary>
+    [HttpPost("{id:guid}/analyze")]
+    public async Task<ActionResult<VacancyDetailsDto>> Analyze(Guid id, CancellationToken ct)
+    {
+        if (await Own(id, ct) is not { } v) return NotFound();
+        if (!VacancyReader.HasText(v.Facts)) return BadRequest(new { message = "There is almost no text to analyze. Open the vacancy on its site, press Edit here and paste the text." });
+        if (!reader.IsReady) return BadRequest(new { message = "No language model is set up on the server." });
+        try { await reader.AnalyzeAsync(v, ct); }
+        catch (JobAnalysisException e) { return BadRequest(new { message = "Could not analyze the vacancy: " + e.Message + "." }); }
         return await Details(v, ct);
     }
 
@@ -300,7 +312,7 @@ public class VacanciesController(AppDbContext db, VacancySearch search, VacancyM
         return string.IsNullOrWhiteSpace(name) ? "User" : name.Length > 100 ? name[..100] : name;
     }
 
-    private static VacancyDto ToDto(Vacancy v, Fit? fit) => new(v.Id, v.Facts, v.Status, v.Application, v.AddedBy, v.CreatedAt, v.UpdatedAt, fit, v.Reading, v.ReadWanted);
+    private static VacancyDto ToDto(Vacancy v, Fit? fit) => new(v.Id, v.Facts, v.Status, v.Application, v.AddedBy, v.CreatedAt, v.UpdatedAt, fit, v.Reading, v.ReadWanted, v.Analysis, VacancyAnalysisPrompt.Verdict(v.Analysis, fit));
     private static JobProfileDto ToDto(JobProfile p) => new(p.Id, p.Name, p.Enabled, p.Criteria, p.Search, p.LastSearchAt, VacancySearch.NextAt(p, DateTime.UtcNow), p.UpdatedAt);
     private static JobSearchRunDto ToDto(JobSearchRun r) => new(r.Id, r.ProfileId, r.ProfileName, r.Manual, r.Report, r.StartedAt);
 }

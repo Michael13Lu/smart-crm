@@ -115,6 +115,34 @@ public sealed record VacancyReading
     public string? Problem { get; init; }
 }
 
+/// <summary>One side of a vacancy with the words it rests on.</summary>
+public sealed record AnalysisPoint
+{
+    public string Text { get; init; } = "";
+    public string Quote { get; init; } = "";
+}
+
+/// <summary>The strong and weak sides of a vacancy, in a language model's opinion.</summary>
+public sealed record VacancyAnalysis
+{
+    /// <summary>Null = not analyzed yet.</summary>
+    public DateTime? At { get; init; }
+    public string? By { get; init; }
+    /// <summary>The profile it was compared with.</summary>
+    public string? Profile { get; init; }
+    public string? Summary { get; init; }
+    public string? Advice { get; init; }
+    public List<AnalysisPoint> Strengths { get; init; } = [];
+    public List<AnalysisPoint> Weaknesses { get; init; } = [];
+    public List<string> Missing { get; init; } = [];
+    public List<string> MyStrengths { get; init; } = [];
+    public List<string> MyGaps { get; init; } = [];
+    /// <summary>Signs of a fraud or of a bad deal, by name.</summary>
+    public List<string> Risks { get; init; } = [];
+    /// <summary>Points thrown away because their words are not in the text.</summary>
+    public int LeftOut { get; init; }
+}
+
 /// <summary>One version of the user's CV. The file never changes: a new version is a new CV.</summary>
 public class JobCv
 {
@@ -149,6 +177,7 @@ public class Vacancy
     public VacancyStatus Status { get; set; } = VacancyStatus.New;
     public VacancyApplication Application { get; set; } = new();
     public VacancyReading Reading { get; set; } = new();
+    public VacancyAnalysis Analysis { get; set; } = new();
     /// <summary>Waits to be read by a language model.</summary>
     public bool ReadWanted { get; set; }
     public string AddedBy { get; set; } = string.Empty;

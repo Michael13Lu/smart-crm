@@ -31,7 +31,7 @@ public class VacancyReadingPromptTests
             format = F("Remote", "work from home"), workDays = F(new[] { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday" }, "Sunday-Thursday"),
             workFrom = F("17:00", "17:00-01:00"), workTo = F("01:00", "17:00-01:00"), workTimeZone = F("Asia/Jerusalem", "Israel time"),
             salaryFrom = F(9500, "9,500 - 11K ILS"), salaryTo = F(11000, "9,500 - 11K ILS"), currency = F("ILS", "ILS"), salaryPer = F("Month", "a month"),
-            languages = F(new[] { new { language = "English", written = "Fluent" } }, "\"fluent\" English"), skills = F(new[] { "Zendesk", "Jira" }, "Zendesk"),
+            languages = F(new[] { new { language = "English", written = "Fluent" } }, "\"fluent\" English"), skills = F(new[] { "Zendesk", "Jira" }, "not these words"),
             experienceYears = F(2, new[] { "2 years", "experience" }), city = F("Tel Aviv", "Work from home"),
         }, translation: "Поддержка из дома");
         Assert.Equal((WorkFormat.Remote, "17:00", "01:00", "Asia/Jerusalem", 5), (f.Format, f.WorkFrom, f.WorkTo, f.WorkTimeZone, f.WorkDays!.Count));
@@ -50,7 +50,7 @@ public class VacancyReadingPromptTests
         var (f, quotes, unproved) = Read(new
         {
             format = F("Remote", "fully remote"), salaryFrom = F(12000, "9,500 - 11K ILS"), workFrom = F("09:00", "17:00-01:00"), paidAccess = F(false, ""),
-            employment = F("Sometimes", "We are hiring"), deadline = F("soon", "We are hiring"), degreeRequired = new { value = false },
+            employment = F("Sometimes", "We are hiring"), deadline = F("soon", "We are hiring"), degreeRequired = new { value = true }, officeTraining = new { value = false }, experienceYears = F(0, "We are hiring"),
         });
         Assert.Equal((null, null, null, null, null), (f.Format, f.SalaryFrom, f.WorkFrom, f.PaidAccess, f.Employment));
         Assert.Empty(quotes);
@@ -85,6 +85,56 @@ public class VacancyReadingPromptTests
         Assert.True(f.FromMyCountry);
         Assert.False(VacancyReadingPrompt.Merge("{}", known with { FromMyCountry = false })!.Value.Facts.FromMyCountry);
         Assert.Null(VacancyReadingPrompt.Merge("{}", known, "Georgia")!.Value.Facts.FromMyCountry);
+    }
+}
+
+/// <summary>The strong and weak sides of a vacancy.</summary>
+public class VacancyAnalysisTests(CrmApp app) : IClassFixture<CrmApp>
+{
+    private static async Task<T> Read<T>(HttpResponseMessage res)
+    {
+        var text = await res.Content.ReadAsStringAsync();
+        Assert.True(res.IsSuccessStatusCode, text);
+        return JsonSerializer.Deserialize<T>(text, FactsJson.Options)!;
+    }
+
+    [Fact]
+    public async Task The_analysis_keeps_points_with_the_vacancys_words_and_the_verdict_follows_the_profile()
+    {
+        var client = await app.ClientFor(CrmApp.Admin);
+        var other = await app.ClientFor(CrmApp.Manager);
+        var risks = new Dictionary<string, object>();
+        app.Analyzer.Json = _ => JsonSerializer.Serialize(new
+        {
+            strengths = new[] { new { text = "Из дома", quote = "from home" }, new { text = "Большая премия", quote = "huge bonus" } }, weaknesses = new[] { new { text = "Вечер занят", quote = "18:00 ... 22:00" } },
+            missing = new[] { "оплата" }, myStrengths = new[] { "чат" }, myGaps = Array.Empty<string>(), risks, summary = "Стоит откликнуться", advice = "Спросить об оплате",
+        });
+        object Facts(string format) => new { title = "Chat agent", url = "https://b.test/1", format, description = "Answer customers in chat from home, Monday to Friday, 18:00-22:00. Pay the starter kit first." };
+        var id = (await Read<VacancyDetailsDto>(await client.PostJson("/api/vacancies", Facts("Remote")))).Vacancy.Id;
+        await Read<JobProfileDto>(await client.PostJson("/api/vacancies/profiles", new { name = "Home", criteria = new { formats = new[] { "Remote" }, skills = new[] { "chat" }, notes = "private words", rules = new { Format = new { level = "Required" } } } }));
+        Assert.Null((await Read<VacancyDetailsDto>(await client.GetAsync($"/api/vacancies/{id}"))).Vacancy.Verdict);
+
+        var v = (await Read<VacancyDetailsDto>(await client.PostJson($"/api/vacancies/{id}/analyze", new { }))).Vacancy;
+        Assert.Equal(("Из дома", 1, "apply", "Home"), (Assert.Single(v.Analysis.Strengths).Text, v.Analysis.LeftOut, v.Verdict, v.Analysis.Profile));
+        Assert.Single(v.Analysis.Weaknesses);
+        var asked = app.Analyzer.JsonAsked[^1].User;
+        Assert.Contains("chat", asked);
+        Assert.DoesNotContain("private words", asked);
+
+        // A risk needs its words as well; asked to pay, it is better to skip
+        risks["paymentAsked"] = new { quote = "send money" };
+        Assert.Equal("apply", (await Read<VacancyDetailsDto>(await client.PostJson($"/api/vacancies/{id}/analyze", new { }))).Vacancy.Verdict);
+        risks["paymentAsked"] = new { quote = "Pay the starter kit first" };
+        Assert.Equal("skip", (await Read<VacancyDetailsDto>(await client.PostJson($"/api/vacancies/{id}/analyze", new { }))).Vacancy.Verdict);
+        risks.Clear();
+        risks["rush"] = new { quote = "first" };
+        Assert.Equal("careful", (await Read<VacancyDetailsDto>(await client.PostJson($"/api/vacancies/{id}/analyze", new { }))).Vacancy.Verdict);
+        // The facts changed: the verdict follows without asking again
+        Assert.Equal("skip", (await Read<VacancyDetailsDto>(await client.PutJson($"/api/vacancies/{id}", Facts("Office")))).Vacancy.Verdict);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await other.PostJson($"/api/vacancies/{id}/analyze", new { })).StatusCode);
+        app.Analyzer.Json = _ => "no";
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostJson($"/api/vacancies/{id}/analyze", new { })).StatusCode);
     }
 }
 
