@@ -1,0 +1,149 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { ChevronDown, ExternalLink, Loader2, Pencil, Trash2, TriangleAlert } from "lucide-react";
+import { apiError } from "@/services/projects.service";
+import { vacanciesService, type Fit, type Vacancy, type VacancyDetails, type VacancyFacts, type VacancyStatus } from "@/services/vacancies.service";
+import { inputClass } from "./fields";
+import { CONTRACTS, CRITERIA, day, EMPLOYMENT, FIT, FORMATS, hours, label, languages, pay, STATUSES, today } from "./shared";
+import { VacancyForm } from "./VacancyForm";
+
+const isLink = (url?: string | null): url is string => !!url && /^https?:\/\//i.test(url);
+
+/** One vacancy: the main facts at a glance; opened, everything known, why it fits or not, and its history. */
+export function VacancyCard({ v, open, onToggle, onChanged }: { v: Vacancy; open: boolean; onToggle: () => void; onChanged: () => void }) {
+  const f = v.facts;
+  const late = f.nextStepOn && f.nextStepOn <= today();
+  return (
+    <article className={`rounded-xl border bg-white text-sm ${open ? "border-indigo-200" : "border-gray-100"}`}>
+      <div className="flex items-start gap-3 p-4">
+        <button onClick={onToggle} aria-expanded={open} className="min-w-0 flex-1 space-y-1.5 text-start">
+          <span className="flex flex-wrap items-center gap-1.5">
+            {v.fit && <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${FIT[v.fit.group].badge}`}>{FIT[v.fit.group].label}{v.fit.score != null ? ` · ${v.fit.score}%` : ""}</span>}
+            <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-700">{label(STATUSES, v.status)}</span>
+            {f.closed && <span className="rounded-full bg-gray-200 px-2 py-0.5 text-xs text-gray-700">No longer open</span>}
+            {f.warnings && <span className="inline-flex items-center gap-1 text-xs text-red-700"><TriangleAlert className="h-3.5 w-3.5" /> Be careful</span>}
+          </span>
+          <span dir="auto" className="block break-words font-semibold text-gray-900">{f.title}</span>
+          <span className="block break-words text-xs text-gray-600">
+            {[f.company, f.format && label(FORMATS, f.format), f.city, pay(f) ?? "pay not stated", hours(f) ?? "hours not stated"].filter(Boolean).join(" · ")}
+          </span>
+          <span className="block text-xs text-gray-500">{[f.source, f.postedOn ? `published ${day(f.postedOn)}` : `added ${day(v.createdAt)}`, `by ${v.addedBy}`].filter(Boolean).join(" · ")}</span>
+          {f.nextStep && <span dir="auto" className={`block text-xs ${late ? "text-red-700" : "text-indigo-700"}`}>→ {f.nextStep}{f.nextStepOn ? `, ${day(f.nextStepOn)}` : ""}</span>}
+        </button>
+        {isLink(f.url) && <a href={f.url} target="_blank" rel="noopener noreferrer" aria-label={`Open the vacancy ${f.title}`} title="Open the vacancy" className="rounded-lg p-2 text-indigo-600 hover:bg-indigo-50"><ExternalLink className="h-4 w-4" /></a>}
+        <ChevronDown aria-hidden className={`mt-2 h-4 w-4 shrink-0 text-gray-400 ${open ? "rotate-180" : ""}`} />
+      </div>
+      {open && <Details id={v.id} onChanged={onChanged} />}
+    </article>
+  );
+}
+
+function Details({ id, onChanged }: { id: string; onChanged: () => void }) {
+  const [d, setD] = useState<VacancyDetails | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [comment, setComment] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => { vacanciesService.get(id).then(setD).catch((e) => setError(apiError(e, "Could not load the vacancy."))); }, [id]);
+
+  async function run(action: () => Promise<VacancyDetails>) {
+    setBusy(true);
+    setError("");
+    try { setD(await action()); onChanged(); return true; }
+    catch (e) { setError(apiError(e, "Could not save.")); return false; }
+    finally { setBusy(false); }
+  }
+  async function remove() {
+    if (!window.confirm("Delete this vacancy with its history? An assistant may then bring it again. To hide it for good, choose “Not for me”.")) return;
+    try { await vacanciesService.remove(id); onChanged(); } catch (e) { setError(apiError(e, "Could not delete.")); }
+  }
+
+  const problem = error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>;
+  if (!d) return <div className="border-t border-gray-100 p-4">{problem || <Loader2 className="h-5 w-5 animate-spin text-gray-400" />}</div>;
+  if (editing) return (
+    <div className="space-y-3 border-t border-gray-100 p-3">{problem}
+      <VacancyForm initial={d.vacancy.facts} busy={busy} onCancel={() => { setEditing(false); setError(""); }} onSave={async (f) => { if (await run(() => vacanciesService.update(id, f))) setEditing(false); }} />
+    </div>
+  );
+  const f = d.vacancy.facts;
+  return (
+    <div className="space-y-4 border-t border-gray-100 p-4">
+      {problem}
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="text-xs text-gray-600">Status
+          <select disabled={busy} value={d.vacancy.status} onChange={(e) => run(() => vacanciesService.setStatus(id, e.target.value as VacancyStatus))} className={inputClass}>
+            {STATUSES.map(([k, text]) => <option key={k} value={k}>{text}</option>)}
+          </select>
+        </label>
+        <span className="ms-auto flex gap-1">
+          <button onClick={() => setEditing(true)} className="inline-flex items-center gap-1 rounded-lg border border-gray-200 px-3 py-2 text-xs text-gray-700 hover:bg-gray-50"><Pencil className="h-3.5 w-3.5" /> Edit</button>
+          <button onClick={remove} aria-label="Delete the vacancy" className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 hover:text-red-600"><Trash2 className="h-4 w-4" /></button>
+        </span>
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="space-y-4">{d.fits.length === 0 ? <p className="text-xs text-gray-600">Add a search profile to see whether it fits you.</p> : d.fits.map((x) => <FitTable key={x.profileId} fit={x} />)}</div>
+        <Facts f={f} />
+      </div>
+      {[["Questions to the employer", f.questions], ["What is asked", f.requirements], ["Translation", f.translation], ["Text of the vacancy", f.description]].map(([name, text]) => text && (
+        <section key={name}><h4 className="text-xs font-semibold text-gray-700">{name}</h4><p dir="auto" className="mt-1 whitespace-pre-line break-words text-gray-800">{text}</p></section>
+      ))}
+      <section className="space-y-2">
+        <h4 className="text-xs font-semibold text-gray-700">History</h4>
+        <form onSubmit={async (e) => { e.preventDefault(); if (await run(() => vacanciesService.comment(id, comment))) setComment(""); }} className="flex gap-2">
+          <input dir="auto" aria-label="Comment" placeholder="Write a comment" value={comment} onChange={(e) => setComment(e.target.value)} className={inputClass.replace("mt-1 ", "")} />
+          <button disabled={busy || !comment.trim()} className="rounded-lg bg-indigo-600 px-4 py-2 text-sm text-white hover:bg-indigo-700 disabled:opacity-60">Add</button>
+        </form>
+        <ul className="space-y-1.5">
+          {d.history.map((h) => (
+            <li key={h.id} className="break-words text-xs text-gray-700" dir="auto">
+              <span className="text-gray-500">{new Date(h.createdAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} · {h.author}{h.byUser ? "" : " (assistant)"}: </span>
+              {h.kind === "Added" ? "added" : h.kind === "Changed" ? `changed: ${h.text}` : h.kind === "Status" ? `status ${h.text}` : <span className="whitespace-pre-line text-gray-900">{h.text}</span>}
+            </li>
+          ))}
+        </ul>
+      </section>
+    </div>
+  );
+}
+
+const ANSWER = { Yes: ["✓", "text-emerald-700", "matches"], No: ["✕", "text-red-700", "does not match"], Unknown: ["?", "text-amber-700", "not known"] } as const;
+
+function FitTable({ fit }: { fit: Fit }) {
+  const order = { No: 0, Unknown: 1, Yes: 2 };
+  return (
+    <section className="rounded-lg border border-gray-100 p-3">
+      <h4 className="flex flex-wrap items-center gap-2 text-xs font-semibold text-gray-800"><span dir="auto">{fit.profileName}</span>
+        <span className={`rounded-full px-2 py-0.5 font-medium ${FIT[fit.group].badge}`}>{FIT[fit.group].label}</span></h4>
+      {fit.score != null && <p className="mt-1 text-xs text-gray-600">{fit.score}% confirmed to match. The vacancy states {fit.known}% of what matters to you.</p>}
+      {fit.excluded && <p className="mt-1 text-xs text-red-700">Has a word you ruled out: {fit.excluded}</p>}
+      <ul className="mt-2 space-y-1">
+        {[...fit.checks].sort((a, b) => order[a.answer] - order[b.answer]).map((c) => {
+          const [mark, color, words] = ANSWER[c.answer];
+          return <li key={c.criterion} className="flex gap-2 text-xs"><span role="img" aria-label={words} className={`w-3 shrink-0 font-bold ${color}`}>{mark}</span>
+            <span className="min-w-0 break-words text-gray-700"><b className="font-medium text-gray-900">{label(CRITERIA, c.criterion)}</b>{c.level === "Required" ? " (must match)" : ""}: {c.detail}</span></li>;
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function Facts({ f }: { f: VacancyFacts }) {
+  const yes = (b?: boolean | null) => (b == null ? null : b ? "yes" : "no");
+  const rows: [string, string | null | undefined][] = [
+    ["Pay", pay(f)], ["Hours", hours(f)], ["Format", label(FORMATS, f.format)], ["Open to my country", yes(f.fromMyCountry)], ["Languages", languages(f.languages)],
+    ["Employment", label(EMPLOYMENT, f.employment)], ["Hired as", label(CONTRACTS, f.contract)], ["Place", [f.city, f.employerCountry].filter(Boolean).join(", ")], ["Profession", f.occupation], ["Industry", f.industry],
+    ["Skills", f.skills?.join(", ")], ["Experience", f.experienceYears == null ? null : f.experienceYears === 0 ? "not needed" : `${f.experienceYears} years`], ["Degree", f.degreeRequired == null ? null : f.degreeRequired ? "required" : "not needed"],
+    ["Training in the office", yes(f.officeTraining)], ["I have to pay", yes(f.paidAccess)], ["Contacts", f.contacts], ["Apply before", day(f.deadline)], ["Seen open", day(f.checkedOn)], ["Be careful about", f.warnings],
+  ];
+  const known = rows.filter(([, v]) => v);
+  const unknown = rows.slice(0, 5).filter(([, v]) => !v).map(([k]) => k.toLowerCase());
+  return (
+    <div className="space-y-2">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+        {known.map(([k, v]) => <div key={k} className="contents"><dt className="text-gray-500">{k}</dt><dd dir="auto" className="min-w-0 break-words text-gray-900">{v}</dd></div>)}
+      </dl>
+      {unknown.length > 0 && <p className="text-xs text-amber-800">Not stated: {unknown.join(", ")}.</p>}
+    </div>
+  );
+}

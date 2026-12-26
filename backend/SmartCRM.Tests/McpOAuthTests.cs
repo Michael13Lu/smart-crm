@@ -14,7 +14,7 @@ public class McpOAuthTests(CrmApp app) : IClassFixture<CrmApp>
     private const string Verifier = "a-long-enough-verifier-that-only-the-assistant-knows-0123";
     private static readonly string Challenge = WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(Verifier)));
 
-    private record Rights(bool Notes, bool Businesses, bool Tasks, bool Orders, bool Requests);
+    private record Rights(bool Notes, bool Businesses, bool Tasks, bool Orders, bool Requests, bool Jobs);
     private record TokenInfo(Guid Id, string Name, Rights Rights, DateTime? ExpiresAt);
 
     /// <summary>A return address of its own per test, so tests do not share a connection.</summary>
@@ -99,7 +99,7 @@ public class McpOAuthTests(CrmApp app) : IClassFixture<CrmApp>
         Assert.Equal("ChatGPT", info.GetProperty("app").GetString());
         Assert.Contains("error=access_denied", info.GetProperty("denyUrl").GetString());
 
-        var res = await Exchange(clientId, redirect, await Approve(manager, clientId, redirect, new { notes = true, tasks = true, requests = true }));
+        var res = await Exchange(clientId, redirect, await Approve(manager, clientId, redirect, new { notes = true, tasks = true, requests = true, jobs = true }));
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
         Assert.True(res.Headers.CacheControl!.NoStore);
         var answer = await res.Read<JsonElement>();
@@ -112,7 +112,7 @@ public class McpOAuthTests(CrmApp app) : IClassFixture<CrmApp>
         var id = Guid.Empty;
         await app.WithDb(async db => id = (await db.AccessTokens.SingleAsync(t => t.Hash == hash)).Id);
         var listed = (await (await manager.GetAsync("/api/tokens")).Read<List<TokenInfo>>()).Single(t => t.Id == id);
-        Assert.Equal(("ChatGPT", new Rights(true, false, true, false, true)), (listed.Name, listed.Rights));
+        Assert.Equal(("ChatGPT", new Rights(true, false, true, false, true, true)), (listed.Name, listed.Rights));
         Assert.InRange(listed.ExpiresAt!.Value, DateTime.UtcNow.AddDays(89), DateTime.UtcNow.AddDays(91));
 
         // Connecting again replaces it: one entry, the old token stops
@@ -121,7 +121,7 @@ public class McpOAuthTests(CrmApp app) : IClassFixture<CrmApp>
         Assert.Equal(HttpStatusCode.Unauthorized, await Ping(token));
         Assert.Equal(HttpStatusCode.OK, await Ping(second));
         listed = (await (await manager.GetAsync("/api/tokens")).Read<List<TokenInfo>>()).Single(t => t.Id == id);
-        Assert.Equal(new Rights(false, false, false, false, false), listed.Rights);
+        Assert.Equal(new Rights(false, false, false, false, false, false), listed.Rights);
 
         await app.WithDb(async db => (await db.AccessTokens.SingleAsync(t => t.Id == id)).ExpiresAt = DateTime.UtcNow.AddMinutes(-1));
         Assert.Equal(HttpStatusCode.Unauthorized, await Ping(second));

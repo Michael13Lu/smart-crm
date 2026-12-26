@@ -167,6 +167,9 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.Property<bool>("CanWriteBusinesses")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("CanWriteJobs")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("CanWriteNotes")
                         .HasColumnType("boolean");
 
@@ -412,6 +415,9 @@ namespace SmartCRM.Infrastructure.Migrations
                         .HasColumnType("boolean");
 
                     b.Property<bool>("CanWriteBusinesses")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("CanWriteJobs")
                         .HasColumnType("boolean");
 
                     b.Property<bool>("CanWriteNotes")
@@ -921,6 +927,41 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.HasKey("UserId");
 
                     b.ToTable("JobMailboxes");
+                });
+
+            modelBuilder.Entity("SmartCRM.Core.Entities.JobProfile", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Criteria")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("JobProfiles");
                 });
 
             modelBuilder.Entity("SmartCRM.Core.Entities.Lead", b =>
@@ -2417,6 +2458,94 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.ToTable("TraitIdeaComments");
                 });
 
+            modelBuilder.Entity("SmartCRM.Core.Entities.Vacancy", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AddedBy")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Company")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Facts")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UrlKey")
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "UrlKey")
+                        .IsUnique();
+
+                    b.ToTable("Vacancies");
+                });
+
+            modelBuilder.Entity("SmartCRM.Core.Entities.VacancyEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AuthorName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<bool>("ByUser")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<Guid>("VacancyId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("VacancyId", "CreatedAt");
+
+                    b.ToTable("VacancyEvents");
+                });
+
             modelBuilder.Entity("SmartCRM.Core.Entities.WorkTimer", b =>
                 {
                     b.Property<string>("UserId")
@@ -2652,6 +2781,17 @@ namespace SmartCRM.Infrastructure.Migrations
                 });
 
             modelBuilder.Entity("SmartCRM.Core.Entities.JobMailbox", b =>
+                {
+                    b.HasOne("SmartCRM.Core.Entities.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("SmartCRM.Core.Entities.JobProfile", b =>
                 {
                     b.HasOne("SmartCRM.Core.Entities.ApplicationUser", "User")
                         .WithMany()
@@ -2922,6 +3062,28 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.Navigation("Idea");
                 });
 
+            modelBuilder.Entity("SmartCRM.Core.Entities.Vacancy", b =>
+                {
+                    b.HasOne("SmartCRM.Core.Entities.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("SmartCRM.Core.Entities.VacancyEvent", b =>
+                {
+                    b.HasOne("SmartCRM.Core.Entities.Vacancy", "Vacancy")
+                        .WithMany("Events")
+                        .HasForeignKey("VacancyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Vacancy");
+                });
+
             modelBuilder.Entity("SmartCRM.Core.Entities.WorkTimer", b =>
                 {
                     b.HasOne("SmartCRM.Core.Entities.Project", "Project")
@@ -3010,6 +3172,11 @@ namespace SmartCRM.Infrastructure.Migrations
             modelBuilder.Entity("SmartCRM.Core.Entities.TraitIdea", b =>
                 {
                     b.Navigation("Comments");
+                });
+
+            modelBuilder.Entity("SmartCRM.Core.Entities.Vacancy", b =>
+                {
+                    b.Navigation("Events");
                 });
 #pragma warning restore 612, 618
         }

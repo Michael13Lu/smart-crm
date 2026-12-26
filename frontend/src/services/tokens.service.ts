@@ -7,6 +7,7 @@ export interface AccessRights {
   tasks: boolean;       // add tasks, mark them done
   orders: boolean;      // turn businesses into clients, add and update own orders, write down payments
   requests: boolean;    // start discussions, reply in them, write conclusions
+  jobs: boolean;        // add and update vacancies and search profiles of Find job
 }
 
 /** A personal key an AI assistant (Claude, Meta Muse…) uses to reach the MCP server. */

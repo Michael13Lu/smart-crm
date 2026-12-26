@@ -43,6 +43,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Discussion> Discussions => Set<Discussion>();
     public DbSet<DiscussionMessage> DiscussionMessages => Set<DiscussionMessage>();
     public DbSet<DiscussionRead> DiscussionReads => Set<DiscussionRead>();
+    public DbSet<Vacancy> Vacancies => Set<Vacancy>();
+    public DbSet<VacancyEvent> VacancyEvents => Set<VacancyEvent>();
+    public DbSet<JobProfile> JobProfiles => Set<JobProfile>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -417,6 +420,34 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.HasKey(x => new { x.DiscussionId, x.TokenId });
             e.HasOne<Discussion>().WithMany().HasForeignKey(x => x.DiscussionId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<AccessToken>().WithMany().HasForeignKey(x => x.TokenId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // Find job: vacancies and search profiles, private to their owner
+        builder.Entity<Vacancy>(e =>
+        {
+            e.Property(x => x.Facts).AsJson();
+            e.Property(x => x.Title).HasMaxLength(300).IsRequired();
+            e.Property(x => x.Company).HasMaxLength(200);
+            e.Property(x => x.UrlKey).HasMaxLength(400);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.AddedBy).HasMaxLength(100);
+            e.HasIndex(x => new { x.UserId, x.UrlKey }).IsUnique();
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+        builder.Entity<VacancyEvent>(e =>
+        {
+            e.Property(x => x.Kind).HasConversion<string>().HasMaxLength(10);
+            e.Property(x => x.Text).HasMaxLength(4000);
+            e.Property(x => x.AuthorName).HasMaxLength(100);
+            e.HasIndex(x => new { x.VacancyId, x.CreatedAt });
+            e.HasOne(x => x.Vacancy).WithMany(x => x.Events).HasForeignKey(x => x.VacancyId).OnDelete(DeleteBehavior.Cascade);
+        });
+        builder.Entity<JobProfile>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(100).IsRequired();
+            e.Property(x => x.Criteria).AsJson();
+            e.HasIndex(x => x.UserId);
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
         // What assistants changed through MCP. Stays when the key is revoked; goes with the user.

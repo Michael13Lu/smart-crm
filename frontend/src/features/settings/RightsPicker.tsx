@@ -7,8 +7,9 @@ export const RIGHTS: { key: keyof AccessRights; label: string }[] = [
   { key: "tasks", label: "Tasks" },
   { key: "orders", label: "Clients & orders" },
   { key: "requests", label: "Take part in discussions, suggest prices" },
+  { key: "jobs", label: "Find job: add vacancies, search profiles" },
 ];
-export const NO_RIGHTS: AccessRights = { notes: false, businesses: false, tasks: false, orders: false, requests: false };
+export const NO_RIGHTS: AccessRights = { notes: false, businesses: false, tasks: false, orders: false, requests: false, jobs: false };
 
 /** Checkboxes for the rights, used in the form, on each key and when an assistant asks to connect. */
 export function RightsPicker({ value, onChange, disabled }: { value: AccessRights; onChange: (r: AccessRights) => void; disabled?: boolean }) {

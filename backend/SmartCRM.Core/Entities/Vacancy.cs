@@ -1,0 +1,184 @@
+namespace SmartCRM.Core.Entities;
+
+// Find job: the user's search for a paid position. Apart from Find work (JobLead), which looks for orders and freelance
+// projects: its own page, its own tables, its own functions for the assistants. Nothing here reads or changes the other.
+
+public enum VacancyStatus { New, Considering, Preparing, Applied, Waiting, Interview, Test, Offer, Accepted, Refused, Skipped }
+public enum WorkFormat { Remote, Hybrid, Office }
+public enum EmploymentKind { FullTime, PartTime, Project, Hourly }
+public enum ContractKind { Employee, Contractor }
+public enum PayPeriod { Hour, Month, Year }
+public enum LanguageLevel { None, Basic, Intermediate, Fluent, Native }
+
+/// <summary>A language with writing and speaking apart; null = not stated.</summary>
+public sealed record LanguageSkill
+{
+    public string Language { get; init; } = "";
+    public LanguageLevel? Written { get; init; }
+    public LanguageLevel? Spoken { get; init; }
+}
+
+/// <summary>
+/// What is known about a vacancy. Null always means "not stated": it is shown as unknown and never guessed.
+/// Kept as one JSON column, so a new fact needs no migration.
+/// </summary>
+public sealed record VacancyFacts
+{
+    public string Title { get; init; } = "";
+    public string? Company { get; init; }
+    public string? Url { get; init; }
+    /// <summary>Where it was found: AllJobs, a Telegram channel, the employer's site.</summary>
+    public string? Source { get; init; }
+    public string? Contacts { get; init; }
+    public string? Description { get; init; }
+    public string? Translation { get; init; }
+    /// <summary>The profession and the industry in plain words.</summary>
+    public string? Occupation { get; init; }
+    public string? Industry { get; init; }
+    public string? Requirements { get; init; }
+    public List<string>? Skills { get; init; }
+
+    public EmploymentKind? Employment { get; init; }
+    public ContractKind? Contract { get; init; }
+    public WorkFormat? Format { get; init; }
+    public string? EmployerCountry { get; init; }
+    public string? City { get; init; }
+    /// <summary>Whether the employer takes people who work from the user's country.</summary>
+    public bool? FromMyCountry { get; init; }
+
+    public string? Schedule { get; init; }
+    public bool? FlexibleHours { get; init; }
+    public List<DayOfWeek>? WorkDays { get; init; }
+    /// <summary>"HH:mm" in <see cref="WorkTimeZone"/>; an end at or before the start is on the next day.</summary>
+    public string? WorkFrom { get; init; }
+    public string? WorkTo { get; init; }
+    public string? WorkTimeZone { get; init; }
+    public decimal? HoursPerWeek { get; init; }
+
+    public decimal? SalaryFrom { get; init; }
+    public decimal? SalaryTo { get; init; }
+    public string? Currency { get; init; }
+    public PayPeriod? SalaryPer { get; init; }
+
+    /// <summary>Null = not stated; empty = the text asks for none.</summary>
+    public List<LanguageSkill>? Languages { get; init; }
+    public decimal? ExperienceYears { get; init; }
+    public bool? DegreeRequired { get; init; }
+    public bool? OfficeTraining { get; init; }
+    /// <summary>The applicant has to pay: a subscription, a fee, a course.</summary>
+    public bool? PaidAccess { get; init; }
+    /// <summary>Signs of a fraud or anything else to be careful about.</summary>
+    public string? Warnings { get; init; }
+    public string? Questions { get; init; }
+
+    public DateOnly? PostedOn { get; init; }
+    public DateOnly? CheckedOn { get; init; }
+    public DateOnly? Deadline { get; init; }
+    /// <summary>The vacancy is no longer open.</summary>
+    public bool Closed { get; init; }
+
+    public string? NextStep { get; init; }
+    public DateOnly? NextStepOn { get; init; }
+}
+
+public class Vacancy
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string UserId { get; set; } = string.Empty;
+    public ApplicationUser? User { get; set; }
+
+    public VacancyFacts Facts { get; set; } = new();
+    /// <summary>Copies from the facts that the database searches by.</summary>
+    public string Title { get; set; } = string.Empty;
+    public string? Company { get; set; }
+    /// <summary>The address without what differs between links to the same page; unique per user.</summary>
+    public string? UrlKey { get; set; }
+
+    public VacancyStatus Status { get; set; } = VacancyStatus.New;
+    public string AddedBy { get; set; } = string.Empty;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+    public List<VacancyEvent> Events { get; set; } = [];
+}
+
+public enum VacancyEventKind { Added, Status, Changed, Comment }
+
+/// <summary>One line of a vacancy's history: a comment, a new status, or which facts changed.</summary>
+public class VacancyEvent
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid VacancyId { get; set; }
+    public Vacancy? Vacancy { get; set; }
+    public VacancyEventKind Kind { get; set; }
+    public string Text { get; set; } = string.Empty;
+    public string AuthorName { get; set; } = string.Empty;
+    public bool ByUser { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>What the user looks for. He can have several: IT, any evening job, weekends.</summary>
+public class JobProfile
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string UserId { get; set; } = string.Empty;
+    public ApplicationUser? User { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public bool Enabled { get; set; } = true;
+    public JobCriteria Criteria { get; set; } = new();
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public enum CriterionLevel { Ignore, Preferred, Required }
+
+public enum JobCriterion
+{
+    Occupation, Industry, Skills, Employment, Contract, Format, EmployerCountry, FromMyCountry, City,
+    Schedule, HoursPerWeek, Salary, Languages, Experience, Education, OfficeTraining, PaidAccess, Age,
+}
+
+/// <summary>How much one criterion matters. Weight 1–5 counts in the score.</summary>
+public sealed record CriterionRule
+{
+    public CriterionLevel Level { get; init; } = CriterionLevel.Preferred;
+    public int Weight { get; init; } = 1;
+}
+
+/// <summary>When the user is free: "HH:mm" in his time zone; an end at or before the start is on the next day.</summary>
+public sealed record FreeTime
+{
+    public List<DayOfWeek> Days { get; init; } = [];
+    public string From { get; init; } = "";
+    public string To { get; init; } = "";
+}
+
+/// <summary>Every part may be empty: a profile with only free hours finds a job of any profession.</summary>
+public sealed record JobCriteria
+{
+    public string TimeZone { get; init; } = "Asia/Jerusalem";
+    public string Country { get; init; } = "Israel";
+    public List<FreeTime> Free { get; init; } = [];
+    public List<string> Occupations { get; init; } = [];
+    public List<string> Industries { get; init; } = [];
+    public List<string> Skills { get; init; } = [];
+    /// <summary>A vacancy with one of these words does not fit.</summary>
+    public List<string> ExcludeWords { get; init; } = [];
+    public List<EmploymentKind> Employment { get; init; } = [];
+    public List<ContractKind> Contracts { get; init; } = [];
+    public List<WorkFormat> Formats { get; init; } = [];
+    public List<string> EmployerCountries { get; init; } = [];
+    public List<string> Cities { get; init; } = [];
+    public decimal? HoursMin { get; init; }
+    public decimal? HoursMax { get; init; }
+    public decimal? SalaryMin { get; init; }
+    public string SalaryCurrency { get; init; } = "ILS";
+    public PayPeriod SalaryPer { get; init; } = PayPeriod.Hour;
+    /// <summary>What the user knows. A language not listed is one he does not know.</summary>
+    public List<LanguageSkill> Languages { get; init; } = [];
+    public decimal? ExperienceYears { get; init; }
+    public bool HasDegree { get; init; }
+    public int? MaxAgeDays { get; init; }
+    public string? Notes { get; init; }
+    /// <summary>A criterion without a rule is preferred, weight 1.</summary>
+    public Dictionary<JobCriterion, CriterionRule> Rules { get; init; } = [];
+}

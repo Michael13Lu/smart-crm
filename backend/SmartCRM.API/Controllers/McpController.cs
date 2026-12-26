@@ -63,13 +63,16 @@ public partial class McpController(AppDbContext db) : ControllerBase
         Look there when the user returns to a topic or asks what was decided; answer with reply_to_discussion,
         and when you and the user come to something, write it with conclude_discussion. Nobody is notified, so tell the user whom to ask to look.
         What he charges is in the price list: list_prices. Tell clients only approved prices; suggest others with save_price_draft, he approves them on the site.
+        Find job is his search for a paid position (vacancies), apart from Find work (orders and freelance projects): never mix the two.
+        Read what he looks for with list_job_profiles, search the internet yourself, and save what you find with add_vacancies:
+        with the link, only facts the vacancy states, the rest left out. The system compares it with his profiles and says what to clarify.
         Messages are never sent by Smart CRM: the user sends them himself, then the contact is written down with record_contact.
         Nothing is ever sent to a business from here: he writes to them himself and decides.
         """;
 
     /// <summary>The key that called: whose data, and what it may write besides reading.</summary>
     /// <param name="Editor">The key's owner is an Admin or a Manager: on the site only they add and change businesses, tasks and groups.</param>
-    private sealed record Caller(Guid TokenId, string TokenName, string UserId, bool Notes, bool Businesses, bool Tasks, bool Editor, bool Orders = false, bool Requests = false);
+    private sealed record Caller(Guid TokenId, string TokenName, string UserId, bool Notes, bool Businesses, bool Tasks, bool Editor, bool Orders = false, bool Requests = false, bool Jobs = false);
 
     /// <summary>Calls per key in the current minute (one server instance; a restart simply starts counting again).</summary>
     private static readonly ConcurrentDictionary<Guid, (long Minute, int Count)> Calls = new();
@@ -213,6 +216,7 @@ public partial class McpController(AppDbContext db) : ControllerBase
         .. DemoTools(),
         .. DiscussionTools(),
         .. PriceTools(),
+        .. VacancyTools(),
     ];
 
     private async Task<JsonNode> CallTool(Caller caller, JsonObject p, CancellationToken ct)
@@ -266,6 +270,12 @@ public partial class McpController(AppDbContext db) : ControllerBase
                 "conclude_discussion" => await ConcludeDiscussion(caller, args, ct),
                 "list_prices" => await ListPrices(args, ct),
                 "save_price_draft" => await SavePriceDraft(caller, args, ct),
+                "list_job_profiles" => await ListJobProfiles(caller, ct),
+                "save_job_profile" => await SaveJobProfile(caller, args, ct),
+                "list_vacancies" => await ListVacancies(caller, args, ct),
+                "get_vacancy" => await GetVacancy(caller, args, ct),
+                "add_vacancies" => await AddVacancies(caller, args, ct),
+                "update_vacancy" => await UpdateVacancy(caller, args, ct),
                 _ => throw new RpcException(-32602, $"Unknown tool: {name}"),
             };
             return ToolResult(result is string s ? s : JsonSerializer.Serialize(result, JsonOut), isError: false);
@@ -491,7 +501,7 @@ public partial class McpController(AppDbContext db) : ControllerBase
                             join r in db.Roles on ur.RoleId equals r.Id
                             where ur.UserId == token.UserId && (r.Name == "Admin" || r.Name == "Manager")
                             select ur).AnyAsync(ct);
-        return new Caller(token.Id, token.Name, token.UserId, token.CanWriteNotes, token.CanWriteBusinesses, token.CanWriteTasks, editor, token.CanWriteOrders, token.CanLeaveRequests);
+        return new Caller(token.Id, token.Name, token.UserId, token.CanWriteNotes, token.CanWriteBusinesses, token.CanWriteTasks, editor, token.CanWriteOrders, token.CanLeaveRequests, token.CanWriteJobs);
     }
 
     private static bool TooManyCalls(Guid tokenId)

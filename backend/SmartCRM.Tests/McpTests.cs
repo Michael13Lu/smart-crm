@@ -143,20 +143,20 @@ public class McpTests(CrmApp app) : IClassFixture<CrmApp>
 
         var tools = (await Rpc(assistant, "tools/list")).GetProperty("result").GetProperty("tools").EnumerateArray()
             .ToDictionary(t => t.GetProperty("name").GetString()!);
-        Assert.Equal(["add_business", "add_businesses", "add_card_argument", "add_characteristic", "add_group", "add_note", "add_order", "add_task", "check_website", "complete_task", "conclude_discussion",
+        Assert.Equal(["add_business", "add_businesses", "add_card_argument", "add_characteristic", "add_group", "add_note", "add_order", "add_task", "add_vacancies", "check_website", "complete_task", "conclude_discussion",
             "convert_to_client", "get_brainstorm", "get_business", "get_check_queue", "get_demo", "get_income_summary", "get_outreach_queue",
-            "get_today", "list_characteristics", "list_demos", "list_diagrams", "list_discussions", "list_groups", "list_orders", "list_prices", "list_tasks", "propose_characteristics", "read_diagram", "read_discussion", "record_contact", "reply_to_discussion", "save_demo", "save_outreach_draft", "save_price_draft",
-            "search_businesses", "search_clients", "search_find_work", "search_notes", "set_characteristics", "start_discussion", "update_business", "update_order"], tools.Keys.Order());
+            "get_today", "get_vacancy", "list_characteristics", "list_demos", "list_diagrams", "list_discussions", "list_groups", "list_job_profiles", "list_orders", "list_prices", "list_tasks", "list_vacancies", "propose_characteristics", "read_diagram", "read_discussion", "record_contact", "reply_to_discussion", "save_demo", "save_job_profile", "save_outreach_draft", "save_price_draft",
+            "search_businesses", "search_clients", "search_find_work", "search_notes", "set_characteristics", "start_discussion", "update_business", "update_order", "update_vacancy"], tools.Keys.Order());
         Assert.True(tools["list_characteristics"].GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean());
         Assert.True(tools["get_brainstorm"].GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean());
         Assert.True(tools["get_check_queue"].GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean());
         Assert.True(tools["get_income_summary"].GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean());
         Assert.True(tools["get_outreach_queue"].GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean());
         Assert.True(tools["list_groups"].GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean());
-        foreach (var read in new[] { "list_prices", "list_discussions", "read_discussion", "list_demos", "get_demo", "search_clients", "list_orders", "search_find_work" })
+        foreach (var read in new[] { "list_job_profiles", "list_vacancies", "get_vacancy", "list_prices", "list_discussions", "read_discussion", "list_demos", "get_demo", "search_clients", "list_orders", "search_find_work" })
             Assert.True(tools[read].GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean());
         Assert.True(tools["get_today"].GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean());
-        foreach (var write in new[] { "add_business", "add_businesses", "update_business", "record_contact", "add_task", "complete_task", "add_group", "save_outreach_draft", "check_website", "convert_to_client", "add_order", "update_order", "add_characteristic", "set_characteristics", "propose_characteristics", "add_card_argument", "save_demo", "start_discussion", "reply_to_discussion", "conclude_discussion", "save_price_draft" })
+        foreach (var write in new[] { "add_business", "add_businesses", "update_business", "record_contact", "add_task", "complete_task", "add_group", "save_outreach_draft", "check_website", "convert_to_client", "add_order", "update_order", "add_characteristic", "set_characteristics", "propose_characteristics", "add_card_argument", "save_demo", "start_discussion", "reply_to_discussion", "conclude_discussion", "save_price_draft", "save_job_profile", "add_vacancies", "update_vacancy" })
         {
             Assert.False(tools[write].GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean());
             Assert.False(tools[write].GetProperty("annotations").GetProperty("destructiveHint").GetBoolean());

@@ -10,7 +10,7 @@ using SmartCRM.Infrastructure.Data;
 namespace SmartCRM.API.Controllers;
 
 /// <summary>What a key may do besides reading. Every key reads; nothing else unless allowed.</summary>
-public record AccessRights(bool Notes = false, bool Businesses = false, bool Tasks = false, bool Orders = false, bool Requests = false);
+public record AccessRights(bool Notes = false, bool Businesses = false, bool Tasks = false, bool Orders = false, bool Requests = false, bool Jobs = false);
 public record AccessTokenDto(Guid Id, string Name, string Hint, AccessRights Rights, DateTime CreatedAt, DateTime? LastUsedAt, DateTime? ExpiresAt = null);
 /// <param name="Token">The key itself: shown only in this answer, never again.</param>
 public record CreatedAccessTokenDto(AccessTokenDto Info, string Token);
@@ -39,7 +39,7 @@ public class AccessTokensController(AppDbContext db) : ControllerBase
     [HttpGet]
     public async Task<ActionResult<List<AccessTokenDto>>> List(CancellationToken ct) =>
         await db.AccessTokens.AsNoTracking().Where(t => t.UserId == CurrentUserId).OrderByDescending(t => t.CreatedAt)
-            .Select(t => new AccessTokenDto(t.Id, t.Name, t.Hint, new AccessRights(t.CanWriteNotes, t.CanWriteBusinesses, t.CanWriteTasks, t.CanWriteOrders, t.CanLeaveRequests),
+            .Select(t => new AccessTokenDto(t.Id, t.Name, t.Hint, new AccessRights(t.CanWriteNotes, t.CanWriteBusinesses, t.CanWriteTasks, t.CanWriteOrders, t.CanLeaveRequests, t.CanWriteJobs),
                 t.CreatedAt, t.LastUsedAt, t.ExpiresAt))
             .ToListAsync(ct);
 
@@ -92,10 +92,11 @@ public class AccessTokensController(AppDbContext db) : ControllerBase
         t.CanWriteTasks = r.Tasks;
         t.CanWriteOrders = r.Orders;
         t.CanLeaveRequests = r.Requests;
+        t.CanWriteJobs = r.Jobs;
     }
 
     private static AccessTokenDto ToDto(AccessToken t) =>
-        new(t.Id, t.Name, t.Hint, new AccessRights(t.CanWriteNotes, t.CanWriteBusinesses, t.CanWriteTasks, t.CanWriteOrders, t.CanLeaveRequests), t.CreatedAt, t.LastUsedAt, t.ExpiresAt);
+        new(t.Id, t.Name, t.Hint, new AccessRights(t.CanWriteNotes, t.CanWriteBusinesses, t.CanWriteTasks, t.CanWriteOrders, t.CanLeaveRequests, t.CanWriteJobs), t.CreatedAt, t.LastUsedAt, t.ExpiresAt);
 
     /// <summary>Revokes the key at once: the assistant that used it can no longer connect.</summary>
     [HttpDelete("{id:guid}")]

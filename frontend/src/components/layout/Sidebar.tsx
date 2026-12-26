@@ -21,6 +21,7 @@ import {
   Workflow,
   MessagesSquare,
   Tags,
+  UserSearch,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useSidebar } from "@/components/layout/sidebar-context";
@@ -33,6 +34,7 @@ const navItems = [
   { href: "/projects", label: "Orders", icon: Briefcase },
   { href: "/leads", label: "Clients", icon: Users },
   { href: "/find-work", label: "Find work", icon: Search },
+  { href: "/find-job", label: "Find job", icon: UserSearch },
   { href: "/prospects", label: "Prospects", icon: Store },
   { href: "/prospects/demos", label: "Demos", icon: MonitorSmartphone },
   { href: "/prices", label: "Price list", icon: Tags },

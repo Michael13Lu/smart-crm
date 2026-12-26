@@ -1,0 +1,342 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using Microsoft.EntityFrameworkCore;
+using SmartCRM.API.Services;
+using SmartCRM.Core.Entities;
+using SmartCRM.Infrastructure.Data;
+
+namespace SmartCRM.API.Controllers;
+
+/// <summary>The MCP tools of Find job: assistants search the internet themselves and bring vacancies; the system compares them with the user's profiles.</summary>
+public partial class McpController
+{
+    private const int MaxVacancyBatch = 20;
+    private static readonly JsonSerializerOptions StrictFacts = new(FactsJson.Options) { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
+
+    private static IEnumerable<JsonObject> VacancyTools() =>
+    [
+        Tool("list_job_profiles", "List job search profiles",
+            "What paid position the user looks for, one profile per kind of job: free hours in his time zone, format, languages, pay. " +
+            "rules say how much each criterion matters: Required, Preferred or Ignore; one without a rule is Preferred. Read this before you search for vacancies. " +
+            "This is Find job; orders and freelance projects are Find work (search_find_work).",
+            readOnly: true),
+        Tool("save_job_profile", "Save a job search profile",
+            "Adds a search profile, or changes one (give its id; only the fields you give change, a list is replaced whole). Only with what the user told you. Needs a key that may work with vacancies.",
+            readOnly: false,
+            ("id", Text("The profile's id from list_job_profiles; leave out for a new one."), false),
+            ("name", Text("Its name, e.g. \"Evening, remote\". Needed for a new one."), false),
+            ("enabled", Bool("Whether vacancies are compared with it (default true)."), false),
+            ("criteria", ObjectSchema(CriteriaFields()), false)),
+        Tool("list_vacancies", "List vacancies",
+            "The user's saved vacancies with how they fit his profiles: Fits, Clarify (something required is not stated) or No; score 0–100 is what is confirmed to match. " +
+            "Best first. Skipped, refused and closed ones only when asked for.",
+            readOnly: true,
+            ("query", Text("Words in the title or the company."), false),
+            ("status", Choice("Only this status.", Enum.GetNames<VacancyStatus>()), false),
+            ("fit", Choice("Only this group.", Enum.GetNames<FitGroup>()), false),
+            ("profileId", Text("Compare with this profile only (default: the one each suits best)."), false),
+            ("includeClosed", Bool("Include skipped, refused and closed ones (default false)."), false),
+            ("limit", Number($"How many, 1–{MaxListed} (default 20)."), false)),
+        Tool("get_vacancy", "Get a vacancy",
+            "Everything about one vacancy: the facts, each criterion with its answer for every profile, the history and comments.",
+            readOnly: true,
+            ("id", Text("The vacancy's id from list_vacancies."), true)),
+        Tool("add_vacancies", "Add vacancies",
+            $"Saves 1–{MaxVacancyBatch} vacancies you found for the user. Give only facts the vacancy itself states and leave out the rest: unknown is shown as unknown, never guess. " +
+            "One already saved is not added again. Check that the link opens the vacancy and that it is still open. Needs a key that may work with vacancies.",
+            readOnly: false,
+            ("vacancies", new JsonObject
+            {
+                ["type"] = "array", ["minItems"] = 1, ["maxItems"] = MaxVacancyBatch, ["description"] = "The vacancies.",
+                ["items"] = ObjectSchema([.. FactFields().Select(f => (f.Name, f.Schema, f.Name is "title" or "url" or "source"))]),
+            }, true)),
+        Tool("update_vacancy", "Update a vacancy",
+            "Changes a vacancy: only the facts you give change, null empties one. A status only when the user said so. " +
+            "Applications are sent by the user himself, never from here. Needs a key that may work with vacancies.",
+            readOnly: false,
+            [
+                ("id", Text("The vacancy's id from list_vacancies."), true),
+                ("status", Choice("Its new status.", Enum.GetNames<VacancyStatus>()), false),
+                ("comment", Text($"A line for its history, up to {VacancyRules.MaxComment} characters."), false),
+                .. FactFields(),
+            ]),
+    ];
+
+    private static JsonObject Texts(string description) => new() { ["type"] = "array", ["maxItems"] = VacancyRules.MaxList, ["items"] = new JsonObject { ["type"] = "string" }, ["description"] = description };
+    private static JsonObject Choices<T>(string description) where T : struct, Enum => new() { ["type"] = "array", ["items"] = Choice("", Enum.GetNames<T>()), ["description"] = description };
+    private static JsonObject LanguageList(string description) => new()
+    {
+        ["type"] = "array", ["description"] = description,
+        ["items"] = ObjectSchema([("language", Text("English"), true), ("written", Choice("Reading and writing.", Enum.GetNames<LanguageLevel>()), false), ("spoken", Choice("Speaking.", Enum.GetNames<LanguageLevel>()), false)]),
+    };
+
+    private static (string Name, JsonObject Schema, bool Required)[] FactFields() =>
+    [
+        ("title", Text("The position, as written in the vacancy."), false),
+        ("url", Text("The direct link to the vacancy."), false),
+        ("source", Text("Where you found it, e.g. AllJobs."), false),
+        ("company", Text("The employer."), false),
+        ("contacts", Text("Who to write to, as published in the vacancy."), false),
+        ("description", Text($"The text of the vacancy in its own language, up to {VacancyRules.MaxLong} characters."), false),
+        ("translation", Text("The same in short in Russian."), false),
+        ("occupation", Text("The profession in plain words, in English."), false),
+        ("industry", Text("The employer's industry, in English."), false),
+        ("requirements", Text("What is asked of the applicant, in short, in Russian."), false),
+        ("skills", Texts("Technologies and skills named."), false),
+        ("employment", Choice("The kind of employment.", Enum.GetNames<EmploymentKind>()), false),
+        ("contract", Choice("Hired as an employee or a contractor.", Enum.GetNames<ContractKind>()), false),
+        ("format", Choice("Where the work is done.", Enum.GetNames<WorkFormat>()), false),
+        ("employerCountry", Text("The employer's country, in English."), false),
+        ("city", Text("The city, for work on the spot."), false),
+        ("fromMyCountry", Bool("true = the vacancy says people living in the user's country (or anywhere) are taken; false = it says they are not."), false),
+        ("schedule", Text("The hours in the vacancy's own words."), false),
+        ("flexibleHours", Bool("The worker chooses the hours."), false),
+        ("workDays", Choices<DayOfWeek>("The working days."), false),
+        ("workFrom", Text("Start as HH:mm in workTimeZone."), false),
+        ("workTo", Text("End as HH:mm; at or before the start means the next day."), false),
+        ("workTimeZone", Text("The time zone of these hours, e.g. America/New_York."), false),
+        ("hoursPerWeek", Money("Hours a week."), false),
+        ("salaryFrom", Money("The pay, from."), false),
+        ("salaryTo", Money("The pay, to."), false),
+        ("currency", Text("Three letters: ILS, USD, EUR."), false),
+        ("salaryPer", Choice("The period of the pay.", Enum.GetNames<PayPeriod>()), false),
+        ("languages", LanguageList("Languages asked for; leave a level out when it is not stated. An empty list = it says none is needed."), false),
+        ("experienceYears", Money("Years of experience required; 0 = none needed."), false),
+        ("degreeRequired", Bool("A degree is required."), false),
+        ("officeTraining", Bool("Training has to be done in the office."), false),
+        ("paidAccess", Bool("The applicant has to pay: a subscription, a fee, a course."), false),
+        ("warnings", Text("Signs of a fraud or anything to be careful about, in Russian."), false),
+        ("questions", Text("What to ask the employer, in Russian."), false),
+        ("postedOn", Text("When it was published, YYYY-MM-DD."), false),
+        ("checkedOn", Text("When you last saw it open, YYYY-MM-DD (default today for a new one)."), false),
+        ("deadline", Text("The last day to apply, YYYY-MM-DD."), false),
+        ("closed", Bool("true = the vacancy is no longer open."), false),
+        ("nextStep", Text("What the user has to do next."), false),
+        ("nextStepOn", Text("When, YYYY-MM-DD."), false),
+    ];
+
+    private static (string Name, JsonObject Schema, bool Required)[] CriteriaFields() =>
+    [
+        ("timeZone", Text("The user's time zone, e.g. Asia/Jerusalem."), false),
+        ("country", Text("The country he works from, in English."), false),
+        ("free", new JsonObject
+        {
+            ["type"] = "array", ["description"] = "When he is free. Several lines are allowed, also for one day.",
+            ["items"] = ObjectSchema([("days", Choices<DayOfWeek>("The days on which it starts."), true), ("from", Text("HH:mm"), true), ("to", Text("HH:mm; at or before from = the next day, 00:00–00:00 = the whole day."), true)]),
+        }, false),
+        ("occupations", Texts("Professions, in every language vacancies are written in. Empty = any profession."), false),
+        ("industries", Texts("Industries."), false),
+        ("skills", Texts("Technologies and skills."), false),
+        ("excludeWords", Texts("A vacancy with one of these words does not fit."), false),
+        ("employment", Choices<EmploymentKind>("Kinds of employment."), false),
+        ("contracts", Choices<ContractKind>("Employee, contractor."), false),
+        ("formats", Choices<WorkFormat>("Remote, hybrid, office."), false),
+        ("employerCountries", Texts("Only employers from these countries, in English."), false),
+        ("cities", Texts("Cities for work on the spot."), false),
+        ("hoursMin", Money("Hours a week, from."), false),
+        ("hoursMax", Money("Hours a week, to."), false),
+        ("salaryMin", Money("The lowest pay."), false),
+        ("salaryCurrency", Text("Three letters, ILS by default."), false),
+        ("salaryPer", Choice("The period of the pay.", Enum.GetNames<PayPeriod>()), false),
+        ("languages", LanguageList("Languages he knows; one not listed counts as unknown to him."), false),
+        ("experienceYears", Money("His years of experience."), false),
+        ("hasDegree", Bool("He has a degree."), false),
+        ("maxAgeDays", Number("Only vacancies published within this many days."), false),
+        ("notes", Text("Anything else he wants, in his words."), false),
+        ("rules", new JsonObject
+        {
+            ["type"] = "object", ["description"] = $"How much a criterion matters, by its name: {string.Join(", ", Enum.GetNames<JobCriterion>())}.",
+            ["additionalProperties"] = ObjectSchema([("level", Choice("", Enum.GetNames<CriterionLevel>()), true), ("weight", Number("1–5, 1 by default."), false)]),
+        }, false),
+    ];
+
+    /// <summary>The record with the given fields laid over it; a wrong name or value is explained to the assistant.</summary>
+    private static T Overlay<T>(T current, JsonObject changes) where T : class
+    {
+        var merged = JsonSerializer.SerializeToNode(current, FactsJson.Options)!.AsObject();
+        foreach (var (name, value) in changes)
+            if (value is null) merged.Remove(name); else merged[name] = value.DeepClone();
+        try { return merged.Deserialize<T>(StrictFacts)!; }
+        catch (Exception e) when (e is JsonException or NotSupportedException or InvalidOperationException)
+        {
+            var path = (e as JsonException)?.Path?.TrimStart('$', '.');
+            throw new ToolProblem(string.IsNullOrEmpty(path) ? "A field has a wrong name: use only the names in the tool's description." : $"“{path}” has a wrong name or value: see the tool's description.");
+        }
+    }
+
+    private Task<List<JobProfile>> ProfilesOf(Caller c, CancellationToken ct) =>
+        db.JobProfiles.AsNoTracking().Where(p => p.UserId == c.UserId).OrderBy(p => p.CreatedAt).ToListAsync(ct);
+
+    private async Task<object> ListJobProfiles(Caller c, CancellationToken ct)
+    {
+        var profiles = await ProfilesOf(c, ct);
+        return new
+        {
+            count = profiles.Count,
+            note = profiles.Count == 0 ? "No profile yet: ask the user what job he looks for and when he is free, then save_job_profile." : null,
+            profiles = profiles.Select(ProfileView),
+        };
+    }
+
+    private static object ProfileView(JobProfile p) => new { id = p.Id, name = p.Name, enabled = p.Enabled, criteria = JsonSerializer.SerializeToNode(p.Criteria, FactsJson.Options) };
+
+    private async Task<object> SaveJobProfile(Caller c, JsonObject a, CancellationToken ct)
+    {
+        Require(c.Jobs, "work with vacancies");
+        JobProfile p;
+        if (GuidArg(a, "id") is { } id)
+            p = await db.JobProfiles.FirstOrDefaultAsync(x => x.Id == id && x.UserId == c.UserId, ct) ?? throw new ToolProblem("No profile with that id: see list_job_profiles.");
+        else
+        {
+            var given = Str(a, "name") ?? throw new ToolProblem("Give the name of a new profile, or the id of one to change.");
+            var mine = await ProfilesOf(c, ct);
+            if (mine.FirstOrDefault(x => string.Equals(x.Name, given, StringComparison.OrdinalIgnoreCase)) is { } same)
+                return new { saved = false, note = "A profile with this name is already there. To change it, give its id.", profile = ProfileView(same) };
+            if (mine.Count >= VacancyRules.MaxProfiles) throw new ToolProblem($"At most {VacancyRules.MaxProfiles} profiles.");
+            db.JobProfiles.Add(p = new JobProfile { UserId = c.UserId });
+        }
+        if (a.ContainsKey("name")) p.Name = Str(a, "name") ?? "";
+        if (BoolArg(a, "enabled") is { } enabled) p.Enabled = enabled;
+        if (a["criteria"] is { } criteria)
+            p.Criteria = VacancyRules.Clean(Overlay(p.Criteria, criteria as JsonObject ?? throw new ToolProblem("criteria must be an object.")));
+        if (VacancyRules.Check(p.Name, p.Criteria) is { } error) throw new ToolProblem(error);
+        p.UpdatedAt = DateTime.UtcNow;
+        await CheckDailyLimit(c, 1, ct);
+        Audit(c, "save_job_profile", "job profile", p.Id, p.Name, db.Entry(p).State == EntityState.Added ? "added" : "updated");
+        await db.SaveChangesAsync(ct);
+        return new { saved = true, profile = ProfileView(p) };
+    }
+
+    private async Task<object> ListVacancies(Caller c, JsonObject a, CancellationToken ct)
+    {
+        var profiles = await ProfilesOf(c, ct);
+        if (GuidArg(a, "profileId") is { } pid)
+        {
+            profiles = profiles.Where(p => p.Id == pid).ToList();
+            if (profiles.Count == 0) throw new ToolProblem("No profile with that id: see list_job_profiles.");
+        }
+        else profiles = profiles.Where(p => p.Enabled).ToList();
+        var status = EnumArg<VacancyStatus>(a, "status");
+        var fit = EnumArg<FitGroup>(a, "fit");
+        var query = db.Vacancies.AsNoTracking().Where(v => v.UserId == c.UserId);
+        if (status is not null) query = query.Where(v => v.Status == status);
+        else if (BoolArg(a, "includeClosed") != true) query = query.Where(v => v.Status != VacancyStatus.Skipped && v.Status != VacancyStatus.Refused);
+        if (Str(a, "query")?.ToLower() is { } words) query = query.Where(v => v.Title.ToLower().Contains(words) || (v.Company != null && v.Company.ToLower().Contains(words)));
+        var all = await query.OrderByDescending(v => v.CreatedAt).Take(1000).ToListAsync(ct);
+        if (status is null && BoolArg(a, "includeClosed") != true) all = all.Where(v => !v.Facts.Closed).ToList();
+        var list = VacanciesController.Sorted(all, profiles).Where(v => fit is null || v.Fit?.Group == fit).ToList();
+        return new
+        {
+            total = list.Count, count = Math.Min(list.Count, Limit(a)),
+            vacancies = list.Take(Limit(a)).Select(v => new
+            {
+                id = v.Id, title = v.Facts.Title, company = v.Facts.Company, url = v.Facts.Url, source = v.Facts.Source, status = v.Status.ToString(),
+                closed = v.Facts.Closed ? true : (bool?)null, postedOn = v.Facts.PostedOn, addedAt = v.CreatedAt, nextStep = v.Facts.NextStep, nextStepOn = v.Facts.NextStepOn,
+                fit = v.Fit is { } f ? new { profile = f.ProfileName, group = f.Group.ToString(), score = f.Score, toClarify = Named(f, FitAnswer.Unknown), against = Named(f, FitAnswer.No), f.Excluded } : null,
+            }),
+        };
+
+        static List<string>? Named(Fit f, FitAnswer answer) =>
+            f.Checks.Where(x => x.Answer == answer).Select(x => $"{x.Criterion}{(x.Level == CriterionLevel.Required ? " (required)" : "")}: {x.Detail}").ToList() is { Count: > 0 } l ? l : null;
+    }
+
+    private async Task<object> GetVacancy(Caller c, JsonObject a, CancellationToken ct)
+    {
+        var v = await FindVacancy(c, a, ct);
+        var profiles = (await ProfilesOf(c, ct)).Where(p => p.Enabled).ToList();
+        var history = await db.VacancyEvents.AsNoTracking().Where(e => e.VacancyId == v.Id).OrderByDescending(e => e.CreatedAt).Take(50)
+            .Select(e => new { at = e.CreatedAt, by = e.AuthorName, byUser = e.ByUser, kind = e.Kind.ToString(), text = e.Text }).ToListAsync(ct);
+        return new
+        {
+            id = v.Id, status = v.Status.ToString(), addedBy = v.AddedBy, addedAt = v.CreatedAt,
+            facts = JsonSerializer.SerializeToNode(v.Facts, FactsJson.Options),
+            fits = JsonSerializer.SerializeToNode(profiles.Select(p => JobFit.Evaluate(v.Facts, p, DateTime.UtcNow)), FactsJson.Options), history,
+        };
+    }
+
+    private async Task<object> AddVacancies(Caller c, JsonObject a, CancellationToken ct)
+    {
+        Require(c.Jobs, "work with vacancies");
+        if (a["vacancies"] is not JsonArray { Count: > 0 } list) throw new ToolProblem($"Give vacancies: a list of 1–{MaxVacancyBatch}.");
+        if (list.Count > MaxVacancyBatch) throw new ToolProblem($"At most {MaxVacancyBatch} vacancies in one call: send the rest in another.");
+        await CheckDailyLimit(c, list.Count, ct);
+        var profiles = (await ProfilesOf(c, ct)).Where(p => p.Enabled).ToList();
+        var results = new List<object>(); int added = 0, existed = 0;
+        foreach (var item in list)
+        {
+            var title = item is JsonObject o ? Str(o, "title") : null;
+            try
+            {
+                var facts = VacancyRules.Clean(Overlay(new VacancyFacts(), item as JsonObject ?? throw new ToolProblem("Each vacancy is an object.")));
+                if (VacancyRules.Check(facts) is { } error) throw new ToolProblem(error);
+                if (facts.Url is null || facts.Source is null) throw new ToolProblem("Give url and source, so the user can open the vacancy.");
+                if (await VacancyRules.FindSame(db, c.UserId, facts, null, ct) is { } same)
+                {
+                    existed++;
+                    results.Add(new { title, id = same.Id, saved = false, note = "already saved", status = same.Status.ToString() });
+                    continue;
+                }
+                var v = new Vacancy { UserId = c.UserId, AddedBy = c.TokenName };
+                VacancyRules.SetFacts(v, facts with { CheckedOn = facts.CheckedOn ?? DateOnly.FromDateTime(DateTime.UtcNow) });
+                db.Vacancies.Add(v);
+                db.VacancyEvents.Add(VacancyRules.Note(v, VacancyEventKind.Added, facts.Source, c.TokenName, byUser: false));
+                Audit(c, "add_vacancies", "vacancy", v.Id, v.Title, "added");
+                // Saved one by one, so the next in the list is compared with it too
+                await db.SaveChangesAsync(ct);
+                added++;
+                var fit = JobFit.Best(v.Facts, profiles, DateTime.UtcNow);
+                results.Add(new { title, id = v.Id, saved = true, fit = fit?.Group.ToString(), score = fit?.Score, profile = fit?.ProfileName });
+            }
+            catch (ToolProblem problem) { results.Add(new { title, saved = false, error = problem.Message }); }
+        }
+        return new { added, alreadySaved = existed, notAdded = list.Count - added - existed, results };
+    }
+
+    private async Task<object> UpdateVacancy(Caller c, JsonObject a, CancellationToken ct)
+    {
+        Require(c.Jobs, "work with vacancies");
+        var v = await FindVacancy(c, a, ct);
+        var status = EnumArg<VacancyStatus>(a, "status");
+        var comment = Str(a, "comment");
+        if (comment?.Length > VacancyRules.MaxComment) throw new ToolProblem($"A comment can be up to {VacancyRules.MaxComment} characters.");
+        var changes = (JsonObject)a.DeepClone();
+        foreach (var name in new[] { "id", "status", "comment" }) changes.Remove(name);
+        var facts = VacancyRules.Clean(Overlay(v.Facts, changes));
+        if (VacancyRules.Check(facts) is { } error) throw new ToolProblem(error);
+        if (await VacancyRules.FindSame(db, c.UserId, facts, v.Id, ct) is not null) throw new ToolProblem("Another saved vacancy has the same link, or the same title and company.");
+        var changed = VacancyRules.Changed(v.Facts, facts);
+
+        if (changed.Count > 0)
+        {
+            VacancyRules.SetFacts(v, facts);
+            db.VacancyEvents.Add(VacancyRules.Note(v, VacancyEventKind.Changed, string.Join(", ", changed), c.TokenName, byUser: false));
+        }
+        if (status is { } s && s != v.Status)
+        {
+            db.VacancyEvents.Add(VacancyRules.Note(v, VacancyEventKind.Status, $"{v.Status} → {s}", c.TokenName, byUser: false));
+            v.Status = s;
+            changed.Add("status");
+        }
+        if (comment is not null)
+        {
+            db.VacancyEvents.Add(VacancyRules.Note(v, VacancyEventKind.Comment, comment, c.TokenName, byUser: false));
+            changed.Add("comment");
+        }
+        if (changed.Count == 0) return new { saved = false, note = "Nothing to change." };
+        await CheckDailyLimit(c, 1, ct);
+        Audit(c, "update_vacancy", "vacancy", v.Id, v.Title, "updated: " + string.Join(", ", changed));
+        await db.SaveChangesAsync(ct);
+        return new { saved = true, id = v.Id, status = v.Status.ToString(), changed };
+    }
+
+    private async Task<Vacancy> FindVacancy(Caller c, JsonObject a, CancellationToken ct)
+    {
+        var id = GuidArg(a, "id") ?? throw new ToolProblem("Give the vacancy's id from list_vacancies.");
+        return await db.Vacancies.FirstOrDefaultAsync(v => v.Id == id && v.UserId == c.UserId, ct) ?? throw new ToolProblem("No vacancy with that id: look it up with list_vacancies.");
+    }
+
+    private static T? EnumArg<T>(JsonObject a, string name) where T : struct, Enum =>
+        Str(a, name) is not { } s ? null : Enum.GetNames<T>().Contains(s, StringComparer.OrdinalIgnoreCase) ? Enum.Parse<T>(s, ignoreCase: true)
+            : throw new ToolProblem($"{name} must be one of: {string.Join(", ", Enum.GetNames<T>())}.");
+}

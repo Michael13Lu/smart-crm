@@ -28,6 +28,8 @@ public class AccessToken
     public bool CanWriteOrders { get; set; }
     /// <summary>May start discussions, reply in them, write conclusions and suggest draft prices. Reading them needs no right.</summary>
     public bool CanLeaveRequests { get; set; }
+    /// <summary>May add and update vacancies and search profiles of Find job.</summary>
+    public bool CanWriteJobs { get; set; }
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? LastUsedAt { get; set; }
@@ -57,6 +59,7 @@ public class AssistantCode
     public bool CanWriteTasks { get; set; }
     public bool CanWriteOrders { get; set; }
     public bool CanLeaveRequests { get; set; }
+    public bool CanWriteJobs { get; set; }
     public DateTime ExpiresAt { get; set; }
 }
 

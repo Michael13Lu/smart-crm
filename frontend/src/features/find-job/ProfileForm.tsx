@@ -1,0 +1,81 @@
+"use client";
+
+import { useState } from "react";
+import { X } from "lucide-react";
+import type { CriterionLevel, JobCriteria, JobCriterion, SaveJobProfile } from "@/services/vacancies.service";
+import { AddButton, FormButtons, inputClass, LanguagesField, ListField, LongField, NumberField, PickMany, Section, SelectField, TextField } from "./fields";
+import { CONTRACTS, CRITERIA, DAYS, EMPLOYMENT, FORMATS, PERIODS } from "./shared";
+
+const LEVELS: [CriterionLevel, string][] = [["Required", "Must match"], ["Preferred", "Good to have"], ["Ignore", "Does not matter"]];
+
+/** What the user looks for. Every part may stay empty, also the profession: then any job at the right hours fits. */
+export function ProfileForm({ initial, busy, onSave, onCancel }: { initial: SaveJobProfile; busy: boolean; onSave: (p: SaveJobProfile) => void; onCancel: () => void }) {
+  const [p, setP] = useState(initial);
+  const c = p.criteria;
+  const set = (part: Partial<JobCriteria>) => setP((x) => ({ ...x, criteria: { ...x.criteria, ...part } }));
+  const rule = (k: JobCriterion) => c.rules[k] ?? { level: "Preferred" as const, weight: 1 };
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); onSave(p); }} className="space-y-3 rounded-xl border border-indigo-200 bg-white p-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <TextField wide required name="Name of the profile *" value={p.name} onChange={(v) => setP((x) => ({ ...x, name: v ?? "" }))} hint="Evening, remote" />
+        <TextField name="I live in" value={c.country} onChange={(v) => set({ country: v ?? "" })} />
+        <TextField required name="My time zone" value={c.timeZone} onChange={(v) => set({ timeZone: v ?? "" })} />
+      </div>
+      <Section title="When I am free" open>
+        <div className="space-y-2 sm:col-span-2 lg:col-span-4">
+          <p className="text-xs text-gray-600">An end earlier than the start is on the next day: 17:00–01:00. 00:00–00:00 is the whole day. Leave it empty if the hours do not matter.</p>
+          {c.free.map((f, i) => {
+            const change = (part: Partial<typeof f>) => set({ free: c.free.map((x, j) => (j === i ? { ...x, ...part } : x)) });
+            return (
+              <div key={i} className="flex flex-wrap items-end gap-2">
+                <PickMany name="Days" value={f.days} options={DAYS} onChange={(days) => change({ days })} />
+                <div className="w-28"><TextField type="time" required name="From" value={f.from} onChange={(v) => change({ from: v ?? "" })} /></div>
+                <div className="w-28"><TextField type="time" required name="To" value={f.to} onChange={(v) => change({ to: v ?? "" })} /></div>
+                <button type="button" aria-label="Remove this time" onClick={() => set({ free: c.free.filter((_, j) => j !== i) })} className="rounded-lg p-2 text-gray-500 hover:bg-gray-100"><X className="h-4 w-4" /></button>
+              </div>
+            );
+          })}
+          <AddButton onClick={() => set({ free: [...c.free, { days: [], from: "17:00", to: "23:00" }] })}>Add time</AddButton>
+        </div>
+        <NumberField name="Hours a week, from" value={c.hoursMin} onChange={(hoursMin) => set({ hoursMin })} />
+        <NumberField name="Hours a week, to" value={c.hoursMax} onChange={(hoursMax) => set({ hoursMax })} />
+      </Section>
+      <Section title="What kind of job" open>
+        <ListField name="Professions, separated by commas (empty = any)" value={c.occupations} onChange={(occupations) => set({ occupations })} hint="support, תמיכה, поддержка" />
+        <ListField name="Skills" value={c.skills} onChange={(skills) => set({ skills })} />
+        <ListField name="Industries" value={c.industries} onChange={(industries) => set({ industries })} />
+        <ListField name="Words that rule a vacancy out" value={c.excludeWords} onChange={(excludeWords) => set({ excludeWords })} hint="casino, commission only" />
+        <PickMany name="Format" value={c.formats} options={FORMATS} onChange={(formats) => set({ formats })} />
+        <PickMany name="Employment" value={c.employment} options={EMPLOYMENT} onChange={(employment) => set({ employment })} />
+        <PickMany name="Hired as" value={c.contracts} options={CONTRACTS} onChange={(contracts) => set({ contracts })} />
+        <ListField name="Cities, for work on site" value={c.cities} onChange={(cities) => set({ cities })} />
+        <ListField name="Only employers from these countries" value={c.employerCountries} onChange={(employerCountries) => set({ employerCountries })} />
+        <NumberField step="1" name="Not older than, days" value={c.maxAgeDays} onChange={(maxAgeDays) => set({ maxAgeDays })} />
+      </Section>
+      <Section title="Pay, languages, experience" open>
+        <NumberField name="Pay, at least" value={c.salaryMin} onChange={(salaryMin) => set({ salaryMin })} />
+        <TextField name="Currency" value={c.salaryCurrency} onChange={(v) => set({ salaryCurrency: v ?? "" })} />
+        <SelectField empty={null} name="Per" value={c.salaryPer} options={PERIODS} onChange={(v) => set({ salaryPer: v ?? "Hour" })} />
+        <NumberField name="My years of experience" value={c.experienceYears} onChange={(experienceYears) => set({ experienceYears })} />
+        <LanguagesField value={c.languages} onChange={(languages) => set({ languages })} />
+        <label className="flex items-center gap-2 text-xs text-gray-700 sm:col-span-2"><input type="checkbox" checked={c.hasDegree} onChange={(e) => set({ hasDegree: e.target.checked })} /> I have a degree</label>
+        <LongField name="Anything else, for the assistants" value={c.notes} onChange={(notes) => set({ notes })} />
+      </Section>
+      <Section title="What matters most">
+        <p className="text-xs text-gray-600 sm:col-span-2 lg:col-span-4">“Must match” hides a vacancy that breaks it and asks to clarify one that does not say. The weight, 1–5, counts in the score. What you left empty above is not compared.</p>
+        {CRITERIA.map(([k, name]) => (
+          <div key={k} className="flex items-end gap-1">
+            <label className="min-w-0 flex-1 text-xs text-gray-600">{name}
+              <select value={rule(k).level} onChange={(e) => set({ rules: { ...c.rules, [k]: { ...rule(k), level: e.target.value as CriterionLevel } } })} className={inputClass}>
+                {LEVELS.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
+              </select>
+            </label>
+            <select aria-label={`Weight: ${name}`} disabled={rule(k).level === "Ignore"} value={rule(k).weight} onChange={(e) => set({ rules: { ...c.rules, [k]: { ...rule(k), weight: Number(e.target.value) } } })}
+              className="rounded-lg border border-gray-200 bg-white px-2 py-2 text-sm text-gray-900 disabled:opacity-40">{[1, 2, 3, 4, 5].map((n) => <option key={n}>{n}</option>)}</select>
+          </div>
+        ))}
+      </Section>
+      <FormButtons busy={busy} onCancel={onCancel} />
+    </form>
+  );
+}
