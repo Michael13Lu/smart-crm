@@ -51,11 +51,12 @@ public partial class McpController
             ("limit", Number($"How many, 1–{MaxListed} (default 20)."), false)),
         Tool("list_vacancies", "List vacancies",
             "The user's saved vacancies with how they fit his profiles: Fits, Clarify (something required is not stated) or No; score 0–100 is what is confirmed to match. " +
-            "Best first. Skipped, refused and closed ones only when asked for.",
+            "recommended marks the short list, where he has a real chance; chances says why. Those first. Skipped, refused and closed ones only when asked for.",
             readOnly: true,
             ("query", Text("Words in the title or the company."), false),
             ("status", Choice("Only this status.", Enum.GetNames<VacancyStatus>()), false),
             ("fit", Choice("Only this group.", Enum.GetNames<FitGroup>()), false),
+            ("recommended", Bool("Only the short list: nothing speaks clearly against him, and something (chances) speaks for him."), false),
             ("profileId", Text("Compare with this profile only (default: the one each suits best)."), false),
             ("includeClosed", Bool("Include skipped, refused and closed ones (default false)."), false),
             ("limit", Number($"How many, 1–{MaxListed} (default 20)."), false)),
@@ -143,6 +144,10 @@ public partial class McpController
         ("salaryPer", Choice("The period of the pay.", Enum.GetNames<PayPeriod>()), false),
         ("languages", LanguageList("Languages asked for; leave a level out when it is not stated. An empty list = it says none is needed."), false),
         ("experienceYears", Money("Years of experience required; 0 = none needed."), false),
+        ("experienceIn", Text("The field these years are asked in, in English, e.g. sales."), false),
+        ("experienceOptional", Bool("true = the experience is only an advantage; false = it is a must."), false),
+        ("training", Bool("New workers are taught the job."), false),
+        ("channels", Choices<ContactChannel>("How the worker talks to customers, only those the vacancy names."), false),
         ("degreeRequired", Bool("A degree is required."), false),
         ("officeTraining", Bool("Training has to be done in the office."), false),
         ("paidAccess", Bool("The applicant has to pay: a subscription, a fee, a course."), false),
@@ -181,6 +186,13 @@ public partial class McpController
         ("salaryPer", Choice("The period of the pay.", Enum.GetNames<PayPeriod>()), false),
         ("languages", LanguageList("Languages he knows; one not listed counts as unknown to him."), false),
         ("experienceYears", Money("His years of experience."), false),
+        ("experience", new JsonObject
+        {
+            ["type"] = "array", ["maxItems"] = VacancyRules.MaxList, ["description"] = "The same by fields; years asked in a field that is not here are years he does not have.",
+            ["items"] = ObjectSchema([("field", Text("Its names separated by commas, in English too: software development, programming, developer."), true), ("years", Money("Years."), true)]),
+        }, false),
+        ("levels", Choices<JobLevel>("Levels he applies for, by the title; empty = any. A title that names no level always passes."), false),
+        ("chances", Choices<ChanceKind>("What brings a vacancy into the short list: his native language is asked, training is given, no experience is needed, only writing, a shift in his free hours, experience in his field. Empty = none is needed."), false),
         ("hasDegree", Bool("He has a degree."), false),
         ("maxAgeDays", Number("Only vacancies published within this many days."), false),
         ("notes", Text("Anything else he wants, in his words."), false),
@@ -285,7 +297,8 @@ public partial class McpController
         if (Str(a, "query")?.ToLower() is { } words) query = query.Where(v => v.Title.ToLower().Contains(words) || (v.Company != null && v.Company.ToLower().Contains(words)));
         var all = await query.OrderByDescending(v => v.CreatedAt).Take(1000).ToListAsync(ct);
         if (status is null && BoolArg(a, "includeClosed") != true) all = all.Where(v => !v.Facts.Closed).ToList();
-        var list = VacanciesController.Sorted(all, profiles).Where(v => fit is null || v.Fit?.Group == fit).ToList();
+        var recommended = BoolArg(a, "recommended") == true;
+        var list = VacanciesController.Sorted(all, profiles).Where(v => (fit is null || v.Fit?.Group == fit) && (!recommended || v.Fit?.Recommended == true)).ToList();
         return new
         {
             total = list.Count, count = Math.Min(list.Count, Limit(a)),
@@ -293,7 +306,7 @@ public partial class McpController
             {
                 id = v.Id, title = v.Facts.Title, company = v.Facts.Company, url = v.Facts.Url, source = v.Facts.Source, status = v.Status.ToString(),
                 closed = v.Facts.Closed ? true : (bool?)null, postedOn = v.Facts.PostedOn, addedAt = v.CreatedAt, nextStep = v.Facts.NextStep, nextStepOn = v.Facts.NextStepOn,
-                fit = v.Fit is { } f ? new { profile = f.ProfileName, group = f.Group.ToString(), score = f.Score, toClarify = Named(f, FitAnswer.Unknown), against = Named(f, FitAnswer.No), f.Excluded } : null,
+                fit = v.Fit is { } f ? new { profile = f.ProfileName, group = f.Group.ToString(), score = f.Score, recommended = f.Recommended, chances = f.Chances.Select(x => x.ToString()), toClarify = Named(f, FitAnswer.Unknown), against = Named(f, FitAnswer.No), f.Excluded } : null,
             }),
         };
 

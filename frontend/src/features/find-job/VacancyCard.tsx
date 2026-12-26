@@ -7,7 +7,7 @@ import { vacanciesService, type Fit, type JobCv, type Vacancy, type VacancyDetai
 import { AnalysisSection, VERDICT } from "./AnalysisSection";
 import { ApplicationSection } from "./ApplicationSection";
 import { inputClass } from "./fields";
-import { CONTRACTS, CRITERIA, day, EMPLOYMENT, FIT, FORMATS, hours, label, languages, moment, pay, stageOf, STATUSES, today } from "./shared";
+import { CHANCES, CHANNELS, CONTRACTS, CRITERIA, day, EMPLOYMENT, FIT, FORMATS, hours, label, languages, moment, pay, stageOf, STATUSES, today } from "./shared";
 import { VacancyForm } from "./VacancyForm";
 
 const isLink = (url?: string | null): url is string => !!url && /^https?:\/\//i.test(url);
@@ -35,6 +35,7 @@ export function VacancyCard({ v, cvs, open, onToggle, onChanged }: { v: Vacancy;
             {[f.company, f.format && label(FORMATS, f.format), f.city, pay(f) ?? "pay not stated", hours(f) ?? "hours not stated"].filter(Boolean).join(" · ")}
           </span>
           <span className="block text-xs text-gray-500">{[f.source, f.postedOn ? `published ${day(f.postedOn)}` : `added ${day(v.createdAt)}`, `by ${v.addedBy}`].filter(Boolean).join(" · ")}</span>
+          {v.fit?.recommended && v.fit.chances.length > 0 && <span className="block text-xs text-emerald-800">For you: {v.fit.chances.map((k) => label(CHANCES, k).toLowerCase()).join(", ")}</span>}
           {dates.length > 0 && <span dir="auto" className="block break-words text-xs text-gray-700">{dates.join(" · ")}</span>}
           {f.nextStep && <span dir="auto" className={`block text-xs ${late ? "text-red-700" : "text-indigo-700"}`}>→ {f.nextStep}{f.nextStepOn ? `, ${day(f.nextStepOn)}` : ""}</span>}
         </button>
@@ -154,7 +155,7 @@ function FitTable({ fit }: { fit: Fit }) {
 /** Which facts make up a line of the table. */
 const FROM: Record<string, (keyof VacancyFacts)[]> = {
   Pay: ["salaryFrom", "salaryTo", "currency", "salaryPer"], Hours: ["schedule", "flexibleHours", "workDays", "workFrom", "workTo", "workTimeZone", "hoursPerWeek"], Format: ["format"], "Open to my country": ["fromMyCountry"],
-  Languages: ["languages"], Employment: ["employment"], "Hired as": ["contract"], Place: ["city", "employerCountry"], Profession: ["occupation"], Industry: ["industry"], Skills: ["skills"], Experience: ["experienceYears"],
+  Languages: ["languages"], Employment: ["employment"], "Hired as": ["contract"], Place: ["city", "employerCountry"], Profession: ["occupation"], Industry: ["industry"], Skills: ["skills"], Experience: ["experienceYears", "experienceIn", "experienceOptional"], "They teach the job": ["training"], "Talks to customers by": ["channels"],
   Degree: ["degreeRequired"], "Training in the office": ["officeTraining"], "I have to pay": ["paidAccess"], Contacts: ["contacts"], "Apply before": ["deadline"], "Be careful about": ["warnings"],
 };
 
@@ -163,7 +164,7 @@ function Facts({ f, reading }: { f: VacancyFacts; reading: VacancyReading }) {
   const rows: [string, string | null | undefined][] = [
     ["Pay", pay(f)], ["Hours", hours(f)], ["Format", label(FORMATS, f.format)], ["Open to my country", yes(f.fromMyCountry)], ["Languages", languages(f.languages)],
     ["Employment", label(EMPLOYMENT, f.employment)], ["Hired as", label(CONTRACTS, f.contract)], ["Place", [f.city, f.employerCountry].filter(Boolean).join(", ")], ["Profession", f.occupation], ["Industry", f.industry],
-    ["Skills", f.skills?.join(", ")], ["Experience", f.experienceYears == null ? null : f.experienceYears === 0 ? "not needed" : `${f.experienceYears} years`], ["Degree", f.degreeRequired == null ? null : f.degreeRequired ? "required" : "not needed"],
+    ["Skills", f.skills?.join(", ")], ["Experience", f.experienceYears == null ? null : f.experienceYears === 0 ? "not needed" : `${f.experienceYears} years${f.experienceIn ? ` in ${f.experienceIn}` : ""}${f.experienceOptional ? ", an advantage only" : ""}`], ["They teach the job", yes(f.training)], ["Talks to customers by", f.channels?.map((k) => label(CHANNELS, k).toLowerCase()).join(", ")], ["Degree", f.degreeRequired == null ? null : f.degreeRequired ? "required" : "not needed"],
     ["Training in the office", yes(f.officeTraining)], ["I have to pay", yes(f.paidAccess)], ["Contacts", f.contacts], ["Apply before", day(f.deadline)], ["Seen open", day(f.checkedOn)], ["Be careful about", f.warnings],
   ];
   /** The words of the vacancy a line was read from; null when the line is not from the AI. */

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { X } from "lucide-react";
 import type { CriterionLevel, JobCriteria, JobCriterion, JobSearchSettings, SaveJobProfile, VacancySources } from "@/services/vacancies.service";
 import { AddButton, FormButtons, inputClass, LanguagesField, ListField, LongField, NumberField, PickMany, Section, SelectField, TextField } from "./fields";
-import { CONTRACTS, CRITERIA, DAYS, EMPLOYMENT, FORMATS, PERIODS } from "./shared";
+import { CHANCES, CONTRACTS, CRITERIA, DAYS, EMPLOYMENT, FORMATS, JOB_LEVELS, PERIODS } from "./shared";
 
 const LEVELS: [CriterionLevel, string][] = [["Required", "Must match"], ["Preferred", "Good to have"], ["Ignore", "Does not matter"]];
 
@@ -60,9 +60,28 @@ export function ProfileForm({ initial, sources, busy, onSave, onCancel }: { init
         <TextField name="Currency" value={c.salaryCurrency} onChange={(v) => set({ salaryCurrency: v ?? "" })} />
         <SelectField empty={null} name="Per" value={c.salaryPer} options={PERIODS} onChange={(v) => set({ salaryPer: v ?? "Hour" })} />
         <NumberField name="My years of experience" value={c.experienceYears} onChange={(experienceYears) => set({ experienceYears })} />
+        <div className="space-y-2 sm:col-span-2 lg:col-span-4">
+          <p className="text-xs text-gray-600">Experience by field: “5 years in sales” is then compared with your years in sales. Name a field in English, with its other names after commas. Add every field you have worked in: any other counts as none.</p>
+          {c.experience.map((e, i) => {
+            const change = (part: Partial<typeof e>) => set({ experience: c.experience.map((x, j) => (j === i ? { ...x, ...part } : x)) });
+            return (
+              <div key={i} className="flex flex-wrap items-end gap-2">
+                <div className="min-w-48 flex-1"><TextField required name="Field" value={e.field} onChange={(v) => change({ field: v ?? "" })} hint="software development, programming, developer" /></div>
+                <div className="w-24"><NumberField name="Years" value={e.years} onChange={(years) => change({ years: years ?? 0 })} /></div>
+                <button type="button" aria-label={`Remove ${e.field || "this field"}`} onClick={() => set({ experience: c.experience.filter((_, j) => j !== i) })} className="rounded-lg p-2 text-gray-500 hover:bg-gray-100"><X className="h-4 w-4" /></button>
+              </div>
+            );
+          })}
+          <AddButton onClick={() => set({ experience: [...c.experience, { field: "", years: 1 }] })}>Add a field</AddButton>
+        </div>
         <LanguagesField value={c.languages} onChange={(languages) => set({ languages })} />
         <label className="flex items-center gap-2 text-xs text-gray-700 sm:col-span-2"><input type="checkbox" checked={c.hasDegree} onChange={(e) => set({ hasDegree: e.target.checked })} /> I have a degree</label>
         <LongField name="Anything else, for the assistants" value={c.notes} onChange={(notes) => set({ notes })} />
+      </Section>
+      <Section title="The short list: Recommended" open>
+        <p className="text-xs text-gray-600 sm:col-span-2 lg:col-span-4">Vacancies where nothing speaks clearly against you and at least one of these speaks for you. Everything else stays under “All”. Telegram tells only about recommended ones.</p>
+        <PickMany name="What gives me a chance (none chosen = not needed)" value={c.chances} options={CHANCES} onChange={(chances) => set({ chances })} />
+        <PickMany name="Levels I apply for, by the title (none chosen = any). A title without a level always passes" value={c.levels} options={JOB_LEVELS} onChange={(levels) => set({ levels })} />
       </Section>
       <Section title="Automatic search" open>
         <p className="text-xs text-gray-600 sm:col-span-2 lg:col-span-4">Smart CRM looks at remote job boards and at the job alerts in your mailbox. The boards write in English, so name professions in English too.</p>

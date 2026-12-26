@@ -129,6 +129,15 @@ export function FindJobView() {
           {STAGES.map((s) => <button key={s.key} aria-pressed={stage === s.key} onClick={() => setStage(s.key)} className={chip(stage === s.key)}>{s.label} ({page.stages[s.key] ?? 0})</button>)}
           <button onClick={() => { setAdding(true); setError(""); }} className="ms-auto inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs text-white hover:bg-indigo-700"><Plus className="h-3.5 w-3.5" /> Add a vacancy</button>
         </div>
+        {stage === "Found" && profiles.some((p) => p.enabled) && (
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-1">
+              <button aria-pressed={filter.recommended} onClick={() => setFilter({ ...filter, recommended: true })} className={chip(filter.recommended)}>Recommended ({page.recommended})</button>
+              <button aria-pressed={!filter.recommended} onClick={() => setFilter({ ...filter, recommended: false })} className={chip(!filter.recommended)}>All</button>
+            </div>
+            <p className="text-xs text-gray-600">{filter.recommended ? "Nothing speaks clearly against you, and something speaks for you. The rest is under “All”; what counts is set in “What I look for”." : "Everything that was found, also what does not fit you."}</p>
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-2">
           <input type="search" aria-label="Search vacancies" placeholder="Words: job, company, skill" value={filter.words} onChange={(e) => setFilter({ ...filter, words: e.target.value })} className="min-w-40 flex-1 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900" />
           <select aria-label="Order" value={filter.sort} onChange={(e) => setFilter({ ...filter, sort: e.target.value as VacancyFilter["sort"] })} className={selectClass}>
@@ -154,7 +163,7 @@ export function FindJobView() {
         {adding && <VacancyForm initial={EMPTY_FACTS} busy={busy} onCancel={() => { setAdding(false); setError(""); }} onSave={async (f) => { if (await run(() => vacanciesService.create(f))) setAdding(false); }} />}
         <p role="status" className="text-xs text-gray-600">{page.total === 1 ? "1 vacancy" : `${page.total} vacancies`}</p>
         {page.total === 0 && !adding && <p className="rounded-xl border border-dashed border-gray-200 p-6 text-center text-sm text-gray-500">
-          {Object.keys(page.stages).length === 0 ? "No vacancies yet. Press “Search now” in “What I look for”, add one yourself, or ask an assistant." : page.stages[stage] ? "Nothing passes the filters." : "Nothing here."}</p>}
+          {Object.keys(page.stages).length === 0 ? "No vacancies yet. Press “Search now” in “What I look for”, add one yourself, or ask an assistant." : page.stages[stage] ? (stage === "Found" && filter.recommended && page.recommended === 0 ? "Nothing to recommend with these filters. Look under “All”." : "Nothing passes the filters.") : "Nothing here."}</p>}
         <div className="space-y-2">{page.vacancies.map((v) => <VacancyCard key={v.id} v={v} cvs={cvs} open={open === v.id} onToggle={() => setOpen(open === v.id ? null : v.id)} onChanged={changed} />)}</div>
         {page.total > page.vacancies.length && <button onClick={() => setAsked({ ...asked, take: asked.take + STEP })} className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm text-gray-700 hover:bg-gray-50">Show more ({page.total - page.vacancies.length})</button>}
       </>}

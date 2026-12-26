@@ -21,7 +21,7 @@ public static partial class VacancyReadingPrompt
     private static readonly string[] Facts =
     [
         "company", "occupation", "industry", "skills", "employment", "contract", "format", "employerCountry", "city", "fromMyCountry", "schedule", "flexibleHours", "workDays", "workFrom", "workTo",
-        "workTimeZone", "hoursPerWeek", "salaryFrom", "salaryTo", "currency", "salaryPer", "languages", "experienceYears", "degreeRequired", "officeTraining", "paidAccess", "deadline", "contacts", "warnings",
+        "workTimeZone", "hoursPerWeek", "salaryFrom", "salaryTo", "currency", "salaryPer", "languages", "experienceYears", "experienceIn", "experienceOptional", "training", "channels", "degreeRequired", "officeTraining", "paidAccess", "deadline", "contacts", "warnings",
     ];
 
     public static string Text(VacancyFacts f)
@@ -47,8 +47,9 @@ public static partial class VacancyReadingPrompt
         schedule: the hours in the vacancy's own words, also when they only follow customers or a team in some time zone. flexibleHours: true only if the worker is free to work at any hours; false when shifts, calls, customers or a team in some time zone set them.
         workDays: list of Sunday..Saturday (Hebrew א-ה = Sunday to Thursday). workFrom, workTo: "HH:mm", 24 hours. workTimeZone: IANA name, only if the text names a zone or a city for the hours.
         hoursPerWeek: number. salaryFrom, salaryTo: plain numbers (9K = 9000). currency: three letters (₪ = ILS). salaryPer: Hour | Month | Year.
-        languages: list of {"language": in English, "written": level, "spoken": level}, only languages the applicant is asked for; levels None | Basic | Intermediate | Fluent | Native, left out when not stated; excellent, strong and advanced are Fluent. A level asked without saying written or spoken ("fluent English") is for both. The language the vacancy is written in is not a requirement by itself. An empty list only if the text says no language is needed.
-        experienceYears: the least number of years asked (5+ years = 5), 0 if it says none is needed. degreeRequired, officeTraining (training in the office), paidAccess (the applicant has to pay): true or false.
+        languages: list of {"language": in English, "written": level, "spoken": level}, only languages the applicant is asked for; levels None | Basic | Intermediate | Fluent | Native, left out when not stated; excellent, strong and advanced are Fluent. A level asked without saying written or spoken ("good English") is written, and spoken is left out. The language the vacancy is written in is not a requirement by itself. An empty list only if the text says no language is needed.
+        experienceYears: the least number of years asked (5+ years = 5), 0 if it says none is needed. experienceIn: the field they are asked in, in plain English, 1-3 words (sales, customer service, web development). experienceOptional: true if the experience is only an advantage, false if it is a must.
+        training: true if new workers are taught the job. channels: list of Phone | Video | Chat | Email, how the worker talks to customers, only those the text names. degreeRequired, officeTraining (training in the office), paidAccess (the applicant has to pay): true or false.
         deadline: the last day to apply, "YYYY-MM-DD" (today is {{today:yyyy-MM-dd}}). contacts: phone, email or name to write to, as published.
         warnings: signs of a fraud (payment asked, passport or card details before hiring), in {{language}}.
         """;

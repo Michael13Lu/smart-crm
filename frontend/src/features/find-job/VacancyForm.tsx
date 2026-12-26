@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { VacancyFacts } from "@/services/vacancies.service";
 import { FormButtons, LanguagesField, ListField, LongField, NumberField, PickMany, Section, SelectField, TextField, YesNoField } from "./fields";
-import { CONTRACTS, DAYS, EMPLOYMENT, FORMATS, PERIODS } from "./shared";
+import { CHANNELS, CONTRACTS, DAYS, EMPLOYMENT, FORMATS, PERIODS } from "./shared";
 
 /** Every fact of a vacancy. What is left empty stays "not stated" and is shown as something to clarify. */
 export function VacancyForm({ initial, busy, onSave, onCancel }: { initial: VacancyFacts; busy: boolean; onSave: (f: VacancyFacts) => void; onCancel: () => void }) {
@@ -50,6 +50,10 @@ export function VacancyForm({ initial, busy, onSave, onCancel }: { initial: Vaca
         <LongField name="What is asked" value={f.requirements} onChange={(requirements) => set({ requirements })} />
         <ListField name="Skills, separated by commas" value={f.skills ?? []} onChange={(skills) => set({ skills: skills.length ? skills : null })} />
         <NumberField name="Years of experience" value={f.experienceYears} onChange={(experienceYears) => set({ experienceYears })} />
+        <TextField name="In the field of" value={f.experienceIn} onChange={(experienceIn) => set({ experienceIn })} hint="sales" />
+        <YesNoField name="Experience is only an advantage" value={f.experienceOptional} onChange={(experienceOptional) => set({ experienceOptional })} />
+        <YesNoField name="They teach the job" value={f.training} onChange={(training) => set({ training })} />
+        <PickMany name="Talks to customers by" value={f.channels ?? []} options={CHANNELS} onChange={(channels) => set({ channels: channels.length ? channels : null })} />
         <YesNoField name="Degree required" value={f.degreeRequired} onChange={(degreeRequired) => set({ degreeRequired })} />
         <label className="flex items-center gap-2 self-end pb-2 text-xs text-gray-700 sm:col-span-2">
           <input type="checkbox" checked={f.languages?.length === 0} onChange={(e) => set({ languages: e.target.checked ? [] : null })} /> It says no language is needed

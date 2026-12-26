@@ -9,6 +9,12 @@ public enum EmploymentKind { FullTime, PartTime, Project, Hourly }
 public enum ContractKind { Employee, Contractor }
 public enum PayPeriod { Hour, Month, Year }
 public enum LanguageLevel { None, Basic, Intermediate, Fluent, Native }
+/// <summary>A level the title of a vacancy names. Most titles name none.</summary>
+public enum JobLevel { Junior, Senior, Manager }
+/// <summary>How the worker talks to customers.</summary>
+public enum ContactChannel { Phone, Video, Chat, Email }
+/// <summary>What gives the user an advantage over other applicants.</summary>
+public enum ChanceKind { MyLanguage, Training, NoExperience, Writing, MyHours, MyField }
 
 /// <summary>A language with writing and speaking apart; null = not stated.</summary>
 public sealed record LanguageSkill
@@ -63,6 +69,13 @@ public sealed record VacancyFacts
     /// <summary>Null = not stated; empty = the text asks for none.</summary>
     public List<LanguageSkill>? Languages { get; init; }
     public decimal? ExperienceYears { get; init; }
+    /// <summary>The field these years must be in: sales, web development.</summary>
+    public string? ExperienceIn { get; init; }
+    /// <summary>The experience is an advantage, not a must.</summary>
+    public bool? ExperienceOptional { get; init; }
+    /// <summary>New workers are taught the job.</summary>
+    public bool? Training { get; init; }
+    public List<ContactChannel>? Channels { get; init; }
     public bool? DegreeRequired { get; init; }
     public bool? OfficeTraining { get; init; }
     /// <summary>The applicant has to pay: a subscription, a fee, a course.</summary>
@@ -289,7 +302,7 @@ public enum CriterionLevel { Ignore, Preferred, Required }
 public enum JobCriterion
 {
     Occupation, Industry, Skills, Employment, Contract, Format, EmployerCountry, FromMyCountry, City,
-    Schedule, HoursPerWeek, Salary, Languages, Experience, Education, OfficeTraining, PaidAccess, Age,
+    Schedule, HoursPerWeek, Salary, Languages, Experience, Education, OfficeTraining, PaidAccess, Age, Level,
 }
 
 /// <summary>How much one criterion matters. Weight 1–5 counts in the score.</summary>
@@ -305,6 +318,13 @@ public sealed record FreeTime
     public List<DayOfWeek> Days { get; init; } = [];
     public string From { get; init; } = "";
     public string To { get; init; } = "";
+}
+
+/// <summary>The user's experience in one field, which may have several names, separated by commas: "sales, selling, מכירות".</summary>
+public sealed record FieldExperience
+{
+    public string Field { get; init; } = "";
+    public decimal Years { get; init; }
 }
 
 /// <summary>Every part may be empty: a profile with only free hours finds a job of any profession.</summary>
@@ -331,6 +351,12 @@ public sealed record JobCriteria
     /// <summary>What the user knows. A language not listed is one he does not know.</summary>
     public List<LanguageSkill> Languages { get; init; } = [];
     public decimal? ExperienceYears { get; init; }
+    /// <summary>The same by fields. When filled in, years asked in any other field are years he does not have.</summary>
+    public List<FieldExperience> Experience { get; init; } = [];
+    /// <summary>Levels he applies for, by the title; empty = any. A title that names no level always passes.</summary>
+    public List<JobLevel> Levels { get; init; } = [];
+    /// <summary>Which advantages bring a vacancy into the short list; empty = none is needed.</summary>
+    public List<ChanceKind> Chances { get; init; } = [.. Enum.GetValues<ChanceKind>()];
     public bool HasDegree { get; init; }
     public int? MaxAgeDays { get; init; }
     public string? Notes { get; init; }

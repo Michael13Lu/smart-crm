@@ -99,6 +99,14 @@ public class VacancyListTests(CrmApp app) : IClassFixture<CrmApp>
         var one = await Find(client, new { take = 1, filter = new { groups = new[] { "Fits", "Clarify" }, words = "support" } });
         Assert.Equal((1, 1, "Support Agent"), (one.Total, one.Vacancies.Count, one.Vacancies[0].Facts.Title));
 
+        // The short list: no level above his, and an advantage. The rest stays under "All"
+        Assert.Equal(0, page.Recommended);
+        await Read<JobProfileDto>(await client.PutJson($"/api/vacancies/profiles/{profile.Id}", new { name = "Support", criteria = new { levels = new[] { "Junior" }, chances = Array.Empty<string>(), occupations = new[] { "support" }, rules = new { FromMyCountry = new { level = "Required" } } } }));
+        var best = await Find(client, new { filter = new { recommended = true } });
+        Assert.Equal((1, 1, 3), (best.Total, best.Recommended, best.Stages["Found"]));
+        Assert.Equal("Support Agent", best.Vacancies[0].Facts.Title);
+        Assert.Equal(3, (await Find(client, new { })).Total);
+
         // A change is seen although the list is kept in memory; a link opens its vacancy whatever the filter
         var lead = page.Vacancies[1].Id;
         await Read<VacancyDetailsDto>(await client.PostJson($"/api/vacancies/{lead}/status", new { status = "Applied" }));

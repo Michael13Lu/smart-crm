@@ -80,7 +80,9 @@ public sealed class VacancySearch(AppDbContext db, IVacancyFetcher fetcher, Vaca
         // By the schedule nobody waits: read first, then tell only about what still fits
         var read = await reader.ReadFoundAsync(added.Select(a => a.V), ct);
         var still = added.Select(a => (a.V, Fit: JobFit.Evaluate(a.V.Facts, profile, nowUtc))).Where(a => a.Fit.Group != FitGroup.No).OrderBy(a => a.Fit.Group).ThenByDescending(a => a.Fit.Score ?? 0).ToList();
-        var notified = still.Count > 0 && profile.Search.Notify && await NotifyAsync(profile, still, ct);
+        // Only what he has a chance to get: a message about everything is soon not read at all
+        var good = still.Where(a => a.Fit.Recommended).OrderByDescending(a => a.Fit.Chances.Count).ToList();
+        var notified = good.Count > 0 && profile.Search.Notify && await NotifyAsync(profile, good, ct);
         run.Report = run.Report with { Read = read, ReadNotFitting = added.Count - still.Count, Notified = notified };
         await db.SaveChangesAsync(ct);
         return run;
@@ -147,7 +149,7 @@ public sealed class VacancySearch(AppDbContext db, IVacancyFetcher fetcher, Vaca
             // Otherwise one deleted for its age would come back with the next search
             if (keep > 0 && f.PostedOn < today.AddDays(-keep)) { old++; continue; }
             var fit = JobFit.Evaluate(f, p, nowUtc);
-            var suits = fit.Group != FitGroup.No && (fit.Group != FitGroup.Clarify || p.Search.IncludeClarify) && IsRelevant(fit);
+            var suits = fit.Group != FitGroup.No && (fit.Group != FitGroup.Clarify || p.Search.IncludeClarify) && JobFit.IsRelevant(fit.Checks);
             if (!suits) unfit++;
             if (suits || p.Search.SaveAll) fresh.Add((f, fit, suits));
         }
@@ -157,7 +159,7 @@ public sealed class VacancySearch(AppDbContext db, IVacancyFetcher fetcher, Vaca
             if (v.Facts.CheckedOn != today) v.Facts = v.Facts with { CheckedOn = today };
 
         var added = new List<(Vacancy, Fit)>(); var saved = 0;
-        foreach (var (facts, fit, suits) in fresh.OrderByDescending(x => x.Suits).ThenBy(x => x.Fit.Group).ThenByDescending(x => x.Fit.Score ?? 0).ThenByDescending(x => x.Facts.PostedOn).Take(p.Search.SaveAll ? MaxSaved : p.Search.MaxNew))
+        foreach (var (facts, fit, suits) in fresh.OrderByDescending(x => x.Suits).ThenByDescending(x => x.Fit.Recommended).ThenBy(x => x.Fit.Group).ThenByDescending(x => x.Fit.Score ?? 0).ThenByDescending(x => x.Facts.PostedOn).Take(p.Search.SaveAll ? MaxSaved : p.Search.MaxNew))
         {
             // The free limits of the models would not be enough for everything: only the best are read and told about
             var best = suits && added.Count < p.Search.MaxNew;
@@ -170,15 +172,6 @@ public sealed class VacancySearch(AppDbContext db, IVacancyFetcher fetcher, Vaca
         }
         await db.SaveChangesAsync(ct);
         return (added, new JobSearchReport { Checked = looked, NotFitting = unfit, AlreadySaved = seen.Count, Added = saved, LeftOut = fresh.Count - saved, Old = old });
-    }
-
-    /// <summary>
-    /// A profile that names professions or skills must meet one of them: with only "good to have" everything else on a board would come in as well.
-    /// </summary>
-    private static bool IsRelevant(Fit fit)
-    {
-        var named = fit.Checks.Where(c => c.Criterion is JobCriterion.Occupation or JobCriterion.Skills).ToList();
-        return named.Count == 0 || named.Any(c => c.Answer == FitAnswer.Yes);
     }
 
     // ── Telegram ──────────────────────────────────────────────────
@@ -211,7 +204,7 @@ public sealed class VacancySearch(AppDbContext db, IVacancyFetcher fetcher, Vaca
         [JobCriterion.Occupation] = "профессия", [JobCriterion.Industry] = "отрасль", [JobCriterion.Skills] = "навыки", [JobCriterion.Employment] = "занятость", [JobCriterion.Contract] = "вид договора",
         [JobCriterion.Format] = "формат", [JobCriterion.EmployerCountry] = "страна работодателя", [JobCriterion.FromMyCountry] = "берут ли из вашей страны", [JobCriterion.City] = "город",
         [JobCriterion.Schedule] = "часы работы", [JobCriterion.HoursPerWeek] = "часов в неделю", [JobCriterion.Salary] = "оплата", [JobCriterion.Languages] = "языки", [JobCriterion.Experience] = "опыт",
-        [JobCriterion.Education] = "образование", [JobCriterion.OfficeTraining] = "обучение в офисе", [JobCriterion.PaidAccess] = "платежи", [JobCriterion.Age] = "дата",
+        [JobCriterion.Education] = "образование", [JobCriterion.OfficeTraining] = "обучение в офисе", [JobCriterion.PaidAccess] = "платежи", [JobCriterion.Age] = "дата", [JobCriterion.Level] = "уровень",
     };
 
     private static string? Pay(VacancyFacts f)

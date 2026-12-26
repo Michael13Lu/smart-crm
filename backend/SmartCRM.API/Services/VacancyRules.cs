@@ -28,6 +28,7 @@ public static class VacancyRules
         EmployerCountry = T(f.EmployerCountry), City = T(f.City), Schedule = T(f.Schedule), WorkDays = f.WorkDays is { Count: > 0 } d ? d.Distinct().Order().ToList() : null,
         WorkFrom = T(f.WorkFrom), WorkTo = T(f.WorkTo), WorkTimeZone = T(f.WorkTimeZone), Currency = T(f.Currency)?.ToUpperInvariant(),
         Languages = f.Languages?.Where(l => l is not null).Select(l => l with { Language = l.Language?.Trim() ?? "" }).ToList(),
+        ExperienceIn = T(f.ExperienceIn), Channels = f.Channels is { Count: > 0 } ch ? ch.Distinct().Order().ToList() : null,
         Warnings = T(f.Warnings), Questions = T(f.Questions), NextStep = T(f.NextStep),
     };
 
@@ -43,7 +44,7 @@ public static class VacancyRules
             if (text?.Length > MaxLong) return $"The {name} can be up to {MaxLong} characters.";
         foreach (var (name, text) in new[] { ("requirements", f.Requirements), ("contacts", f.Contacts), ("schedule", f.Schedule), ("warnings", f.Warnings), ("questions", f.Questions) })
             if (text?.Length > MaxText) return $"The {name} can be up to {MaxText} characters.";
-        foreach (var (name, text) in new[] { ("company", f.Company), ("source", f.Source), ("occupation", f.Occupation), ("industry", f.Industry), ("employerCountry", f.EmployerCountry), ("city", f.City), ("nextStep", f.NextStep) })
+        foreach (var (name, text) in new[] { ("company", f.Company), ("source", f.Source), ("occupation", f.Occupation), ("industry", f.Industry), ("employerCountry", f.EmployerCountry), ("city", f.City), ("experienceIn", f.ExperienceIn), ("nextStep", f.NextStep) })
             if (text?.Length > MaxShort) return $"{name} can be up to {MaxShort} characters.";
         if (f.Skills is { } skills && ListProblem("skills", skills) is { } bad) return bad;
         foreach (var t in new[] { f.WorkFrom, f.WorkTo })
@@ -65,6 +66,8 @@ public static class VacancyRules
         EmployerCountries = List(c.EmployerCountries), Cities = List(c.Cities), Employment = (c.Employment ?? []).Distinct().ToList(),
         Contracts = (c.Contracts ?? []).Distinct().ToList(), Formats = (c.Formats ?? []).Distinct().ToList(),
         Languages = (c.Languages ?? []).Where(l => l is not null).Select(l => l with { Language = l.Language?.Trim() ?? "" }).ToList(), Rules = c.Rules ?? [],
+        Levels = (c.Levels ?? []).Distinct().Order().ToList(), Chances = (c.Chances ?? []).Distinct().Order().ToList(),
+        Experience = (c.Experience ?? []).Where(e => e is not null).Select(e => e with { Field = e.Field?.Trim() ?? "" }).ToList(),
     };
 
     public static string? Check(string name, JobCriteria c)
@@ -85,6 +88,8 @@ public static class VacancyRules
         if (c.SalaryMin is < 0 or > 100_000_000) return "The salary is not a sensible amount.";
         if (c.SalaryCurrency.Length != 3 || !c.SalaryCurrency.All(char.IsAsciiLetterUpper)) return "The currency is three letters, for example ILS.";
         if (c.ExperienceYears is < 0 or > 60) return "Years of experience are from 0 to 60.";
+        if (c.Experience.Count > MaxList || c.Experience.Any(e => e.Field.Trim(',', ' ').Length is 0 || e.Field.Length > MaxShort || e.Years is < 0 or > 60))
+            return $"Name each field of experience, up to {MaxShort} characters, with 0 to 60 years.";
         if (c.MaxAgeDays is < 1 or > 365) return "The age of a vacancy is from 1 to 365 days.";
         if (c.Notes?.Length > MaxText) return $"The notes can be up to {MaxText} characters.";
         if (c.Rules.Values.Any(r => r is null || r.Weight is < 1 or > 5)) return "A weight is from 1 to 5.";

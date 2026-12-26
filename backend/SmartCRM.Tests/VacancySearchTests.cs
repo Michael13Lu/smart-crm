@@ -212,13 +212,15 @@ public class VacancySearchTests(CrmApp app) : IClassFixture<CrmApp>
             db.JobMailboxes.Add(new JobMailbox { UserId = userId, Address = "jobs@test.dev", PasswordCipher = app.Services.GetRequiredService<SecretBox>().Encrypt(app.Mailbox.Password) });
         });
         app.Mailbox.Emails.Add(new MailItem(1, "agent@alljobs.co.il", "s", DateTime.UtcNow.AddDays(-1), """<a href="https://www.alljobs.co.il/Search/UploadSingle.aspx?JobID=5">Evening &lt;clerk&gt;</a> Haifa""", null));
+        // Saved, but above the level he applies for: no message about it
+        app.Mailbox.Emails.Add(new MailItem(3, "agent@alljobs.co.il", "s", DateTime.UtcNow.AddDays(-1), """<a href="https://www.alljobs.co.il/Search/UploadSingle.aspx?JobID=7">Senior clerk</a> Haifa""", null));
         app.Mailbox.Emails.Add(new MailItem(2, "agent@alljobs.co.il", "old", DateTime.UtcNow.AddDays(-20), """<a href="https://www.alljobs.co.il/Search/UploadSingle.aspx?JobID=6">Old</a>""", null));
         var sources = await Read<VacancySourcesDto>(await client.GetAsync("/api/vacancies/sources"));
         Assert.True(sources is { MailConnected: true, TelegramLinked: true } && sources.Sources.Count == 7 && !sources.WebReady);
 
         var profile = await Read<JobProfileDto>(await client.PostJson("/api/vacancies/profiles", new
         {
-            name = "Evening", criteria = new { free = new[] { new { days = new[] { "Monday" }, from = "17:00", to = "23:00" } }, rules = new { Schedule = new { level = "Required" } } },
+            name = "Evening", criteria = new { levels = new[] { "Junior" }, chances = Array.Empty<string>(), free = new[] { new { days = new[] { "Monday" }, from = "17:00", to = "23:00" } }, rules = new { Schedule = new { level = "Required" } } },
             search = new { auto = true, sources = new[] { VacancySources.Mail } },
         }));
         Assert.NotNull(profile.NextSearchAt);
@@ -232,7 +234,7 @@ public class VacancySearchTests(CrmApp app) : IClassFixture<CrmApp>
         Assert.Contains("Не указано: часы работы", message);
         Assert.Contains("JobID=5", message);
         var run = Assert.Single(await Read<List<JobSearchRunDto>>(await client.GetAsync("/api/vacancies/searches")));
-        Assert.Equal((false, true, 1), (run.Manual, run.Report.Notified, run.Report.Added));
+        Assert.Equal((false, true, 2), (run.Manual, run.Report.Notified, run.Report.Added));
 
         // A mailbox that refuses is said in the report, without the password
         app.Mailbox.Password = "changed";

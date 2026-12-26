@@ -105,6 +105,100 @@ public class JobFitTests
     }
 
     [Fact]
+    public void A_level_nobody_wrote_down_is_known_when_the_user_knows_enough()
+    {
+        var c = With(new JobCriteria { Languages = [new() { Language = "Hebrew", Written = LanguageLevel.Native, Spoken = LanguageLevel.Native }, new() { Language = "English", Written = LanguageLevel.Intermediate, Spoken = LanguageLevel.None }] }, (JobCriterion.Languages, CriterionLevel.Required, 1));
+        VacancyFacts Asks(string language, LanguageLevel? written, params ContactChannel[] channels) => new() { Title = "Job", Languages = [new() { Language = language, Written = written }], Channels = [.. channels] };
+        Assert.Equal(FitGroup.Fits, Of(Asks("Hebrew", null), c).Group);
+        // "Good English": by writing or by phone?
+        Assert.Equal(FitGroup.Clarify, Of(Asks("English", LanguageLevel.Intermediate), c).Group);
+        Assert.Equal(FitGroup.Clarify, Of(Asks("English", LanguageLevel.Intermediate, ContactChannel.Chat), c).Group);
+        Assert.Equal(FitGroup.No, Of(Asks("English", LanguageLevel.Intermediate, ContactChannel.Chat, ContactChannel.Phone), c).Group);
+    }
+
+    [Theory]
+    [InlineData("Senior Support Engineer", JobLevel.Senior)]
+    [InlineData("Team Lead, QA", JobLevel.Senior)]
+    [InlineData("Staff Software Engineer", JobLevel.Senior)]
+    [InlineData("Head of Support", JobLevel.Manager)]
+    [InlineData("Customer Success Manager", JobLevel.Manager)]
+    [InlineData("Junior Developer", JobLevel.Junior)]
+    [InlineData("מנהל/ת מוקד שירות", JobLevel.Manager)]
+    [InlineData("דרושים מנהלי חנות", JobLevel.Manager)]
+    [InlineData("עוזר/ת מנהלי/ת", null)]
+    [InlineData("אחמ\"ש ערב", JobLevel.Manager)]
+    [InlineData("מפתח/ת Full Stack בכיר/ה", JobLevel.Senior)]
+    [InlineData("Старший разработчик", JobLevel.Senior)]
+    [InlineData("נציג/ת שירות ללא ניסיון", JobLevel.Junior)]
+    [InlineData("Support staff", null)]
+    [InlineData("Lead Generation Specialist", null)]
+    [InlineData("Social Media Manager", null)]
+    [InlineData("מנהל/ת חשבונות", null)]
+    [InlineData("Менеджер по продажам", null)]
+    public void The_title_names_the_level(string title, JobLevel? level) => Assert.Equal(level is { } l ? [l] : [], JobLevels.Of(title));
+
+    [Fact]
+    public void Levels_the_user_does_not_apply_for_are_kept_out_of_the_short_list()
+    {
+        var c = new JobCriteria { Levels = [JobLevel.Junior], Chances = [] };
+        Assert.True(Of(new VacancyFacts { Title = "Support agent" }, c).Recommended);
+        Assert.True(Of(new VacancyFacts { Title = "Junior / Senior developer" }, c).Recommended);
+        var senior = Of(new VacancyFacts { Title = "Senior agent" }, c);
+        // It only breaks a wish: not unfit, but not worth the time either
+        Assert.Equal((FitGroup.Fits, false), (senior.Group, senior.Recommended));
+        Assert.Equal(FitGroup.No, Of(new VacancyFacts { Title = "Senior agent" }, With(c, (JobCriterion.Level, CriterionLevel.Required, 1))).Group);
+        // Only the title counts, and a title without a level is not something to clarify
+        Assert.Equal((FitGroup.Fits, true), (Of(new VacancyFacts { Title = "Agent", Description = "Reports to a senior manager" }, With(c, (JobCriterion.Level, CriterionLevel.Required, 1), (JobCriterion.FromMyCountry, CriterionLevel.Ignore, 1))) is var f ? (f.Group, f.Recommended) : default));
+    }
+
+    [Fact]
+    public void Experience_counts_only_in_its_field()
+    {
+        var c = With(new JobCriteria { ExperienceYears = 10, Experience = [new() { Field = "software development, programming, developer", Years = 10 }, new() { Field = "customer service", Years = 1 }], Skills = ["React"] },
+            (JobCriterion.Experience, CriterionLevel.Required, 1), (JobCriterion.FromMyCountry, CriterionLevel.Ignore, 1));
+        VacancyFacts Asks(decimal? years, string? field, bool? optional = null) => new() { Title = "Job", ExperienceYears = years, ExperienceIn = field, ExperienceOptional = optional };
+        Assert.Equal(FitGroup.No, Of(Asks(5, "sales"), c).Group);
+        Assert.Equal(FitGroup.Fits, Of(Asks(5, "sales", true), c).Group);
+        Assert.Equal(FitGroup.Fits, Of(Asks(5, "Programming"), c).Group);
+        Assert.Equal(FitGroup.Fits, Of(Asks(5, "development"), c).Group);
+        Assert.Equal(FitGroup.No, Of(Asks(2, "customer service"), c).Group);
+        Assert.Equal(FitGroup.Clarify, Of(Asks(3, "React"), c).Group);
+        Assert.Equal(FitGroup.Clarify, Of(Asks(3, null), c).Group);
+        Assert.Equal(FitGroup.No, Of(Asks(12, null), c).Group);
+        Assert.Equal(FitGroup.Fits, Of(Asks(null, null), c).Group);
+        Assert.Equal(FitGroup.Fits, Of(Asks(0, null), c).Group);
+        // Without fields the years are compared as they are
+        Assert.Equal(FitGroup.Fits, Of(Asks(5, "sales"), c with { Experience = [] }).Group);
+    }
+
+    [Fact]
+    public void The_short_list_needs_an_advantage()
+    {
+        var c = Evenings with
+        {
+            Languages = [new() { Language = "Hebrew", Written = LanguageLevel.Native, Spoken = LanguageLevel.Native }, new() { Language = "Russian", Written = LanguageLevel.Native }, new() { Language = "English", Written = LanguageLevel.Native }],
+            Experience = [new() { Field = "programming", Years = 10 }],
+        };
+        ChanceKind[] Why(VacancyFacts v) { var f = Of(v, c); Assert.Equal(f.Chances.Count > 0, f.Recommended); return [.. f.Chances]; }
+        var plain = new VacancyFacts { Title = "Support agent", Description = "We answer customers", FlexibleHours = true };
+        Assert.Empty(Why(plain));
+        Assert.Empty(Why(plain with { Languages = [new() { Language = "English", Written = LanguageLevel.Fluent }] }));
+        Assert.Equal([ChanceKind.MyLanguage], Why(plain with { Title = "נציג/ת תמיכה Chat", Description = "מענה ללקוחות" }));
+        Assert.Equal([ChanceKind.MyLanguage], Why(plain with { Languages = [new() { Language = "Russian", Written = LanguageLevel.Fluent }] }));
+        Assert.Equal([ChanceKind.Training, ChanceKind.Writing], Why(plain with { Training = true, Channels = [ContactChannel.Chat, ContactChannel.Email] }));
+        Assert.Empty(Why(plain with { Channels = [ContactChannel.Chat, ContactChannel.Phone] }));
+        Assert.Equal([ChanceKind.MyHours], Why(Shift("18:00", "22:00", "Asia/Jerusalem", Mon)));
+        Assert.Equal([ChanceKind.MyField], Why(plain with { ExperienceYears = 3, ExperienceIn = "programming" }));
+        Assert.Equal([ChanceKind.NoExperience], Why(plain with { ExperienceYears = 0 }));
+        // The user chooses what counts; a clear "no" or a closed vacancy outweighs everything
+        Assert.False(Of(plain with { Training = true }, c with { Chances = [ChanceKind.Writing] }).Recommended);
+        Assert.False(Of(plain with { Training = true, ExperienceYears = 3, ExperienceIn = "sales" }, c).Recommended);
+        Assert.False(Of(plain with { Training = true, Closed = true }, c).Recommended);
+        Assert.False(Of(plain with { Training = true, DegreeRequired = true }, c).Recommended);
+        Assert.False(Of(plain with { Training = true }, c with { ExcludeWords = ["agent"] }).Recommended);
+    }
+
+    [Fact]
     public void Pay_is_compared_per_month_and_only_in_the_same_currency()
     {
         var c = new JobCriteria { SalaryMin = 50 };

@@ -23,7 +23,7 @@ public static class VacancyAnalysisPrompt
     private static readonly Dictionary<string, (JobCriterion Criterion, Func<JobCriteria, bool> Stated)> Parts = new(StringComparer.OrdinalIgnoreCase)
     {
         ["country"] = (JobCriterion.FromMyCountry, c => c.Country.Length > 0), ["professions"] = (JobCriterion.Occupation, c => c.Occupations.Count > 0), ["skills"] = (JobCriterion.Skills, c => c.Skills.Count > 0),
-        ["languages"] = (JobCriterion.Languages, c => c.Languages.Count > 0), ["experienceYears"] = (JobCriterion.Experience, c => c.ExperienceYears is not null), ["hasDegree"] = (JobCriterion.Education, _ => true),
+        ["languages"] = (JobCriterion.Languages, c => c.Languages.Count > 0), ["experienceYears"] = (JobCriterion.Experience, c => c.ExperienceYears is not null || c.Experience.Count > 0), ["hasDegree"] = (JobCriterion.Education, _ => true),
         ["freeTime"] = (JobCriterion.Schedule, c => c.Free.Count > 0), ["formats"] = (JobCriterion.Format, c => c.Formats.Count > 0), ["employment"] = (JobCriterion.Employment, c => c.Employment.Count > 0),
         ["payAtLeast"] = (JobCriterion.Salary, c => c.SalaryMin is not null),
     };
@@ -51,7 +51,7 @@ public static class VacancyAnalysisPrompt
         var c = profile.Criteria;
         sb.AppendLine(JsonSerializer.Serialize(new
         {
-            c.Country, professions = c.Occupations, c.Skills, c.Languages, c.ExperienceYears, c.HasDegree, freeTime = c.Free, c.TimeZone, c.Formats, c.Employment,
+            c.Country, professions = c.Occupations, c.Skills, c.Languages, c.ExperienceYears, experienceByField = c.Experience, c.HasDegree, freeTime = c.Free, c.TimeZone, c.Formats, c.Employment,
             payAtLeast = c.SalaryMin is { } min ? $"{min} {c.SalaryCurrency} per {c.SalaryPer}" : null,
         }, FactsJson.Options));
         if (fit is not null)

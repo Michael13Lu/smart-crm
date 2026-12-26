@@ -9,6 +9,12 @@ export type ContractKind = "Employee" | "Contractor";
 export type PayPeriod = "Hour" | "Month" | "Year";
 export type LanguageLevel = "None" | "Basic" | "Intermediate" | "Fluent" | "Native";
 
+/** A level the title of a vacancy names. */
+export type JobLevel = "Junior" | "Senior" | "Manager";
+export type ContactChannel = "Phone" | "Video" | "Chat" | "Email";
+/** What gives the user an advantage over other applicants. */
+export type ChanceKind = "MyLanguage" | "Training" | "NoExperience" | "Writing" | "MyHours" | "MyField";
+
 export interface LanguageSkill { language: string; written?: LanguageLevel | null; spoken?: LanguageLevel | null }
 
 /** What the vacancy states; anything missing is not stated. */
@@ -43,6 +49,12 @@ export interface VacancyFacts {
   salaryPer?: PayPeriod | null;
   languages?: LanguageSkill[] | null;
   experienceYears?: number | null;
+  /** The field these years are asked in. */
+  experienceIn?: string | null;
+  experienceOptional?: boolean | null;
+  /** New workers are taught the job. */
+  training?: boolean | null;
+  channels?: ContactChannel[] | null;
   degreeRequired?: boolean | null;
   officeTraining?: boolean | null;
   paidAccess?: boolean | null;
@@ -57,12 +69,12 @@ export interface VacancyFacts {
 }
 
 export type JobCriterion = "Occupation" | "Industry" | "Skills" | "Employment" | "Contract" | "Format" | "EmployerCountry" | "FromMyCountry" | "City"
-  | "Schedule" | "HoursPerWeek" | "Salary" | "Languages" | "Experience" | "Education" | "OfficeTraining" | "PaidAccess" | "Age";
+  | "Schedule" | "HoursPerWeek" | "Salary" | "Languages" | "Experience" | "Education" | "OfficeTraining" | "PaidAccess" | "Age" | "Level";
 export type CriterionLevel = "Ignore" | "Preferred" | "Required";
 export type FitGroup = "Fits" | "Clarify" | "No";
 
 export interface FitCheck { criterion: JobCriterion; level: CriterionLevel; answer: "Yes" | "No" | "Unknown"; detail: string }
-export interface Fit { profileId: string; profileName: string; group: FitGroup; score?: number | null; known: number; checks: FitCheck[]; excluded?: string | null }
+export interface Fit { profileId: string; profileName: string; group: FitGroup; score?: number | null; known: number; checks: FitCheck[]; excluded?: string | null; recommended: boolean; chances: ChanceKind[] }
 
 /** What the user sent to the employer. The interview is the clock time in Israel. */
 export interface VacancyApplication {
@@ -103,6 +115,10 @@ export interface JobCriteria {
   salaryPer: PayPeriod;
   languages: LanguageSkill[];
   experienceYears?: number | null;
+  /** The same by fields; the names of one field are separated by commas. */
+  experience: { field: string; years: number }[];
+  levels: JobLevel[];
+  chances: ChanceKind[];
   hasDegree: boolean;
   maxAgeDays?: number | null;
   notes?: string | null;
@@ -122,7 +138,7 @@ export interface VacancySources { sources: { name: string; about: string; url?: 
 export type VacancyStage = "Found" | "Applied" | "Archive";
 /** What the user chose above the list; empty = any. */
 export interface VacancyFilter {
-  words: string; sources: string[]; formats: WorkFormat[]; employment: EmploymentKind[]; groups: FitGroup[]; city: string; days?: number | null;
+  words: string; sources: string[]; formats: WorkFormat[]; employment: EmploymentKind[]; groups: FitGroup[]; recommended: boolean; city: string; days?: number | null;
   payFrom?: number | null; currency: string; per: PayPeriod; experienceMax?: number | null; myHours: boolean; myLanguages: boolean; myCountry: boolean;
   /** Also those that do not state what is filtered by. */
   unstated: boolean; sort: "Newest" | "BestFit" | "Pay";
@@ -131,7 +147,7 @@ export interface VacancyFilter {
 export interface FindVacancies { filter: VacancyFilter; stage?: VacancyStage; profileId?: string; open?: string; take: number }
 export interface VacancyPage {
   stage: VacancyStage; total: number; vacancies: Vacancy[]; stages: Partial<Record<VacancyStage, number>>; groups: Partial<Record<FitGroup, number>>;
-  sources: { name: string; count: number }[]; cities: string[]; waiting: number; keepDays: number;
+  sources: { name: string; count: number }[]; cities: string[]; waiting: number; keepDays: number; recommended: number;
 }
 
 const URL = "/api/vacancies";

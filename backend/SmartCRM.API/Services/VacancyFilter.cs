@@ -13,6 +13,8 @@ public sealed record VacancyFilter
     public List<WorkFormat> Formats { get; init; } = [];
     public List<EmploymentKind> Employment { get; init; } = [];
     public List<FitGroup> Groups { get; init; } = [];
+    /// <summary>Only the short list: see <see cref="Fit.Recommended"/>. Means something only among the found ones.</summary>
+    public bool Recommended { get; init; }
     public string? City { get; init; }
     /// <summary>Published, or come when the date is not stated, within this many days.</summary>
     public int? Days { get; init; }
@@ -38,7 +40,7 @@ public sealed record VacancyFilter
 
     public static DateOnly Day(Vacancy v) => v.Facts.PostedOn ?? DateOnly.FromDateTime(v.CreatedAt);
 
-    /// <summary>Everything except <see cref="Groups"/>, which needs the comparison with the profiles.</summary>
+    /// <summary>Everything except <see cref="Groups"/> and <see cref="Recommended"/>, which need the comparison with the profiles.</summary>
     /// <param name="mine">Whose hours, languages and country are meant; null = nobody's, and these three do nothing.</param>
     public Func<Vacancy, bool> Matcher(JobCriteria? mine, DateTime nowUtc)
     {

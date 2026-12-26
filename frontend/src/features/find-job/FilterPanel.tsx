@@ -6,14 +6,20 @@ import { inputClass, NumberField, PickMany, SelectField } from "./fields";
 import { EMPLOYMENT, FIT, FORMATS, PERIODS } from "./shared";
 
 export const EMPTY_FILTER: VacancyFilter = {
-  words: "", sources: [], formats: [], employment: [], groups: [], city: "", days: null, payFrom: null, currency: "ILS", per: "Month", experienceMax: null,
+  words: "", sources: [], formats: [], employment: [], groups: [], recommended: false, city: "", days: null, payFrom: null, currency: "ILS", per: "Month", experienceMax: null,
   myHours: false, myLanguages: false, myCountry: false, unstated: true, sort: "Newest",
 };
 const KEY = "find-job-filter";
 
+/** What opens first: the short list, the best at the top. */
+const FIRST: VacancyFilter = { ...EMPTY_FILTER, recommended: true, sort: "BestFit" };
 /** The filter stays in this browser. A part added later, or a broken record, takes the empty value. */
 export function savedFilter(): VacancyFilter {
-  try { return { ...EMPTY_FILTER, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") }; } catch { return EMPTY_FILTER; }
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? "{}");
+    // Saved before there was a short list
+    return "recommended" in saved ? { ...EMPTY_FILTER, ...saved } : { ...FIRST, ...saved, recommended: true, sort: "BestFit" };
+  } catch { return FIRST; }
 }
 export function saveFilter(f: VacancyFilter) {
   try { localStorage.setItem(KEY, JSON.stringify(f)); } catch { /* a private window: only not remembered */ }
@@ -71,7 +77,7 @@ export function FilterPanel({ filter, page, country, busy, onChange, onKeepDays 
               {(KEEP.some(([k]) => k === keep) ? KEEP : [...KEEP, [keep, `${keep} days`]]).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
             </select>
           </label>
-          <button type="button" disabled={count === 0} onClick={() => onChange({ ...EMPTY_FILTER, words: filter.words, sort: filter.sort })} className="rounded-lg border border-gray-200 px-3 py-2 text-xs text-gray-700 hover:bg-gray-50 disabled:opacity-50">Clear the filters</button>
+          <button type="button" disabled={count === 0} onClick={() => onChange({ ...EMPTY_FILTER, words: filter.words, sort: filter.sort, recommended: filter.recommended })} className="rounded-lg border border-gray-200 px-3 py-2 text-xs text-gray-700 hover:bg-gray-50 disabled:opacity-50">Clear the filters</button>
         </div>
       </div>
     </details>

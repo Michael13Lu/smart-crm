@@ -1,4 +1,4 @@
-import type { ContractKind, Day, EmploymentKind, FitGroup, FreeTime, JobCriteria, JobCriterion, JobSearchSettings, LanguageLevel, LanguageSkill, PayPeriod, SaveJobProfile, VacancyFacts, VacancyStage, VacancyStatus, WorkFormat } from "@/services/vacancies.service";
+import type { ChanceKind, ContactChannel, ContractKind, Day, EmploymentKind, FitGroup, FreeTime, JobCriteria, JobCriterion, JobLevel, JobSearchSettings, LanguageLevel, LanguageSkill, PayPeriod, SaveJobProfile, VacancyFacts, VacancyStage, VacancyStatus, WorkFormat } from "@/services/vacancies.service";
 
 type Options<T extends string> = [T, string][];
 export const DAYS: Options<Day> = [["Sunday", "Sun"], ["Monday", "Mon"], ["Tuesday", "Tue"], ["Wednesday", "Wed"], ["Thursday", "Thu"], ["Friday", "Fri"], ["Saturday", "Sat"]];
@@ -7,6 +7,9 @@ export const EMPLOYMENT: Options<EmploymentKind> = [["FullTime", "Full time"], [
 export const CONTRACTS: Options<ContractKind> = [["Employee", "Employee"], ["Contractor", "Contractor"]];
 export const PERIODS: Options<PayPeriod> = [["Hour", "an hour"], ["Month", "a month"], ["Year", "a year"]];
 export const LEVELS: Options<LanguageLevel> = [["None", "None"], ["Basic", "Basic"], ["Intermediate", "Intermediate"], ["Fluent", "Fluent"], ["Native", "Native"]];
+export const JOB_LEVELS: Options<JobLevel> = [["Junior", "Junior, no experience"], ["Senior", "Senior, lead"], ["Manager", "Manager, head"]];
+export const CHANNELS: Options<ContactChannel> = [["Phone", "Phone"], ["Video", "Video calls"], ["Chat", "Chat"], ["Email", "Email"]];
+export const CHANCES: Options<ChanceKind> = [["MyLanguage", "Your native language"], ["Training", "They teach the job"], ["NoExperience", "No experience needed"], ["Writing", "In writing, no calls"], ["MyHours", "Shift in your free hours"], ["MyField", "Experience in your field"]];
 export const STATUSES: Options<VacancyStatus> = [
   ["New", "New"], ["Considering", "Considering"], ["Preparing", "Preparing to apply"], ["Applied", "Applied"], ["Waiting", "Waiting for an answer"], ["Interview", "Interview"],
   ["Test", "Test task"], ["Offer", "Offer"], ["Accepted", "Accepted"], ["Refused", "Refused"], ["Skipped", "Not for me"],
@@ -14,7 +17,7 @@ export const STATUSES: Options<VacancyStatus> = [
 export const CRITERIA: Options<JobCriterion> = [
   ["Schedule", "Working hours"], ["Format", "Remote or on site"], ["FromMyCountry", "Open to my country"], ["Languages", "Languages"], ["PaidAccess", "No payment from me"], ["OfficeTraining", "No training in the office"],
   ["Salary", "Pay"], ["Occupation", "Profession"], ["Skills", "Skills"], ["Industry", "Industry"], ["Employment", "Kind of employment"], ["Contract", "Employee or contractor"], ["HoursPerWeek", "Hours a week"],
-  ["EmployerCountry", "Employer's country"], ["City", "City"], ["Experience", "Experience"], ["Education", "Degree"], ["Age", "How fresh it is"],
+  ["EmployerCountry", "Employer's country"], ["City", "City"], ["Experience", "Experience"], ["Level", "Level in the title"], ["Education", "Degree"], ["Age", "How fresh it is"],
 ];
 export const label = <T extends string>(options: Options<T>, key?: T | null) => options.find(([k]) => k === key)?.[1] ?? "";
 
@@ -37,7 +40,7 @@ export const STAGES: { key: VacancyStage; label: string; statuses: VacancyStatus
 export const EMPTY_FACTS: VacancyFacts = { title: "", closed: false };
 export const EMPTY_CRITERIA: JobCriteria = {
   timeZone: "Asia/Jerusalem", country: "Israel", free: [], occupations: [], industries: [], skills: [], excludeWords: [], employment: [], contracts: [], formats: [],
-  employerCountries: [], cities: [], salaryCurrency: "ILS", salaryPer: "Hour", languages: [], hasDegree: false, rules: {},
+  employerCountries: [], cities: [], salaryCurrency: "ILS", salaryPer: "Hour", languages: [], experience: [], levels: [], chances: CHANCES.map(([k]) => k), hasDegree: false, rules: {},
 };
 export const EMPTY_SEARCH: JobSearchSettings = { auto: false, times: ["08:00"], days: [], notify: true, saveAll: true, includeClarify: true, read: true, maxNew: 10, sources: [], webQueries: [] };
 const WEEKDAYS: Day[] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"];

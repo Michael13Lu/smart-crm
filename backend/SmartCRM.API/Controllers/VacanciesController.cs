@@ -38,7 +38,8 @@ public record FindVacanciesRequest(VacancyFilter? Filter = null, VacancyStage? S
 public record SourceCountDto(string Name, int Count);
 /// <param name="Total">How many pass the filter; the list holds the first of them.</param>
 /// <param name="Groups">How many of each group pass the rest of the filter.</param>
-public record VacancyPageDto(VacancyStage Stage, int Total, List<VacancyDto> Vacancies, Dictionary<string, int> Stages, Dictionary<string, int> Groups, List<SourceCountDto> Sources, List<string> Cities, int Waiting, int KeepDays);
+/// <param name="Recommended">How many of the short list pass the rest of the filter.</param>
+public record VacancyPageDto(VacancyStage Stage, int Total, List<VacancyDto> Vacancies, Dictionary<string, int> Stages, Dictionary<string, int> Groups, List<SourceCountDto> Sources, List<string> Cities, int Waiting, int KeepDays, int Recommended);
 public record KeepDaysDto(int Days);
 
 /// <summary>
@@ -77,6 +78,9 @@ public class VacanciesController(AppDbContext db, VacancySearch search, VacancyM
         var here = all.Where(v => VacancyFilter.StageOf(v) == stage).ToList();
         var passed = here.Where(filter.Matcher(profiles.FirstOrDefault()?.Criteria, now)).Select(v => (V: v, Fit: JobFit.Best(v.Facts, profiles, now))).ToList();
         var groups = passed.Where(x => x.Fit is not null).CountBy(x => x.Fit!.Group.ToString()).ToDictionary();
+        var recommended = passed.Count(x => x.Fit?.Recommended == true);
+        // Without a profile there is nothing to recommend by, and what he applied for is not chosen any more
+        if (filter.Recommended && stage == VacancyStage.Found && profiles.Count > 0) passed = passed.Where(x => x.Fit!.Recommended).ToList();
         if (filter.Groups.Count > 0) passed = passed.Where(x => x.Fit is { } f && filter.Groups.Contains(f.Group)).ToList();
         if (linked is not null && VacancyFilter.StageOf(linked) == stage && passed.All(x => x.V.Id != linked.Id)) passed.Add((linked, JobFit.Best(linked.Facts, profiles, now)));
 
@@ -88,12 +92,12 @@ public class VacanciesController(AppDbContext db, VacancySearch search, VacancyM
             VacancySort.Pay => sorted.ThenBy(x => MonthlyPay(x.V.Facts) is null).ThenByDescending(x => x.V.Facts.Currency == filter.Currency).ThenBy(x => x.V.Facts.Currency).ThenByDescending(x => MonthlyPay(x.V.Facts)),
             _ => sorted,
         };
-        var list = sorted.ThenBy(x => x.Fit?.Group ?? FitGroup.Fits).ThenByDescending(x => x.Fit?.Score ?? 0).ThenByDescending(x => x.V.CreatedAt).ThenBy(x => x.V.Id)
+        var list = sorted.ThenByDescending(x => x.Fit?.Recommended).ThenByDescending(x => x.Fit is { Recommended: true } f ? f.Chances.Count : 0).ThenBy(x => x.Fit?.Group ?? FitGroup.Fits).ThenByDescending(x => x.Fit?.Score ?? 0).ThenByDescending(x => x.V.CreatedAt).ThenBy(x => x.V.Id)
             .Take(Math.Clamp(r.Take, 1, 500)).Select(x => ToDto(x.V, x.Fit)).ToList();
         return new VacancyPageDto(stage, passed.Count, list, all.CountBy(v => VacancyFilter.StageOf(v).ToString()).ToDictionary(), groups,
             here.Where(v => v.Facts.Source is not null).CountBy(v => v.Facts.Source!).OrderByDescending(x => x.Value).Take(30).Select(x => new SourceCountDto(x.Key, x.Value)).ToList(),
             here.Where(v => v.Facts.City is not null).SelectMany(v => v.Facts.City!.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)).CountBy(c => c).OrderByDescending(x => x.Value).Take(100).Select(x => x.Key).ToList(),
-            all.Count(v => v.ReadWanted), await db.Users.Where(u => u.Id == UserId).Select(u => u.VacancyKeepDays).FirstOrDefaultAsync(ct));
+            all.Count(v => v.ReadWanted), await db.Users.Where(u => u.Id == UserId).Select(u => u.VacancyKeepDays).FirstOrDefaultAsync(ct), recommended);
 
         static decimal? MonthlyPay(VacancyFacts f) => (f.SalaryTo ?? f.SalaryFrom) is not { } pay || f.SalaryPer is not { } per ? null
             : per switch { PayPeriod.Hour => pay * (f.HoursPerWeek ?? 40) * 52 / 12, PayPeriod.Year => pay / 12, _ => pay };
@@ -346,7 +350,7 @@ public class VacanciesController(AppDbContext db, VacancySearch search, VacancyM
     {
         var now = DateTime.UtcNow;
         return list.Select(v => ToDto(v, JobFit.Best(v.Facts, profiles, now)))
-            .OrderBy(v => v.Fit?.Group ?? FitGroup.Fits).ThenByDescending(v => v.Fit?.Score ?? 0).ThenByDescending(v => v.CreatedAt);
+            .OrderByDescending(v => v.Fit?.Recommended).ThenByDescending(v => v.Fit is { Recommended: true } f ? f.Chances.Count : 0).ThenBy(v => v.Fit?.Group ?? FitGroup.Fits).ThenByDescending(v => v.Fit?.Score ?? 0).ThenByDescending(v => v.CreatedAt);
     }
 
     private Task<List<JobProfile>> Profiles(Guid? id, CancellationToken ct) =>

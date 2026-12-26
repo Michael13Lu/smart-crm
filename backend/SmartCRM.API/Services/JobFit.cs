@@ -10,13 +10,17 @@ public enum FitGroup { Fits, Clarify, No }
 public sealed record FitCheck(JobCriterion Criterion, CriterionLevel Level, FitAnswer Answer, string Detail);
 /// <param name="Score">0–100: the weight of what is confirmed to match among all that matters; what is not stated gives nothing. Null: the profile asks for nothing.</param>
 /// <param name="Known">0–100: how much of what matters the vacancy states at all.</param>
-public sealed record Fit(Guid ProfileId, string ProfileName, FitGroup Group, int? Score, int Known, IReadOnlyList<FitCheck> Checks, string? Excluded);
+/// <param name="Recommended">Belongs to the short list: nothing speaks clearly against the user, and something speaks for him.</param>
+/// <param name="Chances">What gives him an advantage over other applicants.</param>
+public sealed record Fit(Guid ProfileId, string ProfileName, FitGroup Group, int? Score, int Known, IReadOnlyList<FitCheck> Checks, string? Excluded, bool Recommended, IReadOnlyList<ChanceKind> Chances);
 
 /// <summary>Compares a vacancy with a search profile. Only stated facts count: what is not known is said to be unknown.</summary>
 public static class JobFit
 {
     /// <summary>Vacancies rarely mention these when there is nothing to mention, so silence alone does not send one to "clarify".</summary>
-    private static readonly HashSet<JobCriterion> SilenceIsNormal = [JobCriterion.PaidAccess, JobCriterion.OfficeTraining, JobCriterion.Education, JobCriterion.Experience];
+    private static readonly HashSet<JobCriterion> SilenceIsNormal = [JobCriterion.PaidAccess, JobCriterion.OfficeTraining, JobCriterion.Education, JobCriterion.Experience, JobCriterion.Level];
+    /// <summary>With a "no" here others will be chosen, also when the user only prefers it.</summary>
+    private static readonly HashSet<JobCriterion> Barriers = [JobCriterion.Level, JobCriterion.Experience, JobCriterion.Languages, JobCriterion.Education];
 
     public static Fit Evaluate(VacancyFacts v, JobProfile profile, DateTime nowUtc)
     {
@@ -36,15 +40,26 @@ public static class JobFit
         var excluded = c.ExcludeWords.FirstOrDefault(w => HasWord(text, w));
         var required = checks.Where(x => x.Level == CriterionLevel.Required).ToList();
         var group = excluded is not null || required.Any(x => x.Answer == FitAnswer.No) ? FitGroup.No
-            : required.Any(x => x.Answer == FitAnswer.Unknown && !SilenceIsNormal.Contains(x.Criterion)) ? FitGroup.Clarify
+            : required.Any(x => x.Answer == FitAnswer.Unknown && !(SilenceIsNormal.Contains(x.Criterion) && !(x.Criterion == JobCriterion.Experience && v.ExperienceYears is not null))) ? FitGroup.Clarify
             : FitGroup.Fits;
+        var chances = JobChances.Of(v, c, checks);
+        var recommended = group != FitGroup.No && !v.Closed && IsRelevant(checks) && !checks.Any(x => x.Answer == FitAnswer.No && Barriers.Contains(x.Criterion)) && (chances.Count > 0 || c.Chances.Count == 0);
         return new Fit(profile.Id, profile.Name, group,
-            total == 0 ? null : (int)Math.Round(100m * matched / total), total == 0 ? 0 : (int)Math.Round(100m * known / total), checks, excluded);
+            total == 0 ? null : (int)Math.Round(100m * matched / total), total == 0 ? 0 : (int)Math.Round(100m * known / total), checks, excluded, recommended, chances);
+    }
+
+    /// <summary>
+    /// A profile that names professions or skills must meet one of them: with only "good to have" everything else on a board would come in as well.
+    /// </summary>
+    public static bool IsRelevant(IReadOnlyList<FitCheck> checks)
+    {
+        var named = checks.Where(c => c.Criterion is JobCriterion.Occupation or JobCriterion.Skills).ToList();
+        return named.Count == 0 || named.Any(c => c.Answer == FitAnswer.Yes);
     }
 
     /// <summary>The profile the vacancy suits best.</summary>
     public static Fit? Best(VacancyFacts v, IEnumerable<JobProfile> profiles, DateTime nowUtc) =>
-        profiles.Select(p => Evaluate(v, p, nowUtc)).OrderBy(f => f.Group).ThenByDescending(f => f.Score ?? 0).FirstOrDefault();
+        profiles.Select(p => Evaluate(v, p, nowUtc)).OrderByDescending(f => f.Recommended).ThenBy(f => f.Group).ThenByDescending(f => f.Score ?? 0).FirstOrDefault();
 
     /// <summary>Null when the profile says nothing about the criterion.</summary>
     public static (FitAnswer Answer, string Detail)? Check(JobCriterion criterion, VacancyFacts v, JobCriteria c, DateTime nowUtc)
@@ -81,9 +96,14 @@ public static class JobFit
             case JobCriterion.Salary: return Salary(v, c);
             case JobCriterion.Languages: return Languages(v, c);
             case JobCriterion.Experience:
-                if (c.ExperienceYears is not { } mine) return null;
-                if (v.ExperienceYears is not { } asked) return (FitAnswer.Unknown, "not stated");
-                return (asked <= mine ? FitAnswer.Yes : FitAnswer.No, $"{Num(asked)} years asked");
+                return Experience(v, c);
+            case JobCriterion.Level:
+            {
+                if (c.Levels.Count == 0) return null;
+                var named = JobLevels.Of(v.Title);
+                if (named.Count == 0) return (FitAnswer.Unknown, "the title names no level");
+                return (named.Any(c.Levels.Contains) ? FitAnswer.Yes : FitAnswer.No, string.Join(", ", named).ToLowerInvariant());
+            }
             case JobCriterion.Education:
                 if (v.DegreeRequired is not { } degree) return (FitAnswer.Unknown, "not stated");
                 return !degree ? (FitAnswer.Yes, "no degree needed") : (c.HasDegree ? FitAnswer.Yes : FitAnswer.No, "a degree is required");
@@ -184,6 +204,27 @@ public static class JobFit
         decimal PerMonth(decimal amount, PayPeriod period) => period switch { PayPeriod.Hour => Math.Round(amount * month, 2), PayPeriod.Year => Math.Round(amount / 12, 2), _ => amount };
     }
 
+    /// <summary>Years count only in the field they are asked in: ten years of programming are none in sales.</summary>
+    private static (FitAnswer, string)? Experience(VacancyFacts v, JobCriteria c)
+    {
+        if (c.ExperienceYears is null && c.Experience.Count == 0) return null;
+        if (v.ExperienceYears is not { } asked) return (FitAnswer.Unknown, "not stated");
+        if (asked == 0) return (FitAnswer.Yes, "no experience needed");
+        var words = $"{Num(asked)} years asked{(v.ExperienceIn is { } field ? $" in {field}" : "")}";
+        if (v.ExperienceOptional == true) return (FitAnswer.Yes, words + ", as an advantage only");
+        var most = c.Experience.Select(e => e.Years).Append(c.ExperienceYears ?? 0).Max();
+        if (c.Experience.Count == 0 || asked > most) return (asked <= most ? FitAnswer.Yes : FitAnswer.No, words);
+        if (v.ExperienceIn is null) return (FitAnswer.Unknown, words + ", the field is not stated");
+        // The same field may be named by a longer or a shorter word: "web development", "development"
+        bool Named(string mine) => mine.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Any(w => HasWord(v.ExperienceIn, w) || HasWord(w, v.ExperienceIn));
+        if (c.Experience.Where(e => Named(e.Field)).Select(e => (decimal?)e.Years).Max() is { } years) return (asked <= years ? FitAnswer.Yes : FitAnswer.No, $"{words}, you have {Num(years)}");
+        if (c.Skills.Any(Named)) return (FitAnswer.Unknown, words + ": your skill, but its years are not in the profile");
+        return (FitAnswer.No, words + ", not a field of yours");
+    }
+
+    /// <summary>Has to be spoken, not written.</summary>
+    public static bool Aloud(ContactChannel channel) => channel is ContactChannel.Phone or ContactChannel.Video;
+
     private static (FitAnswer, string)? Languages(VacancyFacts v, JobCriteria c)
     {
         if (c.Languages.Count == 0) return null;
@@ -192,10 +233,13 @@ public static class JobFit
         foreach (var need in v.Languages)
         {
             var mine = c.Languages.FirstOrDefault(l => Same(l.Language, need.Language));
-            Compare(need.Written, mine?.Written, "written"); Compare(need.Spoken, mine?.Spoken, "spoken");
-            void Compare(LanguageLevel? asked, LanguageLevel? have, string kind)
+            Compare(need.Written, need.Spoken, mine?.Written, "written"); Compare(need.Spoken, need.Written, mine?.Spoken, "spoken");
+            void Compare(LanguageLevel? asked, LanguageLevel? other, LanguageLevel? have, string kind)
             {
-                if (asked is null) unknown.Add($"{kind} {need.Language}");
+                // Not stated, but whatever it is, the user knows enough
+                if (asked is null && have >= (other is null or LanguageLevel.None ? LanguageLevel.Native : other)) return;
+                if (asked is null && kind == "spoken" && (have ?? LanguageLevel.None) == LanguageLevel.None && v.Channels?.Any(Aloud) == true) no.Add($"spoken {need.Language}: calls");
+                else if (asked is null) unknown.Add($"{kind} {need.Language}");
                 else if (asked > (have ?? LanguageLevel.None)) no.Add($"{kind} {need.Language}: {asked}");
             }
         }
@@ -225,7 +269,7 @@ public static class JobFit
         return false;
     }
 
-    private static bool Same(string? a, string? b) => a is not null && string.Equals(a.Trim(), b?.Trim(), StringComparison.OrdinalIgnoreCase);
+    public static bool Same(string? a, string? b) => a is not null && string.Equals(a.Trim(), b?.Trim(), StringComparison.OrdinalIgnoreCase);
     private static string Num(decimal d) => d.ToString("#,0.##", CultureInfo.InvariantCulture);
     private static string Per(PayPeriod p) => p switch { PayPeriod.Hour => "an hour", PayPeriod.Month => "a month", _ => "a year" };
     private static string Spaced(string name) => string.Concat(name.Select((ch, i) => i > 0 && char.IsUpper(ch) ? " " + char.ToLowerInvariant(ch) : ch.ToString()));
