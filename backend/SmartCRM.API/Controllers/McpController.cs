@@ -67,6 +67,8 @@ public partial class McpController(AppDbContext db) : ControllerBase
         Read what he looks for with list_job_profiles, search the internet yourself, and save what you find with add_vacancies:
         with the link, only facts the vacancy states, the rest left out. The system compares it with his profiles and says what to clarify.
         Smart CRM also searches some remote job boards itself, by each profile's schedule or with run_job_search; list_job_searches shows how it went.
+        For a cover letter read the vacancy (get_vacancy) and his CV (list_cvs), then leave a draft with save_application:
+        only facts from the CV, never an invented skill, year or employer; tell him what the vacancy asks for and the CV lacks. He edits and sends it himself.
         Messages are never sent by Smart CRM: the user sends them himself, then the contact is written down with record_contact.
         Nothing is ever sent to a business from here: he writes to them himself and decides.
         """;
@@ -279,6 +281,8 @@ public partial class McpController(AppDbContext db) : ControllerBase
                 "get_vacancy" => await GetVacancy(caller, args, ct),
                 "add_vacancies" => await AddVacancies(caller, args, ct),
                 "update_vacancy" => await UpdateVacancy(caller, args, ct),
+                "list_cvs" => await ListCvs(caller, ct),
+                "save_application" => await SaveApplication(caller, args, ct),
                 _ => throw new RpcException(-32602, $"Unknown tool: {name}"),
             };
             return ToolResult(result is string s ? s : JsonSerializer.Serialize(result, JsonOut), isError: false);

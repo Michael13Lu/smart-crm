@@ -17,8 +17,10 @@ public record VacancyCommentRequest(string? Text);
 /// <param name="Applied">The user has just sent it: the status becomes Applied.</param>
 public record SaveApplicationRequest(VacancyApplication Application, bool Applied = false);
 /// <param name="UsedIn">In how many applications it was sent.</param>
-public record JobCvDto(Guid Id, string Name, string FileName, int Size, DateTime CreatedAt, int UsedIn);
-public record RenameCvRequest(string? Name);
+public record JobCvDto(Guid Id, string Name, string FileName, int Size, DateTime CreatedAt, int UsedIn, bool ForAssistants);
+/// <summary>Only what is given changes. An empty text = read it from the file again.</summary>
+public record SaveCvRequest(string? Name = null, string? Text = null, bool? ForAssistants = null);
+public record CvTextDto(string? Text);
 /// <param name="NextSearchAt">By the schedule; null when it is off.</param>
 public record JobProfileDto(Guid Id, string Name, bool Enabled, JobCriteria Criteria, JobSearchSettings Search, DateTime? LastSearchAt, DateTime? NextSearchAt, DateTime UpdatedAt);
 /// <param name="Search">Null keeps the saved settings.</param>
@@ -120,23 +122,8 @@ public class VacanciesController(AppDbContext db, VacancySearch search, VacancyM
     public async Task<ActionResult<VacancyDetailsDto>> SaveApplication(Guid id, SaveApplicationRequest r, CancellationToken ct)
     {
         if (await Own(id, ct) is not { } v) return NotFound();
-        var a = VacancyRules.Clean(r.Application);
-        if (VacancyRules.Check(a) is { } error) return BadRequest(new { message = error });
-        // The same CV keeps the name it was sent under, also after it was renamed or deleted
-        if (a.CvId is null || a.CvId == v.Application.CvId) a = a with { CvName = a.CvId is null ? null : v.Application.CvName };
-        else if (await db.JobCvs.Where(c => c.Id == a.CvId && c.UserId == UserId).Select(c => c.Name).FirstOrDefaultAsync(ct) is { } name) a = a with { CvName = name };
-        else return BadRequest(new { message = "This CV is not in the list any more. Choose another." });
-        if (r.Applied && a.AppliedOn is null) a = a with { AppliedOn = DateOnly.FromDateTime(IsraelTime.ToLocal(DateTime.UtcNow)) };
-
-        var before = v.Application;
-        var author = await Author(ct);
-        var changed = VacancyRules.Changed(before with { CvId = null }, a with { CvId = null });
-        if (changed.Count > 0) db.VacancyEvents.Add(VacancyRules.Note(v, VacancyEventKind.Changed, "application: " + string.Join(", ", changed), author, byUser: true));
-        v.Application = a;
-        // A new interview ahead moves an application that is still waiting to that stage
-        var invited = a.InterviewAt is { } at && at != before.InterviewAt && at > IsraelTime.ToLocal(DateTime.UtcNow);
-        VacancyStatus? next = invited && v.Status <= VacancyStatus.Waiting ? VacancyStatus.Interview : r.Applied && v.Status is < VacancyStatus.Applied or VacancyStatus.Skipped ? VacancyStatus.Applied : null;
-        if (next is { } status) db.VacancyEvents.Add(VacancyRules.SetStatus(v, status, author, byUser: true));
+        var (error, _) = await VacancyApplications.SetAsync(db, v, r.Application, r.Applied, await Author(ct), byUser: true, ct);
+        if (error is not null) return BadRequest(new { message = error });
         await db.SaveChangesAsync(ct);
         return await Details(v, ct);
     }
@@ -147,8 +134,8 @@ public class VacanciesController(AppDbContext db, VacancySearch search, VacancyM
     public async Task<List<JobCvDto>> Cvs(CancellationToken ct)
     {
         var used = (await db.Vacancies.AsNoTracking().Where(v => v.UserId == UserId).Select(v => v.Application).ToListAsync(ct)).Where(a => a.CvId is not null).CountBy(a => a.CvId!.Value).ToDictionary();
-        return (await db.JobCvs.AsNoTracking().Where(c => c.UserId == UserId).OrderByDescending(c => c.CreatedAt).Select(c => new { c.Id, c.Name, c.FileName, c.Size, c.CreatedAt }).ToListAsync(ct))
-            .Select(c => new JobCvDto(c.Id, c.Name, c.FileName, c.Size, c.CreatedAt, used.GetValueOrDefault(c.Id))).ToList();
+        return (await db.JobCvs.AsNoTracking().Where(c => c.UserId == UserId).OrderByDescending(c => c.CreatedAt).Select(c => new { c.Id, c.Name, c.FileName, c.Size, c.CreatedAt, c.ForAssistants }).ToListAsync(ct))
+            .Select(c => new JobCvDto(c.Id, c.Name, c.FileName, c.Size, c.CreatedAt, used.GetValueOrDefault(c.Id), c.ForAssistants)).ToList();
     }
 
     [HttpPost("cvs")]
@@ -167,13 +154,26 @@ public class VacanciesController(AppDbContext db, VacancySearch search, VacancyM
         var cv = new JobCv { UserId = UserId, Name = title, FileName = fileName, Size = content.Length, Content = content };
         db.JobCvs.Add(cv);
         await db.SaveChangesAsync(ct);
-        return new JobCvDto(cv.Id, cv.Name, cv.FileName, cv.Size, cv.CreatedAt, 0);
+        return new JobCvDto(cv.Id, cv.Name, cv.FileName, cv.Size, cv.CreatedAt, 0, false);
     }
 
     [HttpPut("cvs/{id:guid}")]
-    public async Task<IActionResult> RenameCv(Guid id, RenameCvRequest r, CancellationToken ct) =>
-        CvName(r.Name) is not { } name ? BadRequest(new { message = "Name the CV, up to 100 characters." })
-        : await db.JobCvs.Where(c => c.Id == id && c.UserId == UserId).ExecuteUpdateAsync(s => s.SetProperty(c => c.Name, name), ct) > 0 ? NoContent() : NotFound();
+    public async Task<IActionResult> SaveCv(Guid id, SaveCvRequest r, CancellationToken ct)
+    {
+        if (r.Name is not null && CvName(r.Name) is null) return BadRequest(new { message = "Name the CV, up to 100 characters." });
+        if (r.Text?.Length > CvText.Max) return BadRequest(new { message = $"The text can be up to {CvText.Max} characters." });
+        if (await db.JobCvs.FirstOrDefaultAsync(c => c.Id == id && c.UserId == UserId, ct) is not { } cv) return NotFound();
+        if (r.Name is not null) cv.Name = CvName(r.Name)!;
+        if (r.Text is not null) cv.Text = string.IsNullOrWhiteSpace(r.Text) ? null : r.Text.Trim();
+        cv.ForAssistants = r.ForAssistants ?? cv.ForAssistants;
+        if (cv.ForAssistants && CvText.Of(cv) is null) return BadRequest(new { message = "The words of this file cannot be read. Paste the text of the CV first." });
+        await db.SaveChangesAsync(ct);
+        return NoContent();
+    }
+
+    [HttpGet("cvs/{id:guid}/text")]
+    public async Task<ActionResult<CvTextDto>> CvWords(Guid id, CancellationToken ct) =>
+        await db.JobCvs.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id && c.UserId == UserId, ct) is { } cv ? new CvTextDto(CvText.Of(cv)) : NotFound();
 
     [HttpGet("cvs/{id:guid}/file")]
     public async Task<IActionResult> CvFile(Guid id, CancellationToken ct)

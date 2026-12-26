@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Copy, Download, Pencil, Send } from "lucide-react";
+import { Bot, Copy, Download, Pencil, Send } from "lucide-react";
 import { vacanciesService, type JobCv, type Vacancy, type VacancyApplication } from "@/services/vacancies.service";
 import { FormButtons, LongField, SelectField, TextField } from "./fields";
 import { addDays, day, moment, saveFile, STAGES, today } from "./shared";
@@ -11,7 +11,8 @@ export function ApplicationSection({ v, cvs, busy, onSave, onError }: {
   v: Vacancy; cvs: JobCv[]; busy: boolean; onSave: (a: VacancyApplication, applied: boolean) => Promise<boolean>; onError: (e: unknown) => void;
 }) {
   const [form, setForm] = useState<"applied" | "edit" | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"letter" | "request" | null>(null);
+  const copy = (what: "letter" | "request", text: string) => navigator.clipboard.writeText(text).then(() => setCopied(what)).catch(onError);
   const a = v.application;
   const canApply = !a.appliedOn && (STAGES[0].statuses.includes(v.status) || v.status === "Preparing");
   const waiting = ["Applied", "Waiting", "Interview", "Test"].includes(v.status);
@@ -46,9 +47,13 @@ export function ApplicationSection({ v, cvs, busy, onSave, onError }: {
       )}
       {askNow && <p className="flex flex-wrap items-center gap-2 rounded-lg bg-amber-100 px-3 py-2 text-xs text-amber-900">No answer yet? Write to the employer again.
         <button disabled={busy} onClick={() => onSave({ ...a, followUpOn: addDays(today(), 7) }, false)} className="font-medium underline">Remind me in a week</button></p>}
+      {canApply && !a.letter && <p className="flex flex-wrap items-center gap-x-2 text-xs text-gray-600"><Bot className="h-3.5 w-3.5" /> Claude, ChatGPT or Muse can write a draft of the letter here.
+        <button onClick={() => copy("request", `In Smart CRM, write a cover letter for the vacancy “${v.facts.title}”${v.facts.company ? ` at ${v.facts.company}` : ""} (id ${v.id}). Read it with get_vacancy and my CV with list_cvs, use only facts from the CV, and save the draft with save_application. Then tell me in Russian what the vacancy asks for and my CV lacks.`)} className="text-indigo-700 underline">{copied === "request" ? "Copied: paste it in the chat" : "Copy a request for the chat"}</button>
+        {!cvs.some((c) => c.forAssistants) && <span className="text-amber-800">First open a CV to assistants in “My CVs”.</span>}</p>}
+      {a.letter && a.letterBy && !a.appliedOn && <p className="rounded-lg bg-amber-100 px-3 py-2 text-xs text-amber-900">Draft by {a.letterBy}. Check every fact before you send it.</p>}
       {a.letter && <div>
         <div className="flex items-center gap-2 text-xs text-gray-600">Letter
-          <button onClick={() => navigator.clipboard.writeText(a.letter!).then(() => setCopied(true)).catch(onError)} className="inline-flex items-center gap-1 text-indigo-700 underline"><Copy className="h-3.5 w-3.5" /> {copied ? "Copied" : "Copy"}</button></div>
+          <button onClick={() => copy("letter", a.letter!)} className="inline-flex items-center gap-1 text-indigo-700 underline"><Copy className="h-3.5 w-3.5" /> {copied === "letter" ? "Copied" : "Copy"}</button></div>
         <p dir="auto" className="mt-1 whitespace-pre-line break-words text-gray-800">{a.letter}</p>
       </div>}
     </section>

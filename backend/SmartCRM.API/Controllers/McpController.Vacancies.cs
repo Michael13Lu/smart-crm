@@ -80,7 +80,26 @@ public partial class McpController
                 ("comment", Text($"A line for its history, up to {VacancyRules.MaxComment} characters."), false),
                 .. FactFields(),
             ]),
+        Tool("list_cvs", "List the user's CVs",
+            "The versions of the user's CV with their text, for those he opened to assistants. Phones and emails are hidden. Write a cover letter only from these facts.",
+            readOnly: true),
+        Tool("save_application", "Save a job application",
+            "Leaves a draft of the cover letter in a vacancy, or writes down what the user told you: which CV he sent, where, the contact, the interview, when to ask again. Only the fields you give change, null empties one. " +
+            "Nothing is sent: he sends it himself. A letter he already sent cannot be changed. Needs a key that may work with vacancies.",
+            readOnly: false,
+            ("id", Text("The vacancy's id from list_vacancies."), true),
+            ("letter", Text($"The cover letter in the language of the vacancy, up to {MaxDraftLetter} characters. Only facts from his CV; short and concrete, no placeholders except his phone and email."), false),
+            ("replaceLetter", Bool("true = replace the letter that is already there; only when he asked. The old one stays in the history."), false),
+            ("cvId", Text("The CV that fits this vacancy, or the one he sent: its id from list_cvs."), false),
+            ("applied", Bool("true only when the user said he has sent the application."), false),
+            ("appliedOn", Text("The day he sent it, YYYY-MM-DD (default today)."), false),
+            ("via", Text("Where he sent it: AllJobs, by email."), false),
+            ("contact", Text("Who answers there: name, phone, email."), false),
+            ("interviewAt", Text("The interview as YYYY-MM-DDTHH:mm, the clock time in Israel."), false),
+            ("interviewPlace", Text("Its address or link."), false),
+            ("followUpOn", Text("When to remind him to ask the employer again, YYYY-MM-DD."), false)),
     ];
+    private const int MaxDraftLetter = 4000;
 
     private static JsonObject Texts(string description) => new() { ["type"] = "array", ["maxItems"] = VacancyRules.MaxList, ["items"] = new JsonObject { ["type"] = "string" }, ["description"] = description };
     private static JsonObject Choices<T>(string description) where T : struct, Enum => new() { ["type"] = "array", ["items"] = Choice("", Enum.GetNames<T>()), ["description"] = description };
@@ -367,6 +386,52 @@ public partial class McpController
         Audit(c, "update_vacancy", "vacancy", v.Id, v.Title, "updated: " + string.Join(", ", changed));
         await db.SaveChangesAsync(ct);
         return new { saved = true, id = v.Id, status = v.Status.ToString(), changed };
+    }
+
+    private async Task<object> ListCvs(Caller c, CancellationToken ct)
+    {
+        var closed = await db.JobCvs.CountAsync(x => x.UserId == c.UserId && !x.ForAssistants, ct);
+        var open = await db.JobCvs.AsNoTracking().Where(x => x.UserId == c.UserId && x.ForAssistants).OrderByDescending(x => x.CreatedAt).ToListAsync(ct);
+        return new
+        {
+            count = open.Count,
+            note = closed == 0 ? open.Count == 0 ? "No CVs yet: the user adds them on the page Find job, My CVs." : null
+                : $"{closed} more not opened to assistants: the user can do it on the page Find job, My CVs.",
+            cvs = open.Select(x => new { id = x.Id, name = x.Name, addedAt = x.CreatedAt, text = CvText.Of(x) is { } text ? CvText.ForAssistants(text) : null }),
+        };
+    }
+
+    private async Task<object> SaveApplication(Caller c, JsonObject a, CancellationToken ct)
+    {
+        Require(c.Jobs, "work with vacancies");
+        var v = await FindVacancy(c, a, ct);
+        var before = v.Application;
+        var changes = (JsonObject)a.DeepClone();
+        foreach (var name in new[] { "id", "applied", "replaceLetter" }) changes.Remove(name);
+        foreach (var name in new[] { "cvName", "letterBy" }) if (changes.ContainsKey(name)) throw new ToolProblem($"{name} is filled in by Smart CRM.");
+        var next = VacancyRules.Clean(Overlay(before, changes));
+        if (next.Letter != before.Letter)
+        {
+            if (next.Letter?.Length > MaxDraftLetter) throw new ToolProblem($"A letter can be up to {MaxDraftLetter} characters.");
+            if (before.AppliedOn is not null && before.Letter is not null) throw new ToolProblem("This letter was already sent: it stays as it was.");
+            if (before.Letter is { } old)
+            {
+                if (BoolArg(a, "replaceLetter") != true) throw new ToolProblem("A letter is already there (get_vacancy shows it). Ask the user, then send replaceLetter = true.");
+                if (old.Length > VacancyRules.MaxComment - 100) throw new ToolProblem("The letter there is too long to keep in the history: ask the user to change it himself.");
+                db.VacancyEvents.Add(VacancyRules.Note(v, VacancyEventKind.Comment, "The letter before this change:\n" + old, c.TokenName, byUser: false));
+            }
+        }
+        var (error, changed) = await VacancyApplications.SetAsync(db, v, next, BoolArg(a, "applied") == true, c.TokenName, byUser: false, ct);
+        if (error is not null) throw new ToolProblem(error);
+        if (changed.Count == 0) return new { saved = false, note = "Nothing to change." };
+        await CheckDailyLimit(c, 1, ct);
+        Audit(c, "save_application", "vacancy", v.Id, v.Title, "application: " + string.Join(", ", changed));
+        await db.SaveChangesAsync(ct);
+        return new
+        {
+            saved = true, id = v.Id, status = v.Status.ToString(), changed, application = JsonSerializer.SerializeToNode(v.Application, FactsJson.Options),
+            note = changed.Contains("letter") ? "A draft: the user reads it in Find job, changes what he wants and sends it himself." : null,
+        };
     }
 
     private async Task<Vacancy> FindVacancy(Caller c, JsonObject a, CancellationToken ct)

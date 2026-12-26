@@ -66,10 +66,10 @@ export interface Fit { profileId: string; profileName: string; group: FitGroup; 
 
 /** What the user sent to the employer. The interview is the clock time in Israel. */
 export interface VacancyApplication {
-  appliedOn?: string | null; via?: string | null; cvId?: string | null; cvName?: string | null; letter?: string | null; contact?: string | null;
+  appliedOn?: string | null; via?: string | null; cvId?: string | null; cvName?: string | null; letter?: string | null; letterBy?: string | null; contact?: string | null;
   interviewAt?: string | null; interviewPlace?: string | null; followUpOn?: string | null;
 }
-export interface JobCv { id: string; name: string; fileName: string; size: number; createdAt: string; usedIn: number }
+export interface JobCv { id: string; name: string; fileName: string; size: number; createdAt: string; usedIn: number; forAssistants: boolean }
 export interface Vacancy { id: string; facts: VacancyFacts; status: VacancyStatus; application: VacancyApplication; addedBy: string; createdAt: string; updatedAt: string; fit?: Fit | null }
 export interface VacancyEvent { id: string; kind: "Added" | "Status" | "Changed" | "Comment"; text: string; author: string; byUser: boolean; createdAt: string }
 export interface VacancyDetails { vacancy: Vacancy; fits: Fit[]; history: VacancyEvent[] }
@@ -130,7 +130,9 @@ export const vacanciesService = {
     form.append("file", file);
     return (await api.post<JobCv>(`${URL}/cvs`, form, { headers: { "Content-Type": "multipart/form-data" } })).data;
   },
-  renameCv: async (id: string, name: string) => { await api.put(`${URL}/cvs/${id}`, { name }); },
+  /** Only what is given changes; an empty text = read it from the file again. */
+  saveCv: async (id: string, part: { name?: string; text?: string; forAssistants?: boolean }) => { await api.put(`${URL}/cvs/${id}`, part); },
+  cvText: async (id: string) => (await api.get<{ text?: string | null }>(`${URL}/cvs/${id}/text`)).data.text ?? "",
   cvFile: async (id: string) => (await api.get<Blob>(`${URL}/cvs/${id}/file`, { responseType: "blob" })).data,
   removeCv: async (id: string) => { await api.delete(`${URL}/cvs/${id}`); },
   profiles: async () => (await api.get<JobProfile[]>(`${URL}/profiles`)).data,

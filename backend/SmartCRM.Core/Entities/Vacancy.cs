@@ -91,6 +91,8 @@ public sealed record VacancyApplication
     /// <summary>The name of the CV when it was chosen; it stays when the CV is deleted.</summary>
     public string? CvName { get; init; }
     public string? Letter { get; init; }
+    /// <summary>The assistant that wrote the letter; null once the user changed it or wrote it himself.</summary>
+    public string? LetterBy { get; init; }
     public string? Contact { get; init; }
     /// <summary>The clock time in Israel, without a zone.</summary>
     public DateTime? InterviewAt { get; init; }
@@ -110,6 +112,10 @@ public class JobCv
     public int Size { get; set; }
     /// <summary>Never loaded for a list.</summary>
     public byte[] Content { get; set; } = [];
+    /// <summary>The words of the CV when the user pasted them; a .docx is read by itself.</summary>
+    public string? Text { get; set; }
+    /// <summary>The user lets his assistants read the text, to write letters from it.</summary>
+    public bool ForAssistants { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 
