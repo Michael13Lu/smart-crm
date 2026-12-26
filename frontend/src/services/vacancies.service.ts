@@ -64,7 +64,13 @@ export type FitGroup = "Fits" | "Clarify" | "No";
 export interface FitCheck { criterion: JobCriterion; level: CriterionLevel; answer: "Yes" | "No" | "Unknown"; detail: string }
 export interface Fit { profileId: string; profileName: string; group: FitGroup; score?: number | null; known: number; checks: FitCheck[]; excluded?: string | null }
 
-export interface Vacancy { id: string; facts: VacancyFacts; status: VacancyStatus; addedBy: string; createdAt: string; updatedAt: string; fit?: Fit | null }
+/** What the user sent to the employer. The interview is the clock time in Israel. */
+export interface VacancyApplication {
+  appliedOn?: string | null; via?: string | null; cvId?: string | null; cvName?: string | null; letter?: string | null; contact?: string | null;
+  interviewAt?: string | null; interviewPlace?: string | null; followUpOn?: string | null;
+}
+export interface JobCv { id: string; name: string; fileName: string; size: number; createdAt: string; usedIn: number }
+export interface Vacancy { id: string; facts: VacancyFacts; status: VacancyStatus; application: VacancyApplication; addedBy: string; createdAt: string; updatedAt: string; fit?: Fit | null }
 export interface VacancyEvent { id: string; kind: "Added" | "Status" | "Changed" | "Comment"; text: string; author: string; byUser: boolean; createdAt: string }
 export interface VacancyDetails { vacancy: Vacancy; fits: Fit[]; history: VacancyEvent[] }
 
@@ -115,6 +121,18 @@ export const vacanciesService = {
   setStatus: async (id: string, status: VacancyStatus) => (await api.post<VacancyDetails>(`${URL}/${id}/status`, { status })).data,
   comment: async (id: string, text: string) => (await api.post<VacancyDetails>(`${URL}/${id}/comments`, { text })).data,
   remove: async (id: string) => { await api.delete(`${URL}/${id}`); },
+  /** applied = the user has just sent it: the status changes too. */
+  saveApplication: async (id: string, application: VacancyApplication, applied: boolean) => (await api.put<VacancyDetails>(`${URL}/${id}/application`, { application, applied })).data,
+  cvs: async () => (await api.get<JobCv[]>(`${URL}/cvs`)).data,
+  addCv: async (name: string, file: File) => {
+    const form = new FormData();
+    form.append("name", name);
+    form.append("file", file);
+    return (await api.post<JobCv>(`${URL}/cvs`, form, { headers: { "Content-Type": "multipart/form-data" } })).data;
+  },
+  renameCv: async (id: string, name: string) => { await api.put(`${URL}/cvs/${id}`, { name }); },
+  cvFile: async (id: string) => (await api.get<Blob>(`${URL}/cvs/${id}/file`, { responseType: "blob" })).data,
+  removeCv: async (id: string) => { await api.delete(`${URL}/cvs/${id}`); },
   profiles: async () => (await api.get<JobProfile[]>(`${URL}/profiles`)).data,
   createProfile: async (p: SaveJobProfile) => (await api.post<JobProfile>(`${URL}/profiles`, p)).data,
   updateProfile: async (id: string, p: SaveJobProfile) => (await api.put<JobProfile>(`${URL}/profiles/${id}`, p)).data,

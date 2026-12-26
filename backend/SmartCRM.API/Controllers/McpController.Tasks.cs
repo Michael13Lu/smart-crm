@@ -204,8 +204,8 @@ public partial class McpController
             var b = i.TaskId is { } tid && businessOf.TryGetValue(tid, out var x) ? x : null;
             return new
             {
-                kind = i.Kind == "Task" ? "task" : "order reminder",
-                title = i.Title, about = b?.Business ?? i.Subtitle, dueAt = i.Date, taskId = i.TaskId, orderId = i.ProjectId, businessId = b?.BusinessId,
+                kind = i.Kind == "Task" ? "task" : i.VacancyId is not null ? "job application" : "order reminder",
+                title = i.Title, about = b?.Business ?? i.Subtitle, dueAt = i.Date, taskId = i.TaskId, orderId = i.ProjectId, vacancyId = i.VacancyId, businessId = b?.BusinessId,
             };
         }
         static object Order(SmartCRM.Core.DTOs.Projects.ProjectSummaryDto o) => new

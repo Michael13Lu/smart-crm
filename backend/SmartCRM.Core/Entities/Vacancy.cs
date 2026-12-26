@@ -81,6 +81,38 @@ public sealed record VacancyFacts
     public DateOnly? NextStepOn { get; init; }
 }
 
+/// <summary>The user's application for a vacancy: what he sent, to whom, and when to do the next thing. He sends it himself.</summary>
+public sealed record VacancyApplication
+{
+    public DateOnly? AppliedOn { get; init; }
+    /// <summary>Where it was sent: AllJobs, by email, the employer's site.</summary>
+    public string? Via { get; init; }
+    public Guid? CvId { get; init; }
+    /// <summary>The name of the CV when it was chosen; it stays when the CV is deleted.</summary>
+    public string? CvName { get; init; }
+    public string? Letter { get; init; }
+    public string? Contact { get; init; }
+    /// <summary>The clock time in Israel, without a zone.</summary>
+    public DateTime? InterviewAt { get; init; }
+    public string? InterviewPlace { get; init; }
+    /// <summary>When to ask the employer again if there is no answer.</summary>
+    public DateOnly? FollowUpOn { get; init; }
+}
+
+/// <summary>One version of the user's CV. The file never changes: a new version is a new CV.</summary>
+public class JobCv
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string UserId { get; set; } = string.Empty;
+    public ApplicationUser? User { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string FileName { get; set; } = string.Empty;
+    public int Size { get; set; }
+    /// <summary>Never loaded for a list.</summary>
+    public byte[] Content { get; set; } = [];
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
 public class Vacancy
 {
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -95,6 +127,7 @@ public class Vacancy
     public string? UrlKey { get; set; }
 
     public VacancyStatus Status { get; set; } = VacancyStatus.New;
+    public VacancyApplication Application { get; set; } = new();
     public string AddedBy { get; set; } = string.Empty;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;

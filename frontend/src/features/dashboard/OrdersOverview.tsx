@@ -155,7 +155,7 @@ function Heading({ title, href }: { title: string; href: string }) {
 }
 
 function AttentionRow({ item }: { item: AgendaItem }) {
-  const href = item.projectId ? `/projects/${item.projectId}` : "/tasks";
+  const href = item.projectId ? `/projects/${item.projectId}` : item.vacancyId ? `/find-job?open=${item.vacancyId}` : "/tasks";
   return (
     <li>
       <Link href={href} className="flex items-start gap-3 px-5 py-3 hover:bg-gray-50">

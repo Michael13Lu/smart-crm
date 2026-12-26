@@ -3,19 +3,22 @@
 import { useEffect, useState } from "react";
 import { ChevronDown, ExternalLink, Loader2, Pencil, Trash2, TriangleAlert } from "lucide-react";
 import { apiError } from "@/services/projects.service";
-import { vacanciesService, type Fit, type Vacancy, type VacancyDetails, type VacancyFacts, type VacancyStatus } from "@/services/vacancies.service";
+import { vacanciesService, type Fit, type JobCv, type Vacancy, type VacancyDetails, type VacancyFacts, type VacancyStatus } from "@/services/vacancies.service";
+import { ApplicationSection } from "./ApplicationSection";
 import { inputClass } from "./fields";
-import { CONTRACTS, CRITERIA, day, EMPLOYMENT, FIT, FORMATS, hours, label, languages, pay, STATUSES, today } from "./shared";
+import { CONTRACTS, CRITERIA, day, EMPLOYMENT, FIT, FORMATS, hours, label, languages, moment, pay, stageOf, STATUSES, today } from "./shared";
 import { VacancyForm } from "./VacancyForm";
 
 const isLink = (url?: string | null): url is string => !!url && /^https?:\/\//i.test(url);
 
 /** One vacancy: the main facts at a glance; opened, everything known, why it fits or not, and its history. */
-export function VacancyCard({ v, open, onToggle, onChanged }: { v: Vacancy; open: boolean; onToggle: () => void; onChanged: () => void }) {
+export function VacancyCard({ v, cvs, open, onToggle, onChanged }: { v: Vacancy; cvs: JobCv[]; open: boolean; onToggle: () => void; onChanged: (v?: Vacancy) => void }) {
   const f = v.facts;
+  const a = v.application;
+  const dates = [a.appliedOn && `applied ${day(a.appliedOn)}`, a.cvName && `CV: ${a.cvName}`, a.interviewAt && `interview ${moment(a.interviewAt)}`, stageOf(v) !== "archive" && !a.appliedOn && f.deadline && `apply before ${day(f.deadline)}`].filter(Boolean);
   const late = f.nextStepOn && f.nextStepOn <= today();
   return (
-    <article className={`rounded-xl border bg-white text-sm ${open ? "border-indigo-200" : "border-gray-100"}`}>
+    <article id={v.id} className={`rounded-xl border bg-white text-sm ${open ? "border-indigo-200" : "border-gray-100"}`}>
       <div className="flex items-start gap-3 p-4">
         <button onClick={onToggle} aria-expanded={open} className="min-w-0 flex-1 space-y-1.5 text-start">
           <span className="flex flex-wrap items-center gap-1.5">
@@ -29,17 +32,18 @@ export function VacancyCard({ v, open, onToggle, onChanged }: { v: Vacancy; open
             {[f.company, f.format && label(FORMATS, f.format), f.city, pay(f) ?? "pay not stated", hours(f) ?? "hours not stated"].filter(Boolean).join(" · ")}
           </span>
           <span className="block text-xs text-gray-500">{[f.source, f.postedOn ? `published ${day(f.postedOn)}` : `added ${day(v.createdAt)}`, `by ${v.addedBy}`].filter(Boolean).join(" · ")}</span>
+          {dates.length > 0 && <span dir="auto" className="block break-words text-xs text-gray-700">{dates.join(" · ")}</span>}
           {f.nextStep && <span dir="auto" className={`block text-xs ${late ? "text-red-700" : "text-indigo-700"}`}>→ {f.nextStep}{f.nextStepOn ? `, ${day(f.nextStepOn)}` : ""}</span>}
         </button>
         {isLink(f.url) && <a href={f.url} target="_blank" rel="noopener noreferrer" aria-label={`Open the vacancy ${f.title}`} title="Open the vacancy" className="rounded-lg p-2 text-indigo-600 hover:bg-indigo-50"><ExternalLink className="h-4 w-4" /></a>}
         <ChevronDown aria-hidden className={`mt-2 h-4 w-4 shrink-0 text-gray-400 ${open ? "rotate-180" : ""}`} />
       </div>
-      {open && <Details id={v.id} onChanged={onChanged} />}
+      {open && <Details id={v.id} cvs={cvs} onChanged={onChanged} />}
     </article>
   );
 }
 
-function Details({ id, onChanged }: { id: string; onChanged: () => void }) {
+function Details({ id, cvs, onChanged }: { id: string; cvs: JobCv[]; onChanged: (v?: Vacancy) => void }) {
   const [d, setD] = useState<VacancyDetails | null>(null);
   const [editing, setEditing] = useState(false);
   const [comment, setComment] = useState("");
@@ -50,7 +54,7 @@ function Details({ id, onChanged }: { id: string; onChanged: () => void }) {
   async function run(action: () => Promise<VacancyDetails>) {
     setBusy(true);
     setError("");
-    try { setD(await action()); onChanged(); return true; }
+    try { const next = await action(); setD(next); onChanged(next.vacancy); return true; }
     catch (e) { setError(apiError(e, "Could not save.")); return false; }
     finally { setBusy(false); }
   }
@@ -81,6 +85,7 @@ function Details({ id, onChanged }: { id: string; onChanged: () => void }) {
           <button onClick={remove} aria-label="Delete the vacancy" className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 hover:text-red-600"><Trash2 className="h-4 w-4" /></button>
         </span>
       </div>
+      <ApplicationSection v={d.vacancy} cvs={cvs} busy={busy} onSave={(a, applied) => run(() => vacanciesService.saveApplication(id, a, applied))} onError={(e) => setError(apiError(e, "Could not do it."))} />
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="space-y-4">{d.fits.length === 0 ? <p className="text-xs text-gray-600">Add a search profile to see whether it fits you.</p> : d.fits.map((x) => <FitTable key={x.profileId} fit={x} />)}</div>
         <Facts f={f} />

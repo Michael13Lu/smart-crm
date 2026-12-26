@@ -1,10 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Loader2, Plus, UserSearch } from "lucide-react";
 import { apiError } from "@/services/projects.service";
-import { vacanciesService, type FitGroup, type JobProfile, type JobSearchRun, type Vacancy, type VacancySources } from "@/services/vacancies.service";
-import { EMPTY_FACTS, FIT, STAGES } from "./shared";
+import { vacanciesService, type FitGroup, type JobCv, type JobProfile, type JobSearchRun, type Vacancy, type VacancySources } from "@/services/vacancies.service";
+import { CvsView } from "./CvsView";
+import { EMPTY_FACTS, FIT, STAGES, stageOf } from "./shared";
 import { ProfilesView } from "./ProfilesView";
 import { SearchReport, SearchesView } from "./SearchesView";
 import { VacancyCard } from "./VacancyCard";
@@ -15,7 +17,10 @@ const GROUPS = Object.keys(FIT) as FitGroup[];
 
 /** The search for a paid position. Orders and freelance projects are on another page, Find work. */
 export function FindJobView() {
-  const [tab, setTab] = useState<"vacancies" | "profiles" | "searches">("vacancies");
+  /** A reminder on the Today page leads to its vacancy: /find-job?open=… */
+  const linked = useSearchParams().get("open");
+  const [tab, setTab] = useState<"vacancies" | "profiles" | "cvs" | "searches">("vacancies");
+  const [cvs, setCvs] = useState<JobCv[]>([]);
   const [items, setItems] = useState<Vacancy[] | null>(null);
   const [profiles, setProfiles] = useState<JobProfile[]>([]);
   const [sources, setSources] = useState<VacancySources | null>(null);
@@ -23,11 +28,11 @@ export function FindJobView() {
   const [searching, setSearching] = useState<string | null>(null);
   const [lastRun, setLastRun] = useState<JobSearchRun | null>(null);
   const [profileId, setProfileId] = useState("");
-  const [stage, setStage] = useState(STAGES[0].key);
+  const [chosenStage, setStage] = useState("");
   /** "" = what fits and what is to clarify; those that do not fit are one click away. */
   const [group, setGroup] = useState<FitGroup | "">("");
   const [query, setQuery] = useState("");
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(linked);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -47,6 +52,10 @@ export function FindJobView() {
     return () => { current = false; };
   }, [profileId]);
 
+  const loadCvs = useCallback(() => vacanciesService.cvs().then(setCvs).catch((e) => setError(apiError(e, "Could not load your CVs."))), []);
+  useEffect(() => { void loadCvs(); }, [loadCvs]);
+  const loaded = items !== null;
+  useEffect(() => { if (loaded && linked) document.getElementById(linked)?.scrollIntoView({ block: "start" }); }, [loaded, linked]);
   useEffect(() => { vacanciesService.sources().then(setSources).catch((e) => setError(apiError(e, "Could not load the sources."))); }, []);
 
   async function search(id: string) {
@@ -68,12 +77,20 @@ export function FindJobView() {
   function show(next: typeof tab) { setTab(next); setError(""); }
 
   const words = query.trim().toLowerCase();
-  const stageOf = (v: Vacancy) => (v.facts.closed && v.status !== "Accepted" ? "archive" : STAGES.find((s) => s.statuses.includes(v.status))!.key);
+  const fromLink = items?.find((v) => v.id === linked);
+  const stage = chosenStage || (fromLink ? stageOf(fromLink) : STAGES[0].key);
   const inStage = (items ?? []).filter((v) => stageOf(v) === stage && (!words || `${v.facts.title} ${v.facts.company ?? ""} ${v.facts.source ?? ""}`.toLowerCase().includes(words)));
   // An application on its way is always shown, whatever the profile says
   const byFit = stage === "found";
-  const shown = byFit ? inStage.filter((v) => (group ? v.fit?.group === group : v.fit?.group !== "No")) : inStage;
+  const shown = byFit ? inStage.filter((v) => v.id === linked || (group ? v.fit?.group === group : v.fit?.group !== "No")) : inStage;
   const count = (key: string) => (items ?? []).filter((v) => stageOf(v) === key).length;
+
+  /** Once applied, the vacancy moves to Applications: the page goes there with it. */
+  function changed(v?: Vacancy) {
+    if (v && stageOf(v) === "applied") setStage("applied");
+    void load();
+    void loadCvs();
+  }
 
   return (
     <div className="space-y-4">
@@ -83,6 +100,7 @@ export function FindJobView() {
         <div className="flex flex-wrap gap-1 rounded-lg bg-gray-50 p-1">
           <button aria-pressed={tab === "vacancies"} onClick={() => show("vacancies")} className={chip(tab === "vacancies")}>Vacancies</button>
           <button aria-pressed={tab === "profiles"} onClick={() => show("profiles")} className={chip(tab === "profiles")}>What I look for{profiles.length ? ` (${profiles.length})` : ""}</button>
+          <button aria-pressed={tab === "cvs"} onClick={() => show("cvs")} className={chip(tab === "cvs")}>My CVs{cvs.length ? ` (${cvs.length})` : ""}</button>
           <button aria-pressed={tab === "searches"} onClick={() => show("searches")} className={chip(tab === "searches")}>Searches and sources</button>
         </div>
       </div>
@@ -93,6 +111,7 @@ export function FindJobView() {
         {lastRun && <SearchReport run={lastRun} onOpen={() => show("vacancies")} />}
         <ProfilesView profiles={profiles} sources={sources} busy={busy} searching={searching} onSearch={search} run={run} />
       </>}
+      {tab === "cvs" && <CvsView cvs={cvs} onChanged={loadCvs} />}
       {sources && tab === "searches" && <SearchesView sources={sources} />}
       {items && tab === "vacancies" && <>
         {profiles.length === 0 && (
@@ -117,7 +136,7 @@ export function FindJobView() {
         {adding && <VacancyForm initial={EMPTY_FACTS} busy={busy} onCancel={() => { setAdding(false); setError(""); }} onSave={async (f) => { if (await run(() => vacanciesService.create(f))) setAdding(false); }} />}
         {shown.length === 0 && !adding && <p className="rounded-xl border border-dashed border-gray-200 p-6 text-center text-sm text-gray-500">
           {items.length === 0 ? "No vacancies yet. Press “Search now” in “What I look for”, add one yourself, or ask an assistant." : byFit && inStage.length > 0 && !group ? "Nothing here fits. See “Does not fit” to check why." : "Nothing here."}</p>}
-        <div className="space-y-2">{shown.map((v) => <VacancyCard key={v.id} v={v} open={open === v.id} onToggle={() => setOpen(open === v.id ? null : v.id)} onChanged={load} />)}</div>
+        <div className="space-y-2">{shown.map((v) => <VacancyCard key={v.id} v={v} cvs={cvs} open={open === v.id} onToggle={() => setOpen(open === v.id ? null : v.id)} onChanged={changed} />)}</div>
       </>}
     </div>
   );

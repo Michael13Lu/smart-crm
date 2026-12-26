@@ -9,11 +9,16 @@ using SmartCRM.Infrastructure.Data;
 namespace SmartCRM.API.Controllers;
 
 /// <param name="Fit">Compared with the profile asked for, or with the one it suits best; null without profiles.</param>
-public record VacancyDto(Guid Id, VacancyFacts Facts, VacancyStatus Status, string AddedBy, DateTime CreatedAt, DateTime UpdatedAt, Fit? Fit);
+public record VacancyDto(Guid Id, VacancyFacts Facts, VacancyStatus Status, VacancyApplication Application, string AddedBy, DateTime CreatedAt, DateTime UpdatedAt, Fit? Fit);
 public record VacancyEventDto(Guid Id, VacancyEventKind Kind, string Text, string Author, bool ByUser, DateTime CreatedAt);
 public record VacancyDetailsDto(VacancyDto Vacancy, List<Fit> Fits, List<VacancyEventDto> History);
 public record VacancyStatusRequest(VacancyStatus Status);
 public record VacancyCommentRequest(string? Text);
+/// <param name="Applied">The user has just sent it: the status becomes Applied.</param>
+public record SaveApplicationRequest(VacancyApplication Application, bool Applied = false);
+/// <param name="UsedIn">In how many applications it was sent.</param>
+public record JobCvDto(Guid Id, string Name, string FileName, int Size, DateTime CreatedAt, int UsedIn);
+public record RenameCvRequest(string? Name);
 /// <param name="NextSearchAt">By the schedule; null when it is off.</param>
 public record JobProfileDto(Guid Id, string Name, bool Enabled, JobCriteria Criteria, JobSearchSettings Search, DateTime? LastSearchAt, DateTime? NextSearchAt, DateTime UpdatedAt);
 /// <param name="Search">Null keeps the saved settings.</param>
@@ -87,8 +92,7 @@ public class VacanciesController(AppDbContext db, VacancySearch search, VacancyM
         if (await Own(id, ct) is not { } v) return NotFound();
         if (v.Status != r.Status)
         {
-            db.VacancyEvents.Add(VacancyRules.Note(v, VacancyEventKind.Status, $"{v.Status} → {r.Status}", await Author(ct), byUser: true));
-            v.Status = r.Status;
+            db.VacancyEvents.Add(VacancyRules.SetStatus(v, r.Status, await Author(ct), byUser: true));
             await db.SaveChangesAsync(ct);
         }
         return await Details(v, ct);
@@ -108,6 +112,83 @@ public class VacanciesController(AppDbContext db, VacancySearch search, VacancyM
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct) =>
         await db.Vacancies.Where(v => v.Id == id && v.UserId == UserId).ExecuteDeleteAsync(ct) > 0 ? NoContent() : NotFound();
+
+    // ── The application ───────────────────────────────────────────
+
+    /// <summary>Writes down what the user sent and when to do the next thing. Nothing is sent from here.</summary>
+    [HttpPut("{id:guid}/application")]
+    public async Task<ActionResult<VacancyDetailsDto>> SaveApplication(Guid id, SaveApplicationRequest r, CancellationToken ct)
+    {
+        if (await Own(id, ct) is not { } v) return NotFound();
+        var a = VacancyRules.Clean(r.Application);
+        if (VacancyRules.Check(a) is { } error) return BadRequest(new { message = error });
+        // The same CV keeps the name it was sent under, also after it was renamed or deleted
+        if (a.CvId is null || a.CvId == v.Application.CvId) a = a with { CvName = a.CvId is null ? null : v.Application.CvName };
+        else if (await db.JobCvs.Where(c => c.Id == a.CvId && c.UserId == UserId).Select(c => c.Name).FirstOrDefaultAsync(ct) is { } name) a = a with { CvName = name };
+        else return BadRequest(new { message = "This CV is not in the list any more. Choose another." });
+        if (r.Applied && a.AppliedOn is null) a = a with { AppliedOn = DateOnly.FromDateTime(IsraelTime.ToLocal(DateTime.UtcNow)) };
+
+        var before = v.Application;
+        var author = await Author(ct);
+        var changed = VacancyRules.Changed(before with { CvId = null }, a with { CvId = null });
+        if (changed.Count > 0) db.VacancyEvents.Add(VacancyRules.Note(v, VacancyEventKind.Changed, "application: " + string.Join(", ", changed), author, byUser: true));
+        v.Application = a;
+        // A new interview ahead moves an application that is still waiting to that stage
+        var invited = a.InterviewAt is { } at && at != before.InterviewAt && at > IsraelTime.ToLocal(DateTime.UtcNow);
+        VacancyStatus? next = invited && v.Status <= VacancyStatus.Waiting ? VacancyStatus.Interview : r.Applied && v.Status is < VacancyStatus.Applied or VacancyStatus.Skipped ? VacancyStatus.Applied : null;
+        if (next is { } status) db.VacancyEvents.Add(VacancyRules.SetStatus(v, status, author, byUser: true));
+        await db.SaveChangesAsync(ct);
+        return await Details(v, ct);
+    }
+
+    // ── CVs: the files are private, only their owner can read them ─
+
+    [HttpGet("cvs")]
+    public async Task<List<JobCvDto>> Cvs(CancellationToken ct)
+    {
+        var used = (await db.Vacancies.AsNoTracking().Where(v => v.UserId == UserId).Select(v => v.Application).ToListAsync(ct)).Where(a => a.CvId is not null).CountBy(a => a.CvId!.Value).ToDictionary();
+        return (await db.JobCvs.AsNoTracking().Where(c => c.UserId == UserId).OrderByDescending(c => c.CreatedAt).Select(c => new { c.Id, c.Name, c.FileName, c.Size, c.CreatedAt }).ToListAsync(ct))
+            .Select(c => new JobCvDto(c.Id, c.Name, c.FileName, c.Size, c.CreatedAt, used.GetValueOrDefault(c.Id))).ToList();
+    }
+
+    [HttpPost("cvs")]
+    [RequestSizeLimit(VacancyRules.MaxCvBytes + 100_000)]
+    public async Task<ActionResult<JobCvDto>> AddCv([FromForm] string? name, IFormFile? file, CancellationToken ct)
+    {
+        if (CvName(name) is not { } title) return BadRequest(new { message = "Name the CV, up to 100 characters." });
+        if (file is null || file.Length is 0 or > VacancyRules.MaxCvBytes) return BadRequest(new { message = $"Choose a file up to {VacancyRules.MaxCvBytes / 1024 / 1024} MB." });
+        if (await db.JobCvs.CountAsync(c => c.UserId == UserId, ct) >= VacancyRules.MaxCvs) return BadRequest(new { message = $"At most {VacancyRules.MaxCvs} CVs: delete one first." });
+        using var memory = new MemoryStream();
+        await file.CopyToAsync(memory, ct);
+        var fileName = Path.GetFileName(file.FileName.Replace('\\', '/'));
+        var content = memory.ToArray();
+        if (fileName.Length > 200) return BadRequest(new { message = "The name of the file is too long." });
+        if (VacancyRules.CvType(fileName, content) is null) return BadRequest(new { message = "The CV must be a PDF or a Word file (.docx, .doc)." });
+        var cv = new JobCv { UserId = UserId, Name = title, FileName = fileName, Size = content.Length, Content = content };
+        db.JobCvs.Add(cv);
+        await db.SaveChangesAsync(ct);
+        return new JobCvDto(cv.Id, cv.Name, cv.FileName, cv.Size, cv.CreatedAt, 0);
+    }
+
+    [HttpPut("cvs/{id:guid}")]
+    public async Task<IActionResult> RenameCv(Guid id, RenameCvRequest r, CancellationToken ct) =>
+        CvName(r.Name) is not { } name ? BadRequest(new { message = "Name the CV, up to 100 characters." })
+        : await db.JobCvs.Where(c => c.Id == id && c.UserId == UserId).ExecuteUpdateAsync(s => s.SetProperty(c => c.Name, name), ct) > 0 ? NoContent() : NotFound();
+
+    [HttpGet("cvs/{id:guid}/file")]
+    public async Task<IActionResult> CvFile(Guid id, CancellationToken ct)
+    {
+        if (await db.JobCvs.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id && c.UserId == UserId, ct) is not { } cv) return NotFound();
+        Response.Headers.CacheControl = "no-store";
+        return File(cv.Content, VacancyRules.CvType(cv.FileName, cv.Content) ?? "application/octet-stream", cv.FileName);
+    }
+
+    /// <summary>Applications keep the name of the CV that was sent.</summary>
+    [HttpDelete("cvs/{id:guid}")]
+    public async Task<IActionResult> DeleteCv(Guid id, CancellationToken ct) =>
+        await db.JobCvs.Where(c => c.Id == id && c.UserId == UserId).ExecuteDeleteAsync(ct) > 0 ? NoContent() : NotFound();
+
+    private static string? CvName(string? name) => name?.Trim() is { Length: > 0 and <= 100 } n ? n : null;
 
     // ── Search profiles ───────────────────────────────────────────
 
@@ -190,7 +271,7 @@ public class VacanciesController(AppDbContext db, VacancySearch search, VacancyM
         return string.IsNullOrWhiteSpace(name) ? "User" : name.Length > 100 ? name[..100] : name;
     }
 
-    private static VacancyDto ToDto(Vacancy v, Fit? fit) => new(v.Id, v.Facts, v.Status, v.AddedBy, v.CreatedAt, v.UpdatedAt, fit);
+    private static VacancyDto ToDto(Vacancy v, Fit? fit) => new(v.Id, v.Facts, v.Status, v.Application, v.AddedBy, v.CreatedAt, v.UpdatedAt, fit);
     private static JobProfileDto ToDto(JobProfile p) => new(p.Id, p.Name, p.Enabled, p.Criteria, p.Search, p.LastSearchAt, VacancySearch.NextAt(p, DateTime.UtcNow), p.UpdatedAt);
     private static JobSearchRunDto ToDto(JobSearchRun r) => new(r.Id, r.ProfileId, r.ProfileName, r.Manual, r.Report, r.StartedAt);
 }

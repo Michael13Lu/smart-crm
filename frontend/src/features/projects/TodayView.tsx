@@ -80,7 +80,7 @@ function Panel({ title, icon: Icon, tone, count, children }: {
 }
 
 function Item({ item }: { item: AgendaItem }) {
-  const href = item.projectId ? `/projects/${item.projectId}` : "/tasks";
+  const href = item.projectId ? `/projects/${item.projectId}` : item.vacancyId ? `/find-job?open=${item.vacancyId}` : "/tasks";
   return (
     <li>
       <Link href={href} className="block px-4 py-3 hover:bg-gray-50">

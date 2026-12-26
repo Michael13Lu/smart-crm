@@ -8,7 +8,7 @@ export const CONTRACTS: Options<ContractKind> = [["Employee", "Employee"], ["Con
 export const PERIODS: Options<PayPeriod> = [["Hour", "an hour"], ["Month", "a month"], ["Year", "a year"]];
 export const LEVELS: Options<LanguageLevel> = [["None", "None"], ["Basic", "Basic"], ["Intermediate", "Intermediate"], ["Fluent", "Fluent"], ["Native", "Native"]];
 export const STATUSES: Options<VacancyStatus> = [
-  ["New", "New"], ["Considering", "Considering"], ["Preparing", "Preparing to apply"], ["Applied", "CV sent"], ["Waiting", "Waiting for an answer"], ["Interview", "Interview"],
+  ["New", "New"], ["Considering", "Considering"], ["Preparing", "Preparing to apply"], ["Applied", "Applied"], ["Waiting", "Waiting for an answer"], ["Interview", "Interview"],
   ["Test", "Test task"], ["Offer", "Offer"], ["Accepted", "Accepted"], ["Refused", "Refused"], ["Skipped", "Not for me"],
 ];
 export const CRITERIA: Options<JobCriterion> = [
@@ -24,6 +24,9 @@ export const FIT: Record<FitGroup, { label: string; badge: string }> = {
   No: { label: "Does not fit", badge: "bg-red-50 text-red-800" },
 };
 
+/** Closed for others, but one the user applied for goes on. */
+export const stageOf = (v: { facts: VacancyFacts; status: VacancyStatus }) =>
+  STAGES.find((s) => s.statuses.includes(v.status) && !(v.facts.closed && s.key === "found"))?.key ?? "archive";
 /** Which vacancies are on the way, and which are over. */
 export const STAGES: { key: string; label: string; statuses: VacancyStatus[] }[] = [
   { key: "found", label: "Found", statuses: ["New", "Considering"] },
@@ -67,3 +70,10 @@ export const languages = (list?: LanguageSkill[] | null) => list == null ? null 
 export const day = (iso?: string | null) => iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : null;
 export const moment = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 export const today = () => new Date().toLocaleDateString("en-CA");
+/** A calendar day some days later, as YYYY-MM-DD. */
+export const addDays = (date: string, count: number) => new Date(Date.parse(`${date}T00:00:00Z`) + count * 86_400_000).toISOString().slice(0, 10);
+export function saveFile(content: Blob, name: string) {
+  const url = URL.createObjectURL(content);
+  Object.assign(document.createElement("a"), { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}

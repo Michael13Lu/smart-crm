@@ -120,6 +120,42 @@ public static class VacancyRules
     private static string? T(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
     private static List<string> List(List<string>? list) => (list ?? []).Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
+    // ── The application ───────────────────────────────────────────
+
+    /// <summary>Silence from the employer: when to ask again.</summary>
+    public const int FollowUpDays = 7;
+
+    public static VacancyApplication Clean(VacancyApplication a) => a with
+    {
+        Via = T(a.Via), Letter = T(a.Letter), Contact = T(a.Contact), InterviewPlace = T(a.InterviewPlace),
+        // A time with a zone is turned into the clock time in Israel
+        InterviewAt = a.InterviewAt is not { } at ? null : at.Kind == DateTimeKind.Unspecified ? at : DateTime.SpecifyKind(IsraelTime.ToLocal(at.ToUniversalTime()), DateTimeKind.Unspecified),
+    };
+
+    public static string? Check(VacancyApplication a)
+    {
+        if (a.Letter?.Length > MaxLong) return $"The letter can be up to {MaxLong} characters.";
+        if (a.Contact?.Length > MaxText) return $"The contact can be up to {MaxText} characters.";
+        if (a.Via?.Length > MaxShort) return $"Where it was sent can be up to {MaxShort} characters.";
+        if (a.InterviewPlace?.Length > MaxText) return $"The place of the interview can be up to {MaxText} characters.";
+        foreach (var year in new[] { a.AppliedOn?.Year, a.FollowUpOn?.Year, a.InterviewAt?.Year }) if (year is < 2000 or > 2100) return "Check the year of the dates.";
+        return a.InterviewAt is { } at && IsraelTime.ToUtc(at) is null ? IsraelTime.InvalidTime : null;
+    }
+
+    // ── CVs ───────────────────────────────────────────────────────
+
+    public const int MaxCvs = 20;
+    public const int MaxCvBytes = 3 * 1024 * 1024;
+
+    /// <summary>The type of a CV file by its name, when its first bytes agree; null for anything else.</summary>
+    public static string? CvType(string fileName, ReadOnlySpan<byte> content) => Path.GetExtension(fileName).ToLowerInvariant() switch
+    {
+        ".pdf" when content.StartsWith("%PDF"u8) => "application/pdf",
+        ".docx" when content.StartsWith("PK\x03\x04"u8) => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ".doc" when content.StartsWith((ReadOnlySpan<byte>)[0xD0, 0xCF, 0x11, 0xE0]) => "application/msword",
+        _ => null,
+    };
+
     // ── The same vacancy twice ────────────────────────────────────
 
     /// <summary>Marks added by whoever shared the link; they do not change the page.</summary>
@@ -162,8 +198,21 @@ public static class VacancyRules
         return new VacancyEvent { VacancyId = v.Id, Kind = kind, Text = text.Length > MaxComment ? text[..MaxComment] : text, AuthorName = author, ByUser = byUser, CreatedAt = v.UpdatedAt };
     }
 
+    /// <summary>The new status with its line for the history. Once applied, the day and the reminder to ask again are set, if they are not yet.</summary>
+    public static VacancyEvent SetStatus(Vacancy v, VacancyStatus status, string author, bool byUser)
+    {
+        var note = Note(v, VacancyEventKind.Status, $"{v.Status} → {status}", author, byUser);
+        v.Status = status;
+        if (status == VacancyStatus.Applied && v.Application.AppliedOn is null)
+        {
+            var today = DateOnly.FromDateTime(IsraelTime.ToLocal(DateTime.UtcNow));
+            v.Application = v.Application with { AppliedOn = today, FollowUpOn = v.Application.FollowUpOn ?? today.AddDays(FollowUpDays) };
+        }
+        return note;
+    }
+
     /// <summary>The names of the facts that differ, in words: "salary from, work days".</summary>
-    public static List<string> Changed(VacancyFacts before, VacancyFacts after)
+    public static List<string> Changed<T>(T before, T after)
     {
         var a = JsonSerializer.SerializeToNode(before, FactsJson.Options)!.AsObject();
         var b = JsonSerializer.SerializeToNode(after, FactsJson.Options)!.AsObject();

@@ -58,7 +58,7 @@ public partial class McpController
             ("includeClosed", Bool("Include skipped, refused and closed ones (default false)."), false),
             ("limit", Number($"How many, 1–{MaxListed} (default 20)."), false)),
         Tool("get_vacancy", "Get a vacancy",
-            "Everything about one vacancy: the facts, each criterion with its answer for every profile, the history and comments.",
+            "Everything about one vacancy: the facts, each criterion with its answer for every profile, the user's application (which CV and letter he sent, when to follow up), the history and comments.",
             readOnly: true,
             ("id", Text("The vacancy's id from list_vacancies."), true)),
         Tool("add_vacancies", "Add vacancies",
@@ -290,6 +290,7 @@ public partial class McpController
         {
             id = v.Id, status = v.Status.ToString(), addedBy = v.AddedBy, addedAt = v.CreatedAt,
             facts = JsonSerializer.SerializeToNode(v.Facts, FactsJson.Options),
+            application = JsonSerializer.SerializeToNode(v.Application, FactsJson.Options),
             fits = JsonSerializer.SerializeToNode(profiles.Select(p => JobFit.Evaluate(v.Facts, p, DateTime.UtcNow)), FactsJson.Options), history,
         };
     }
@@ -353,8 +354,7 @@ public partial class McpController
         }
         if (status is { } s && s != v.Status)
         {
-            db.VacancyEvents.Add(VacancyRules.Note(v, VacancyEventKind.Status, $"{v.Status} → {s}", c.TokenName, byUser: false));
-            v.Status = s;
+            db.VacancyEvents.Add(VacancyRules.SetStatus(v, s, c.TokenName, byUser: false));
             changed.Add("status");
         }
         if (comment is not null)

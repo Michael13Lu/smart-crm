@@ -262,7 +262,7 @@ export interface CurrencyMoney {
 }
 
 export interface AgendaItem {
-  kind: ReminderKind | "Task";
+  kind: ReminderKind | "Task" | "JobDeadline" | "JobInterview" | "JobFollowUp" | "JobNextStep";
   title: string;
   subtitle?: string | null;
   date?: string | null;
@@ -270,6 +270,8 @@ export interface AgendaItem {
   projectId?: string | null;
   reminderId?: string | null;
   taskId?: string | null;
+  /** A job application in Find job. */
+  vacancyId?: string | null;
 }
 
 export interface Agenda {

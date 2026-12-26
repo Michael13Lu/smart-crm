@@ -45,6 +45,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<DiscussionRead> DiscussionReads => Set<DiscussionRead>();
     public DbSet<Vacancy> Vacancies => Set<Vacancy>();
     public DbSet<VacancyEvent> VacancyEvents => Set<VacancyEvent>();
+    public DbSet<JobCv> JobCvs => Set<JobCv>();
     public DbSet<JobProfile> JobProfiles => Set<JobProfile>();
     public DbSet<JobSearchRun> JobSearchRuns => Set<JobSearchRun>();
 
@@ -427,6 +428,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         builder.Entity<Vacancy>(e =>
         {
             e.Property(x => x.Facts).AsJson();
+            e.Property(x => x.Application).AsJson().HasDefaultValueSql("'{}'::jsonb");
             e.Property(x => x.Title).HasMaxLength(300).IsRequired();
             e.Property(x => x.Company).HasMaxLength(200);
             e.Property(x => x.UrlKey).HasMaxLength(400);
@@ -442,6 +444,13 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.AuthorName).HasMaxLength(100);
             e.HasIndex(x => new { x.VacancyId, x.CreatedAt });
             e.HasOne(x => x.Vacancy).WithMany(x => x.Events).HasForeignKey(x => x.VacancyId).OnDelete(DeleteBehavior.Cascade);
+        });
+        builder.Entity<JobCv>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(100).IsRequired();
+            e.Property(x => x.FileName).HasMaxLength(200).IsRequired();
+            e.HasIndex(x => x.UserId);
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
         builder.Entity<JobProfile>(e =>
         {

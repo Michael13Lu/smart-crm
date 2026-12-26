@@ -221,7 +221,8 @@ public record AgendaItemDto(
     bool IsOverdue,
     Guid? ProjectId,
     Guid? ReminderId,
-    Guid? TaskId
+    Guid? TaskId,
+    Guid? VacancyId = null
 );
 
 /// <summary>"What to do now".</summary>

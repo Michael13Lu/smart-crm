@@ -18,7 +18,7 @@ export function Section({ title, open, children }: { title: string; open?: boole
 }
 
 export function TextField({ name, value, onChange, type = "text", wide, required, hint }: {
-  name: string; value?: string | null; onChange: (v: string | null) => void; type?: "text" | "url" | "date" | "time"; wide?: boolean; required?: boolean; hint?: string;
+  name: string; value?: string | null; onChange: (v: string | null) => void; type?: "text" | "url" | "date" | "time" | "datetime-local"; wide?: boolean; required?: boolean; hint?: string;
 }) {
   return (
     <label className={`${labelClass} ${wide ? "sm:col-span-2" : ""}`}>{name}

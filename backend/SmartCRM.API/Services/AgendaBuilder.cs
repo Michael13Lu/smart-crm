@@ -46,6 +46,7 @@ public static class AgendaBuilder
                 ProjectId: t.RelatedProjectId,
                 ReminderId: null,
                 TaskId: t.Id)))
+            .Concat(await VacancyReminders.ForAsync(db, userId, now))
             .OrderBy(i => i.Date)
             .ToList();
 
