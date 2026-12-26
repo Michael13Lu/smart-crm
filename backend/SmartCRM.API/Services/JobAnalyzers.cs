@@ -104,6 +104,14 @@ public abstract class OpenAiCompatibleAnalyzer(HttpClient http, ILogger log) : I
         return ClientLetterPrompt.Parse(text) ?? throw new JobAnalysisException("the model's answer could not be read, try again");
     }
 
+    public async Task<string> AskJsonAsync(string system, string user, string model, CancellationToken ct = default)
+    {
+        if (!IsConfigured) throw new JobAnalysisException($"the server has no {KeyVariable}: {Name} is not set up", tryAnotherModel: false);
+        var messages = new object[] { new { role = "system", content = system }, new { role = "user", content = user } };
+        return await Ask(model, messages, jsonMode: true, ct) ?? await Ask(model, messages, jsonMode: false, ct)
+               ?? throw new JobAnalysisException("the model did not answer, try again");
+    }
+
     public async Task<string> ChatAsync(string system, IReadOnlyList<ChatTurn> turns, string model, CancellationToken ct = default)
     {
         if (!IsConfigured) throw new JobAnalysisException($"the server has no {KeyVariable}: {Name} is not set up", tryAnotherModel: false);
@@ -156,7 +164,7 @@ public abstract class OpenAiCompatibleAnalyzer(HttpClient http, ILogger log) : I
                 || (res.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden && error.Contains("API key", StringComparison.OrdinalIgnoreCase)))
                 throw new JobAnalysisException($"{Name} did not accept the key: check {KeyVariable}", tryAnotherModel: false);
             if (res.StatusCode == HttpStatusCode.TooManyRequests)
-                throw new JobAnalysisException($"{Name}'s free limit is used up for now: try again in a minute (or tomorrow if the daily limit is reached)");
+                throw new JobAnalysisException($"{Name}'s free limit is used up for now: try again in a minute (or tomorrow if the daily limit is reached)", limitReached: true);
             if (res.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden)
                 throw new JobAnalysisException($"the model {model} is not available on {Name}: choose another in Settings");
             if (res.StatusCode == HttpStatusCode.BadRequest && jsonMode) return null;

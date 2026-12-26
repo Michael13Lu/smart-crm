@@ -15,7 +15,7 @@ export function SearchReport({ run, onOpen }: { run: JobSearchRun; onOpen?: () =
       <h3 className="break-words font-semibold text-gray-900"><span dir="auto">{run.profileName}</span>: {r.added === 0 ? "nothing new" : `${r.added} new`}
         {onOpen && r.added > 0 && <button onClick={onOpen} className="ms-2 text-xs font-medium text-indigo-700 underline">Show</button>}</h3>
       <p className="text-xs text-gray-600">
-        {[`${r.checked} vacancies compared`, `${r.notFitting} do not fit`, r.alreadySaved > 0 && `${r.alreadySaved} already here`, r.leftOut > 0 && `${r.leftOut} more passed and wait for the next search`, r.notified && "sent to Telegram"].filter(Boolean).join(" · ")}
+        {[`${r.checked} vacancies compared`, `${r.notFitting} do not fit`, r.alreadySaved > 0 && `${r.alreadySaved} already here`, r.leftOut > 0 && `${r.leftOut} more passed and wait for the next search`, r.read > 0 && `AI read ${r.read}${r.readNotFitting > 0 ? `, ${r.readNotFitting} of them turned out not to fit` : ""}`, r.notified && "sent to Telegram"].filter(Boolean).join(" · ")}
       </p>
       <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
         {r.sources.map((s) => <li key={s.source} className={s.error ? "text-red-700" : "text-gray-600"}>{s.source}: {s.error ?? [s.found, s.note].filter((x) => x != null).join(", ")}</li>)}

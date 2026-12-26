@@ -35,6 +35,7 @@ public partial class McpController
                 ("days", Choices<DayOfWeek>("On which days; empty = every day."), false),
                 ("notify", Bool("A Telegram message about new vacancies."), false),
                 ("includeClarify", Bool("Also save those that do not state something required."), false),
+                ("read", Bool("A language model reads new vacancies: a translation and the facts the board did not mark (default true)."), false),
                 ("maxNew", Number("New vacancies in one search, 1–50."), false),
                 ("sources", new JsonObject { ["type"] = "array", ["description"] = "Which sources; empty = all.", ["items"] = Choice("", [.. VacancySources.All.Select(s => s.Name), VacancySources.Mail]) }, false),
             ]), false)),
@@ -309,6 +310,7 @@ public partial class McpController
         {
             id = v.Id, status = v.Status.ToString(), addedBy = v.AddedBy, addedAt = v.CreatedAt,
             facts = JsonSerializer.SerializeToNode(v.Facts, FactsJson.Options),
+            readByAi = v.Reading.Quotes.Count > 0 ? new { model = v.Reading.By, words = v.Reading.Quotes } : null,
             application = JsonSerializer.SerializeToNode(v.Application, FactsJson.Options),
             fits = JsonSerializer.SerializeToNode(profiles.Select(p => JobFit.Evaluate(v.Facts, p, DateTime.UtcNow)), FactsJson.Options), history,
         };

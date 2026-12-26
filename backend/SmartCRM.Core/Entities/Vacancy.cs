@@ -101,6 +101,20 @@ public sealed record VacancyApplication
     public DateOnly? FollowUpOn { get; init; }
 }
 
+/// <summary>What a language model read in the text of the vacancy.</summary>
+public sealed record VacancyReading
+{
+    public DateTime? At { get; init; }
+    /// <summary>The model.</summary>
+    public string? By { get; init; }
+    /// <summary>The facts it found, by their names, with the words of the vacancy; empty words for what it wrote itself, such as the translation.</summary>
+    public Dictionary<string, string> Quotes { get; init; } = [];
+    /// <summary>Facts thrown away because their words are not in the text.</summary>
+    public int Unproved { get; init; }
+    public int Tries { get; init; }
+    public string? Problem { get; init; }
+}
+
 /// <summary>One version of the user's CV. The file never changes: a new version is a new CV.</summary>
 public class JobCv
 {
@@ -134,6 +148,9 @@ public class Vacancy
 
     public VacancyStatus Status { get; set; } = VacancyStatus.New;
     public VacancyApplication Application { get; set; } = new();
+    public VacancyReading Reading { get; set; } = new();
+    /// <summary>Waits to be read by a language model.</summary>
+    public bool ReadWanted { get; set; }
     public string AddedBy { get; set; } = string.Empty;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
@@ -184,6 +201,8 @@ public sealed record JobSearchSettings
     public bool Notify { get; init; } = true;
     /// <summary>Also save vacancies that do not state something required.</summary>
     public bool IncludeClarify { get; init; } = true;
+    /// <summary>A language model reads the text of new vacancies: a translation and the facts the board did not mark.</summary>
+    public bool Read { get; init; } = true;
     /// <summary>At most this many new vacancies in one search, the best first.</summary>
     public int MaxNew { get; init; } = 10;
     /// <summary>Names of the sources; empty = all.</summary>
@@ -208,6 +227,9 @@ public sealed record JobSearchReport
     public int AlreadySaved { get; init; }
     public int Added { get; init; }
     public int LeftOut { get; init; }
+    /// <summary>Read by a language model before the report, and how many of them turned out not to fit.</summary>
+    public int Read { get; init; }
+    public int ReadNotFitting { get; init; }
     public bool Notified { get; init; }
 }
 

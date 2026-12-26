@@ -41,6 +41,19 @@ public sealed class FakeJobAnalyzer : IJobAnalyzer
     /// <summary>When set, the conversation answers this instead of the usual echo.</summary>
     public string? ChatReply { get; set; }
 
+    /// <summary>What it answers to a question for a JSON object.</summary>
+    public Func<string, string> Json { get; set; } = _ => "{}";
+    public List<(string System, string User)> JsonAsked { get; } = [];
+
+    public Task<string> AskJsonAsync(string system, string user, string model, CancellationToken ct = default)
+    {
+        lock (JsonAsked) JsonAsked.Add((system, user));
+        if (!IsConfigured) throw new JobAnalysisException($"the server has no {KeyVariable}: {Name} is not set up", tryAnotherModel: false);
+        if (Failure is { } f) throw new JobAnalysisException(f, tryAnotherModel: false);
+        if (OutOfLimit.Contains(model)) throw new JobAnalysisException($"{Name}'s free limit is used up for now", limitReached: true);
+        return Task.FromResult(Json(user));
+    }
+
     public Task<string> ChatAsync(string system, IReadOnlyList<ChatTurn> turns, string model, CancellationToken ct = default)
     {
         Chats.Add((system, turns));

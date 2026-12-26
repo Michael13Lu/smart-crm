@@ -72,6 +72,7 @@ export function ProfileForm({ initial, sources, busy, onSave, onCancel }: { init
           <PickMany name="Days (none chosen = every day)" value={s.days} options={DAYS} onChange={(days) => setSearch({ days })} />
           <label className="flex items-center gap-2 text-xs text-gray-700 sm:col-span-2"><input type="checkbox" checked={s.notify} onChange={(e) => setSearch({ notify: e.target.checked })} /> Tell me in Telegram about new ones{sources.telegramLinked ? "" : " (link Telegram in Settings first)"}</label>
         </>}
+        <label className="flex items-center gap-2 text-xs text-gray-700 sm:col-span-2 lg:col-span-4"><input type="checkbox" checked={s.read} onChange={(e) => setSearch({ read: e.target.checked })} /> AI reads new vacancies: translates them and finds the hours, pay and languages in the text. Free models; only the vacancy’s text is sent.</label>
         <PickMany name="Where (none chosen = everywhere)" value={s.sources} options={names} onChange={(list) => setSearch({ sources: list })} />
         <NumberField step="1" name="New ones in one search, at most" value={s.maxNew} onChange={(v) => setSearch({ maxNew: v ?? 0 })} />
         <label className="flex items-center gap-2 text-xs text-gray-700 sm:col-span-2"><input type="checkbox" checked={s.includeClarify} onChange={(e) => setSearch({ includeClarify: e.target.checked })} /> Also save those to clarify. Boards rarely state the hours, so without this little is found.</label>

@@ -78,10 +78,12 @@ public static class JobAnalysisLanguages
 /// <param name="TryAnotherModel">Another model of the same provider may still answer (limit of this model, model
 /// unavailable, unreadable answer); false when none can (the key is refused, the server cannot be reached).
 /// A model of another provider is asked either way.</param>
-public sealed class JobAnalysisException(string message, bool tryAnotherModel = true, Exception? inner = null)
+public sealed class JobAnalysisException(string message, bool tryAnotherModel = true, Exception? inner = null, bool limitReached = false)
     : Exception(message, inner)
 {
     public bool TryAnotherModel { get; } = tryAnotherModel;
+    /// <summary>The free limit is used up: the same request may work later.</summary>
+    public bool LimitReached { get; } = limitReached;
 }
 
 /// <summary>Reads a listing with a language model of one provider. Swapped for a fake in tests.</summary>
@@ -104,6 +106,8 @@ public interface IJobAnalyzer
     Task<string> WriteLetterAsync(ClientLetterInput input, string model, CancellationToken ct = default);
     /// <summary>The chat models the key can use now, by id; empty when they could not be read.</summary>
     Task<IReadOnlyList<string>> ModelsAsync(CancellationToken ct = default);
+    /// <summary>One question answered with a JSON object (the text of it, not checked).</summary>
+    Task<string> AskJsonAsync(string system, string user, string model, CancellationToken ct = default);
     /// <summary>A free conversation (plain text): the instructions, then the turns in order, the user's last.</summary>
     Task<string> ChatAsync(string system, IReadOnlyList<ChatTurn> turns, string model, CancellationToken ct = default);
 }
@@ -210,7 +214,7 @@ public static class JobAnalysisModels
             catch (JobAnalysisException second)
             {
                 var (a, b) = sameProvider ? (main.Model, fallback.Model) : (main.ToString(), fallback.ToString());
-                throw new JobAnalysisException($"{a}: {first.Message}; the fallback {b}: {second.Message}", second.TryAnotherModel, second);
+                throw new JobAnalysisException($"{a}: {first.Message}; the fallback {b}: {second.Message}", second.TryAnotherModel, second, first.LimitReached || second.LimitReached);
             }
         }
     }

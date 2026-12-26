@@ -9,7 +9,7 @@ using SmartCRM.Infrastructure.Data;
 namespace SmartCRM.API.Controllers;
 
 /// <param name="Fit">Compared with the profile asked for, or with the one it suits best; null without profiles.</param>
-public record VacancyDto(Guid Id, VacancyFacts Facts, VacancyStatus Status, VacancyApplication Application, string AddedBy, DateTime CreatedAt, DateTime UpdatedAt, Fit? Fit);
+public record VacancyDto(Guid Id, VacancyFacts Facts, VacancyStatus Status, VacancyApplication Application, string AddedBy, DateTime CreatedAt, DateTime UpdatedAt, Fit? Fit, VacancyReading Reading, bool ReadWanted);
 public record VacancyEventDto(Guid Id, VacancyEventKind Kind, string Text, string Author, bool ByUser, DateTime CreatedAt);
 public record VacancyDetailsDto(VacancyDto Vacancy, List<Fit> Fits, List<VacancyEventDto> History);
 public record VacancyStatusRequest(VacancyStatus Status);
@@ -28,7 +28,8 @@ public record SaveJobProfileRequest(string? Name, JobCriteria? Criteria, bool En
 public record JobSearchRunDto(Guid Id, Guid ProfileId, string ProfileName, bool Manual, JobSearchReport Report, DateTime StartedAt);
 public record VacancySourceDto(string Name, string About, string? Url);
 /// <param name="MailBoards">Boards whose job alert emails are read.</param>
-public record VacancySourcesDto(List<VacancySourceDto> Sources, bool MailConnected, IReadOnlyList<string> MailBoards, bool TelegramLinked);
+public record VacancySourcesDto(List<VacancySourceDto> Sources, bool MailConnected, IReadOnlyList<string> MailBoards, bool TelegramLinked, bool ReaderReady);
+public record ReadAllDto(int Waiting);
 
 /// <summary>
 /// Find job: vacancies the user and his assistants collected, compared with his search profiles. Every user sees only his own.
@@ -37,7 +38,7 @@ public record VacancySourcesDto(List<VacancySourceDto> Sources, bool MailConnect
 [ApiController]
 [Route("api/vacancies")]
 [Authorize]
-public class VacanciesController(AppDbContext db, VacancySearch search, VacancyMail mail) : ControllerBase
+public class VacanciesController(AppDbContext db, VacancySearch search, VacancyMail mail, VacancyReader reader) : ControllerBase
 {
     private const int MaxListed = 1000;
     private string UserId => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)!;
@@ -98,6 +99,34 @@ public class VacanciesController(AppDbContext db, VacancySearch search, VacancyM
             await db.SaveChangesAsync(ct);
         }
         return await Details(v, ct);
+    }
+
+    /// <summary>A language model translates the vacancy and fills in what its text states. What is known already does not change.</summary>
+    [HttpPost("{id:guid}/read")]
+    public async Task<ActionResult<VacancyDetailsDto>> ReadText(Guid id, CancellationToken ct)
+    {
+        if (await Own(id, ct) is not { } v) return NotFound();
+        if (!VacancyReader.HasText(v.Facts)) return BadRequest(new { message = "There is almost no text to read. Open the vacancy on its site, press Edit here and paste the text." });
+        if (!reader.IsReady) return BadRequest(new { message = "No language model is set up on the server." });
+        try { await reader.ReadAsync(v, ct); }
+        catch (JobAnalysisException e) { return BadRequest(new { message = "Could not read the vacancy: " + e.Message + "." }); }
+        return await Details(v, ct);
+    }
+
+    /// <summary>Puts every open vacancy not read yet in the queue: it is read in the background, a couple a minute.</summary>
+    [HttpPost("read-all")]
+    public async Task<ActionResult<ReadAllDto>> ReadAll(CancellationToken ct)
+    {
+        if (!reader.IsReady) return BadRequest(new { message = "No language model is set up on the server." });
+        VacancyStatus[] over = [VacancyStatus.Accepted, VacancyStatus.Refused, VacancyStatus.Skipped];
+        var list = await db.Vacancies.Where(v => v.UserId == UserId && !over.Contains(v.Status)).ToListAsync(ct);
+        foreach (var v in list.Where(v => !v.ReadWanted && v.Reading.At is null && !v.Facts.Closed && VacancyReader.HasText(v.Facts)))
+        {
+            v.ReadWanted = true;
+            v.Reading = new();
+        }
+        await db.SaveChangesAsync(ct);
+        return new ReadAllDto(list.Count(v => v.ReadWanted));
     }
 
     [HttpPost("{id:guid}/comments")]
@@ -239,7 +268,7 @@ public class VacanciesController(AppDbContext db, VacancySearch search, VacancyM
     [HttpGet("sources")]
     public async Task<VacancySourcesDto> Sources(CancellationToken ct) => new(
         [.. VacancySources.All.Select(s => new VacancySourceDto(s.Name, s.About, $"https://{s.Host}")), new(VacancySources.Mail, "Vacancies that job boards send to your mailbox", null)],
-        await mail.IsConnected(UserId, ct), VacancyMailParser.Names, await db.Users.AnyAsync(u => u.Id == UserId && u.TelegramChatId != null, ct));
+        await mail.IsConnected(UserId, ct), VacancyMailParser.Names, await db.Users.AnyAsync(u => u.Id == UserId && u.TelegramChatId != null, ct), reader.IsReady);
 
     // ── Shared ────────────────────────────────────────────────────
 
@@ -271,7 +300,7 @@ public class VacanciesController(AppDbContext db, VacancySearch search, VacancyM
         return string.IsNullOrWhiteSpace(name) ? "User" : name.Length > 100 ? name[..100] : name;
     }
 
-    private static VacancyDto ToDto(Vacancy v, Fit? fit) => new(v.Id, v.Facts, v.Status, v.Application, v.AddedBy, v.CreatedAt, v.UpdatedAt, fit);
+    private static VacancyDto ToDto(Vacancy v, Fit? fit) => new(v.Id, v.Facts, v.Status, v.Application, v.AddedBy, v.CreatedAt, v.UpdatedAt, fit, v.Reading, v.ReadWanted);
     private static JobProfileDto ToDto(JobProfile p) => new(p.Id, p.Name, p.Enabled, p.Criteria, p.Search, p.LastSearchAt, VacancySearch.NextAt(p, DateTime.UtcNow), p.UpdatedAt);
     private static JobSearchRunDto ToDto(JobSearchRun r) => new(r.Id, r.ProfileId, r.ProfileName, r.Manual, r.Report, r.StartedAt);
 }

@@ -70,7 +70,9 @@ export interface VacancyApplication {
   interviewAt?: string | null; interviewPlace?: string | null; followUpOn?: string | null;
 }
 export interface JobCv { id: string; name: string; fileName: string; size: number; createdAt: string; usedIn: number; forAssistants: boolean }
-export interface Vacancy { id: string; facts: VacancyFacts; status: VacancyStatus; application: VacancyApplication; addedBy: string; createdAt: string; updatedAt: string; fit?: Fit | null }
+/** What a language model read in the text: the facts it found with the words of the vacancy ("" = written by the model or worked out). */
+export interface VacancyReading { at?: string | null; by?: string | null; quotes: Partial<Record<keyof VacancyFacts, string>>; unproved: number; tries: number; problem?: string | null }
+export interface Vacancy { reading: VacancyReading; readWanted: boolean; id: string; facts: VacancyFacts; status: VacancyStatus; application: VacancyApplication; addedBy: string; createdAt: string; updatedAt: string; fit?: Fit | null }
 export interface VacancyEvent { id: string; kind: "Added" | "Status" | "Changed" | "Comment"; text: string; author: string; byUser: boolean; createdAt: string }
 export interface VacancyDetails { vacancy: Vacancy; fits: Fit[]; history: VacancyEvent[] }
 
@@ -101,15 +103,15 @@ export interface JobCriteria {
   rules: Partial<Record<JobCriterion, { level: CriterionLevel; weight: number }>>;
 }
 /** How Smart CRM itself searches with a profile. No days = every day, no sources = all. */
-export interface JobSearchSettings { auto: boolean; times: string[]; days: Day[]; notify: boolean; includeClarify: boolean; maxNew: number; sources: string[] }
+export interface JobSearchSettings { auto: boolean; times: string[]; days: Day[]; notify: boolean; includeClarify: boolean; read: boolean; maxNew: number; sources: string[] }
 export interface SaveJobProfile { name: string; enabled: boolean; criteria: JobCriteria; search: JobSearchSettings }
 export interface JobProfile extends SaveJobProfile { id: string; updatedAt: string; lastSearchAt?: string | null; nextSearchAt?: string | null }
 
 export interface JobSearchRun {
   id: string; profileId: string; profileName: string; manual: boolean; startedAt: string;
-  report: { sources: { source: string; found: number; note?: string | null; error?: string | null }[]; checked: number; notFitting: number; alreadySaved: number; added: number; leftOut: number; notified: boolean };
+  report: { sources: { source: string; found: number; note?: string | null; error?: string | null }[]; checked: number; notFitting: number; alreadySaved: number; added: number; leftOut: number; read: number; readNotFitting: number; notified: boolean };
 }
-export interface VacancySources { sources: { name: string; about: string; url?: string | null }[]; mailConnected: boolean; mailBoards: string[]; telegramLinked: boolean }
+export interface VacancySources { sources: { name: string; about: string; url?: string | null }[]; mailConnected: boolean; mailBoards: string[]; telegramLinked: boolean; readerReady: boolean }
 
 const URL = "/api/vacancies";
 export const vacanciesService = {
@@ -119,6 +121,10 @@ export const vacanciesService = {
   create: async (facts: VacancyFacts) => (await api.post<VacancyDetails>(URL, facts)).data,
   update: async (id: string, facts: VacancyFacts) => (await api.put<VacancyDetails>(`${URL}/${id}`, facts)).data,
   setStatus: async (id: string, status: VacancyStatus) => (await api.post<VacancyDetails>(`${URL}/${id}/status`, { status })).data,
+  /** A language model translates it and fills in what the text states. */
+  read: async (id: string) => (await api.post<VacancyDetails>(`${URL}/${id}/read`, {}, { timeout: 200_000 })).data,
+  /** All open ones not read yet, in the background. */
+  readAll: async () => (await api.post<{ waiting: number }>(`${URL}/read-all`)).data,
   comment: async (id: string, text: string) => (await api.post<VacancyDetails>(`${URL}/${id}/comments`, { text })).data,
   remove: async (id: string) => { await api.delete(`${URL}/${id}`); },
   /** applied = the user has just sent it: the status changes too. */

@@ -11,7 +11,7 @@ namespace SmartCRM.API.Services;
 /// Searches for vacancies with a profile: asks the sources, compares what they give with the profile, saves the best new
 /// ones and tells the user. A source that fails is written in the report and does not stop the others.
 /// </summary>
-public sealed class VacancySearch(AppDbContext db, IVacancyFetcher fetcher, VacancyFeeds feeds, VacancyMail mail, ITelegramClient telegram, ILogger<VacancySearch> log)
+public sealed class VacancySearch(AppDbContext db, IVacancyFetcher fetcher, VacancyFeeds feeds, VacancyMail mail, VacancyReader reader, ITelegramClient telegram, ILogger<VacancySearch> log)
 {
     public const string Author = "Automatic search";
     public static readonly TimeSpan KeepReports = TimeSpan.FromDays(90);
@@ -55,23 +55,32 @@ public sealed class VacancySearch(AppDbContext db, IVacancyFetcher fetcher, Vaca
     /// <summary>The caller has checked whose profile it is.</summary>
     public async Task<JobSearchRun> RunAsync(Guid profileId, bool manual, DateTime nowUtc, CancellationToken ct)
     {
+        JobProfile profile; JobSearchRun run; List<(Vacancy V, Fit Fit)> added;
         await OneAtATime.WaitAsync(ct);
         try
         {
-            var profile = await db.JobProfiles.Include(p => p.User).FirstAsync(p => p.Id == profileId, ct);
+            profile = await db.JobProfiles.Include(p => p.User).FirstAsync(p => p.Id == profileId, ct);
             // Written first: a search that breaks is not repeated every few minutes
             profile.LastSearchAt = nowUtc;
             await db.SaveChangesAsync(ct);
 
             var (found, sources) = await AskSourcesAsync(profile, nowUtc, ct);
-            var (added, report) = await SaveAsync(profile, found, nowUtc, ct);
-            var notified = added.Count > 0 && !manual && profile.Search.Notify && await NotifyAsync(profile, added, ct);
-            var run = new JobSearchRun { UserId = profile.UserId, ProfileId = profile.Id, ProfileName = profile.Name, Manual = manual, StartedAt = nowUtc, Report = report with { Sources = sources, Notified = notified } };
+            (added, var report) = await SaveAsync(profile, found, nowUtc, ct);
+            run = new JobSearchRun { UserId = profile.UserId, ProfileId = profile.Id, ProfileName = profile.Name, Manual = manual, StartedAt = nowUtc, Report = report with { Sources = sources } };
             db.JobSearchRuns.Add(run);
             await db.SaveChangesAsync(ct);
-            return run;
         }
         finally { OneAtATime.Release(); }
+        // By hand the user waits for the answer: new ones are read by the queue in the next minutes
+        if (manual || added.Count == 0) return run;
+
+        // By the schedule nobody waits: read first, then tell only about what still fits
+        var read = await reader.ReadFoundAsync(added.Select(a => a.V), ct);
+        var still = added.Select(a => (a.V, Fit: JobFit.Evaluate(a.V.Facts, profile, nowUtc))).Where(a => a.Fit.Group != FitGroup.No).OrderBy(a => a.Fit.Group).ThenByDescending(a => a.Fit.Score ?? 0).ToList();
+        var notified = still.Count > 0 && profile.Search.Notify && await NotifyAsync(profile, still, ct);
+        run.Report = run.Report with { Read = read, ReadNotFitting = added.Count - still.Count, Notified = notified };
+        await db.SaveChangesAsync(ct);
+        return run;
     }
 
     private async Task<(List<FoundVacancy>, List<SourceReport>)> AskSourcesAsync(JobProfile p, DateTime nowUtc, CancellationToken ct)
@@ -133,7 +142,7 @@ public sealed class VacancySearch(AppDbContext db, IVacancyFetcher fetcher, Vaca
         var added = new List<(Vacancy, Fit)>();
         foreach (var (facts, fit) in fresh.OrderBy(x => x.Fit.Group).ThenByDescending(x => x.Fit.Score ?? 0).ThenByDescending(x => x.Facts.PostedOn).Take(p.Search.MaxNew))
         {
-            var v = new Vacancy { UserId = p.UserId, AddedBy = Author };
+            var v = new Vacancy { UserId = p.UserId, AddedBy = Author, ReadWanted = p.Search.Read && reader.IsReady && VacancyReader.HasText(facts) };
             VacancyRules.SetFacts(v, facts);
             db.Vacancies.Add(v);
             db.VacancyEvents.Add(VacancyRules.Note(v, VacancyEventKind.Added, $"{facts.Source}, profile “{p.Name}”", Author, byUser: false));

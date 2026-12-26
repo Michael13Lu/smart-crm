@@ -108,9 +108,13 @@ builder.Services.AddHttpClient<SmartCRM.API.Services.IVacancyFetcher, SmartCRM.A
 });
 builder.Services.AddSingleton<SmartCRM.API.Services.VacancyFeeds>();
 builder.Services.AddScoped<SmartCRM.API.Services.VacancyMail>();
+builder.Services.AddScoped<SmartCRM.API.Services.VacancyReader>();
 builder.Services.AddScoped<SmartCRM.API.Services.VacancySearch>();
 if (!string.Equals(Environment.GetEnvironmentVariable("VACANCY_SEARCH_WORKER"), "false", StringComparison.OrdinalIgnoreCase))
+{
     builder.Services.AddHostedService<SmartCRM.API.Services.VacancySearchWorker>();
+    builder.Services.AddHostedService<SmartCRM.API.Services.VacancyReadWorker>();
+}
 
 // ── The free Render service must not fall asleep (only there: elsewhere RENDER_EXTERNAL_URL is not set) ──
 if (Uri.TryCreate(Environment.GetEnvironmentVariable("RENDER_EXTERNAL_URL"), UriKind.Absolute, out var ownAddress))

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using SmartCRM.Core.Entities;
 using SmartCRM.Infrastructure.Data;
@@ -186,10 +187,25 @@ public static class VacancyRules
 
     public static void SetFacts(Vacancy v, VacancyFacts f)
     {
+        // A value that is no longer the one read in the text loses its words
+        if (v.Reading.Quotes.Count > 0)
+        {
+            var (before, after) = (Node(v.Facts), Node(f));
+            v.Reading = v.Reading with { Quotes = v.Reading.Quotes.Where(q => after.ContainsKey(q.Key) && JsonNode.DeepEquals(before[q.Key], after[q.Key])).ToDictionary() };
+        }
         v.Facts = f;
         v.Title = f.Title;
         v.Company = f.Company;
         v.UrlKey = UrlKey(f.Url);
+    }
+
+    private static JsonObject Node<T>(T value) => JsonSerializer.SerializeToNode(value, FactsJson.Options)!.AsObject();
+
+    public static VacancyFacts Without(VacancyFacts f, IEnumerable<string> names)
+    {
+        var node = Node(f);
+        foreach (var name in names) node.Remove(name);
+        return node.Deserialize<VacancyFacts>(FactsJson.Options)!;
     }
 
     public static VacancyEvent Note(Vacancy v, VacancyEventKind kind, string text, string author, bool byUser)

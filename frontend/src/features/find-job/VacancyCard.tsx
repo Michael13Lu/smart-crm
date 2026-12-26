@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ChevronDown, ExternalLink, Loader2, Pencil, Trash2, TriangleAlert } from "lucide-react";
+import { ChevronDown, ExternalLink, Loader2, Pencil, Sparkles, Trash2, TriangleAlert } from "lucide-react";
 import { apiError } from "@/services/projects.service";
-import { vacanciesService, type Fit, type JobCv, type Vacancy, type VacancyDetails, type VacancyFacts, type VacancyStatus } from "@/services/vacancies.service";
+import { vacanciesService, type Fit, type JobCv, type Vacancy, type VacancyDetails, type VacancyFacts, type VacancyReading, type VacancyStatus } from "@/services/vacancies.service";
 import { ApplicationSection } from "./ApplicationSection";
 import { inputClass } from "./fields";
 import { CONTRACTS, CRITERIA, day, EMPLOYMENT, FIT, FORMATS, hours, label, languages, moment, pay, stageOf, STATUSES, today } from "./shared";
@@ -25,6 +25,7 @@ export function VacancyCard({ v, cvs, open, onToggle, onChanged }: { v: Vacancy;
             {v.fit && <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${FIT[v.fit.group].badge}`}>{FIT[v.fit.group].label}{v.fit.score != null ? ` · ${v.fit.score}%` : ""}</span>}
             <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-700">{label(STATUSES, v.status)}</span>
             {f.closed && <span className="rounded-full bg-gray-200 px-2 py-0.5 text-xs text-gray-700">No longer open</span>}
+            {v.readWanted && <span className="rounded-full bg-violet-50 px-2 py-0.5 text-xs text-violet-800">Waits for AI to read it</span>}
             {f.warnings && <span className="inline-flex items-center gap-1 text-xs text-red-700"><TriangleAlert className="h-3.5 w-3.5" /> Be careful</span>}
           </span>
           <span dir="auto" className="block break-words font-semibold text-gray-900">{f.title}</span>
@@ -48,6 +49,7 @@ function Details({ id, cvs, onChanged }: { id: string; cvs: JobCv[]; onChanged: 
   const [editing, setEditing] = useState(false);
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
+  const [reading, setReading] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => { vacanciesService.get(id).then(setD).catch((e) => setError(apiError(e, "Could not load the vacancy."))); }, [id]);
 
@@ -57,6 +59,11 @@ function Details({ id, cvs, onChanged }: { id: string; cvs: JobCv[]; onChanged: 
     try { const next = await action(); setD(next); onChanged(next.vacancy); return true; }
     catch (e) { setError(apiError(e, "Could not save.")); return false; }
     finally { setBusy(false); }
+  }
+  async function read() {
+    setReading(true);
+    await run(() => vacanciesService.read(id));
+    setReading(false);
   }
   async function remove() {
     if (!window.confirm("Delete this vacancy with its history? An assistant may then bring it again. To hide it for good, choose “Not for me”.")) return;
@@ -80,7 +87,9 @@ function Details({ id, cvs, onChanged }: { id: string; cvs: JobCv[]; onChanged: 
             {STATUSES.map(([k, text]) => <option key={k} value={k}>{text}</option>)}
           </select>
         </label>
-        <span className="ms-auto flex gap-1">
+        <span className="ms-auto flex flex-wrap gap-1">
+          <button onClick={read} disabled={busy} title="AI translates the vacancy and fills in what its text states. What is known already does not change." className="inline-flex items-center gap-1 rounded-lg border border-violet-200 px-3 py-2 text-xs text-violet-800 hover:bg-violet-50 disabled:opacity-60">
+            {reading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />} {reading ? "Reading…" : d.vacancy.reading.at ? "Read again" : "Read with AI"}</button>
           <button onClick={() => setEditing(true)} className="inline-flex items-center gap-1 rounded-lg border border-gray-200 px-3 py-2 text-xs text-gray-700 hover:bg-gray-50"><Pencil className="h-3.5 w-3.5" /> Edit</button>
           <button onClick={remove} aria-label="Delete the vacancy" className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 hover:text-red-600"><Trash2 className="h-4 w-4" /></button>
         </span>
@@ -88,7 +97,7 @@ function Details({ id, cvs, onChanged }: { id: string; cvs: JobCv[]; onChanged: 
       <ApplicationSection v={d.vacancy} cvs={cvs} busy={busy} onSave={(a, applied) => run(() => vacanciesService.saveApplication(id, a, applied))} onError={(e) => setError(apiError(e, "Could not do it."))} />
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="space-y-4">{d.fits.length === 0 ? <p className="text-xs text-gray-600">Add a search profile to see whether it fits you.</p> : d.fits.map((x) => <FitTable key={x.profileId} fit={x} />)}</div>
-        <Facts f={f} />
+        <Facts f={f} reading={d.vacancy.reading} />
       </div>
       {[["Questions to the employer", f.questions], ["What is asked", f.requirements], ["Translation", f.translation], ["Text of the vacancy", f.description]].map(([name, text]) => text && (
         <section key={name}><h4 className="text-xs font-semibold text-gray-700">{name}</h4><p dir="auto" className="mt-1 whitespace-pre-line break-words text-gray-800">{text}</p></section>
@@ -133,7 +142,14 @@ function FitTable({ fit }: { fit: Fit }) {
   );
 }
 
-function Facts({ f }: { f: VacancyFacts }) {
+/** Which facts make up a line of the table. */
+const FROM: Record<string, (keyof VacancyFacts)[]> = {
+  Pay: ["salaryFrom", "salaryTo", "currency", "salaryPer"], Hours: ["schedule", "flexibleHours", "workDays", "workFrom", "workTo", "workTimeZone", "hoursPerWeek"], Format: ["format"], "Open to my country": ["fromMyCountry"],
+  Languages: ["languages"], Employment: ["employment"], "Hired as": ["contract"], Place: ["city", "employerCountry"], Profession: ["occupation"], Industry: ["industry"], Skills: ["skills"], Experience: ["experienceYears"],
+  Degree: ["degreeRequired"], "Training in the office": ["officeTraining"], "I have to pay": ["paidAccess"], Contacts: ["contacts"], "Apply before": ["deadline"], "Be careful about": ["warnings"],
+};
+
+function Facts({ f, reading }: { f: VacancyFacts; reading: VacancyReading }) {
   const yes = (b?: boolean | null) => (b == null ? null : b ? "yes" : "no");
   const rows: [string, string | null | undefined][] = [
     ["Pay", pay(f)], ["Hours", hours(f)], ["Format", label(FORMATS, f.format)], ["Open to my country", yes(f.fromMyCountry)], ["Languages", languages(f.languages)],
@@ -141,13 +157,24 @@ function Facts({ f }: { f: VacancyFacts }) {
     ["Skills", f.skills?.join(", ")], ["Experience", f.experienceYears == null ? null : f.experienceYears === 0 ? "not needed" : `${f.experienceYears} years`], ["Degree", f.degreeRequired == null ? null : f.degreeRequired ? "required" : "not needed"],
     ["Training in the office", yes(f.officeTraining)], ["I have to pay", yes(f.paidAccess)], ["Contacts", f.contacts], ["Apply before", day(f.deadline)], ["Seen open", day(f.checkedOn)], ["Be careful about", f.warnings],
   ];
+  /** The words of the vacancy a line was read from; null when the line is not from the AI. */
+  const words = (row: string) => {
+    const found = (FROM[row] ?? []).map((k) => reading.quotes[k]).filter((q) => q !== undefined);
+    if (found.length === 0) return null;
+    const parts = [...new Set(found.filter((q): q is string => !!q))];
+    if (row === "Open to my country" && parts.length === 0) return "the vacancy is in Hebrew";
+    // "₪" says nothing more beside "45 ₪ an hour"
+    return parts.filter((q) => !parts.some((other) => other !== q && other.includes(q))).map((q) => `“${q}”`).join(" … ");
+  };
   const known = rows.filter(([, v]) => v);
   const unknown = rows.slice(0, 5).filter(([, v]) => !v).map(([k]) => k.toLowerCase());
   return (
     <div className="space-y-2">
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-        {known.map(([k, v]) => <div key={k} className="contents"><dt className="text-gray-500">{k}</dt><dd dir="auto" className="min-w-0 break-words text-gray-900">{v}</dd></div>)}
+        {known.map(([k, v]) => <div key={k} className="contents"><dt className="text-gray-500">{k}</dt><dd dir="auto" className="min-w-0 break-words text-gray-900">{v}{words(k) != null && <span className="block text-violet-800">AI{words(k) ? `: ${words(k)}` : ""}</span>}</dd></div>)}
       </dl>
+      {reading.at && <p className="text-xs text-gray-500">Read by {reading.by}, {moment(reading.at)}. Lines marked AI show the words of the vacancy they come from.{reading.unproved > 0 ? ` ${reading.unproved} left out: their words are not in the text.` : ""}</p>}
+      {!reading.at && reading.problem && <p className="text-xs text-red-700">AI could not read it: {reading.problem}.</p>}
       {unknown.length > 0 && <p className="text-xs text-amber-800">Not stated: {unknown.join(", ")}.</p>}
     </div>
   );

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Loader2, Plus, UserSearch } from "lucide-react";
+import { Loader2, Plus, Sparkles, UserSearch } from "lucide-react";
 import { apiError } from "@/services/projects.service";
 import { vacanciesService, type FitGroup, type JobCv, type JobProfile, type JobSearchRun, type Vacancy, type VacancySources } from "@/services/vacancies.service";
 import { CvsView } from "./CvsView";
@@ -57,6 +57,14 @@ export function FindJobView() {
   const loaded = items !== null;
   useEffect(() => { if (loaded && linked) document.getElementById(linked)?.scrollIntoView({ block: "start" }); }, [loaded, linked]);
   useEffect(() => { vacanciesService.sources().then(setSources).catch((e) => setError(apiError(e, "Could not load the sources."))); }, []);
+
+  const waiting = items?.filter((v) => v.readWanted).length ?? 0;
+  useEffect(() => {
+    if (waiting === 0) return;
+    const timer = setInterval(() => void load(), 30_000);
+    return () => clearInterval(timer);
+  }, [waiting, load]);
+  const unread = (items ?? []).filter((v) => !v.readWanted && !v.reading.at && !v.facts.closed && stageOf(v) !== "archive" && (v.facts.description?.length ?? 0) >= 60).length;
 
   async function search(id: string) {
     setSearching(id);
@@ -133,6 +141,13 @@ export function FindJobView() {
             {GROUPS.map((g) => <button key={g} aria-pressed={group === g} onClick={() => setGroup(group === g ? "" : g)} className={chip(group === g)}>{FIT[g].label} ({inStage.filter((v) => v.fit?.group === g).length})</button>)}
           </span>}
         </div>
+        {sources?.readerReady && (waiting > 0 || unread > 0) && (
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-violet-50 p-3 text-xs text-violet-900">
+            {waiting > 0 && <span>AI is reading: {waiting} left, about two a minute. You can close the page.</span>}
+            {unread > 0 && <><span>Not read by AI: {unread}. It translates them and finds the hours, pay and languages in the text.</span>
+              <button disabled={busy} onClick={() => run(() => vacanciesService.readAll())} className="inline-flex items-center gap-1 rounded-lg bg-violet-700 px-3 py-1.5 text-white hover:bg-violet-800 disabled:opacity-60"><Sparkles className="h-3.5 w-3.5" /> Read them</button></>}
+          </p>
+        )}
         {adding && <VacancyForm initial={EMPTY_FACTS} busy={busy} onCancel={() => { setAdding(false); setError(""); }} onSave={async (f) => { if (await run(() => vacanciesService.create(f))) setAdding(false); }} />}
         {shown.length === 0 && !adding && <p className="rounded-xl border border-dashed border-gray-200 p-6 text-center text-sm text-gray-500">
           {items.length === 0 ? "No vacancies yet. Press “Search now” in “What I look for”, add one yourself, or ask an assistant." : byFit && inStage.length > 0 && !group ? "Nothing here fits. See “Does not fit” to check why." : "Nothing here."}</p>}

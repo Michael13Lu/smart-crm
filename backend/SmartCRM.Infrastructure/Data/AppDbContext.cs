@@ -428,6 +428,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         builder.Entity<Vacancy>(e =>
         {
             e.Property(x => x.Facts).AsJson();
+            e.Property(x => x.Reading).AsJson().HasDefaultValueSql("'{}'::jsonb");
             e.Property(x => x.Application).AsJson().HasDefaultValueSql("'{}'::jsonb");
             e.Property(x => x.Title).HasMaxLength(300).IsRequired();
             e.Property(x => x.Company).HasMaxLength(200);
