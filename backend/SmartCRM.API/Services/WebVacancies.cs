@@ -55,7 +55,8 @@ public sealed class WebVacancies(IWebSearch web, ILogger<WebVacancies> log)
     private sealed record Site(string Domain, string Name, Regex Page, Func<Match, string> Url);
     private static Regex R(string pattern) => new(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    // Not here on purpose: Drushim, Homeless and ORS forbid collecting their data by programs, LinkedIn closes itself to them.
+    // Not here on purpose: Drushim, Homeless and ORS forbid collecting their data by programs, LinkedIn closes itself to them;
+    // Greenhouse and Lever gave jobs all over the world for searches in Hebrew, many already closed
     // An address is written as in the job alert emails, so one vacancy is not saved twice
     private static readonly Site[] Sites =
     [
@@ -63,8 +64,6 @@ public sealed class WebVacancies(IWebSearch web, ILogger<WebVacancies> log)
         new("jobmaster.co.il", "JobMaster", R(@"jobmaster\.co\.il/.*[?&]key=(\d+)"), m => $"https://www.jobmaster.co.il/jobs/checknum.asp?key={m.Groups[1].Value}"),
         new("il.indeed.com", "Indeed", R(@"il\.indeed\.com/.*[?&]jk=([0-9a-f]{12,20})"), m => $"https://il.indeed.com/viewjob?jk={m.Groups[1].Value}"),
         new("comeet.com", "Comeet", R(@"^(https?://(?:www\.)?comeet\.com/jobs/[^/?#]+/[^/?#]+/[^/?#]+/[^/?#]+)"), m => m.Groups[1].Value),
-        new("greenhouse.io", "Greenhouse", R(@"^(https?://(?:job-)?boards(?:\.eu)?\.greenhouse\.io/[^/?#]+/jobs/\d+)"), m => m.Groups[1].Value),
-        new("lever.co", "Lever", R(@"^(https?://jobs(?:\.eu)?\.lever\.co/[^/?#]+/[0-9a-f-]{36})"), m => m.Groups[1].Value),
     ];
     public static readonly IReadOnlyList<string> Domains = Sites.Select(s => s.Domain).ToList();
     public static readonly IReadOnlyList<string> Names = Sites.Select(s => s.Name).ToList();
@@ -136,33 +135,67 @@ public sealed class WebVacancies(IWebSearch web, ILogger<WebVacancies> log)
                 break;
             }
         }
-        var (found, lists, aged) = Vacancies(pages, DateOnly.FromDateTime(nowUtc));
-        var note = $"{queries.Count} searches" + (lists > 0 ? $", {lists} pages were not one vacancy" : "") + (aged > 0 ? $", {aged} older than {MaxAgeDays} days" : "")
+        var (found, lists, aged, closed) = Vacancies(pages, DateOnly.FromDateTime(nowUtc));
+        var note = $"{queries.Count} searches" + (lists > 0 ? $", {lists} pages were not one vacancy" : "") + (aged > 0 ? $", {aged} older than {MaxAgeDays} days" : "") + (closed > 0 ? $", {closed} no longer open" : "")
                    + (skipped > 0 ? $", {skipped} searches wait for tomorrow (at most {MaxADay} a day)" : "");
         return (found, note, error);
     }
 
-    public static (List<FoundVacancy> Found, int NotOne, int Old) Vacancies(IEnumerable<WebPage> pages, DateOnly today)
+    public static (List<FoundVacancy> Found, int NotOne, int Old, int Closed) Vacancies(IEnumerable<WebPage> pages, DateOnly today)
     {
-        var found = new Dictionary<string, FoundVacancy>(); int lists = 0, old = 0;
+        var found = new Dictionary<string, FoundVacancy>(); int lists = 0, old = 0, closed = 0;
         foreach (var page in pages.DistinctBy(x => x.Url))
         {
             var (site, match) = Sites.Select(s => (s, s.Page.Match(page.Url))).FirstOrDefault(x => x.Item2.Success);
             var text = Regex.Replace(WebUtility.HtmlDecode(page.Text ?? ""), @"[ \t]+", " ").Trim();
             if (site is null || Title(page.Title, text) is not { } title) { lists++; continue; }
             if (page.On < today.AddDays(-MaxAgeDays)) { old++; continue; }
+            bool open;
+            if (site.Name == "AllJobs") (title, text, open) = OfAllJobs(title, text);
+            else open = !NotOpen.IsMatch(text);
+            if (!open) { closed++; continue; }
             var url = site.Url(match);
             // The date is the engine's guess about the page, so it is told in words and not saved as the day of publishing
-            var about = $"[Found by a web search, only a part of the text. {(page.On is { } on ? $"Page date by the search engine: {on:yyyy-MM-dd}." : "Its date is not known.")} Check that it is still open.]";
+            var about = $"{Mark}, {(text.Length > 0 ? "only a part of the text" : "which showed no text of this vacancy")}. {(page.On is { } on ? $"Page date by the search engine: {on:yyyy-MM-dd}." : "Its date is not known.")} Check that it is still open.]";
             found.TryAdd(url, new(new VacancyFacts { Title = title, Url = url, Source = site.Name, Description = $"{(text.Length > 1500 ? text[..1500] + "…" : text)}\n\n{about}".Trim() }, null));
         }
-        return ([.. found.Values], lists, old);
+        return ([.. found.Values], lists, old, closed);
+    }
+
+    /// <summary>What Smart CRM itself writes under the text; a description that starts with it has no text of the vacancy.</summary>
+    public const string Mark = "[Found by a web search";
+    private static readonly Regex NotOpen = R("לא אקטואלי");
+    private static readonly Regex AfterVacancy = R("משרות דומות|הגשת מועמדות|שליחת קורות חיים או הגשת|אירעה שגיאה|דיווח על תוכן");
+
+    /// <summary>
+    /// AllJobs shows other vacancies on the same page, and the engine mixes pieces of them in ("[...]" stands between pieces).
+    /// Only the piece with the vacancy's own title is about it, from the title on; the employer's "no longer relevant" stands right before it.
+    /// </summary>
+    private static (string Title, string Text, bool Open) OfAllJobs(string title, string text)
+    {
+        var pieces = text.Split("[...]").Select(x => Regex.Replace(x, @"\s+", " ").Trim()).ToList();
+        // The page's title ends with the city, " בתל אביב", and the text has the title without it
+        for (var name = Regex.Replace(title, @"\s+", " "); name.Length >= 5;)
+        {
+            foreach (var piece in pieces)
+            {
+                var at = piece.IndexOf(name, StringComparison.OrdinalIgnoreCase);
+                if (at < 0) continue;
+                var end = AfterVacancy.Match(piece, at + name.Length);
+                return (name, end.Success ? piece[at..end.Index].Trim() : piece[at..], !NotOpen.IsMatch(piece[Math.Max(0, at - 40)..at]));
+            }
+            var city = name.LastIndexOf(" ב", StringComparison.Ordinal);
+            if (city < 0) break;
+            name = name[..city].TrimEnd();
+        }
+        return (title, "", true);
     }
 
     /// <summary>"דרושים » Students » The job" → the job. Some pages come with the site's name for a title: then the first line of the text.</summary>
     private static string? Title(string? title, string text)
     {
         var t = WebUtility.HtmlDecode(title ?? "").Split('»')[^1].Trim();
+        t = Regex.Replace(t, @"\s*\|\s*AllJobs\b.*$|^דרושים\s+(?=\S)", "", RegexOptions.IgnoreCase | RegexOptions.Singleline).Trim();
         t = Regex.Replace(t, @"\s*[|–-]\s*(?:AllJobs|JobMaster|ג'וב ?מאסטר|Indeed(?:\.com)?|Comeet)\s*$", "", RegexOptions.IgnoreCase).Trim();
         if (t.Length < 3 || Regex.IsMatch(t, @"^[\w.-]+\.(?:co\.il|com|co|io)$|^(?:AllJobs|JobMaster|דרושים)$", RegexOptions.IgnoreCase))
             t = text.Split('\n').Select(l => l.Trim(' ', '#', '*')).FirstOrDefault(l => l.Length >= 5) ?? "";

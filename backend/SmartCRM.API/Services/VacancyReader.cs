@@ -24,7 +24,7 @@ public sealed class VacancyReader(AppDbContext db, JobAnalyzers analyzers, LeadS
     private static readonly SemaphoreSlim OneAtATime = new(1, 1);
 
     public bool IsReady => analyzers.All.Any(a => a.IsConfigured);
-    public static bool HasText(VacancyFacts f) => f.Description?.Length >= MinText;
+    public static bool HasText(VacancyFacts f) => f.Description?.Length >= MinText && !f.Description.StartsWith(WebVacancies.Mark);
 
     /// <summary>Reads now and saves. A failure is thrown with words for the user.</summary>
     public async Task ReadAsync(Vacancy v, CancellationToken ct)

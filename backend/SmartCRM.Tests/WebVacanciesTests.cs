@@ -41,7 +41,7 @@ public class WebVacanciesParsingTests
              {"title":"Someone's","url":"https://www.drushim.co.il/job/123/ab/","content":"x"},
              {"title":"Dev","url":"https://www.comeet.com/jobs/acme/12.34/dev/AB.123?utm_source=x","content":"x"}]}
             """);
-        var (found, notOne, old) = WebVacancies.Vacancies(pages, Today);
+        var (found, notOne, old, _) = WebVacancies.Vacancies(pages, Today);
         // A list, a page without a title, and a site that forbids programs
         Assert.Equal((4, 3, 1), (found.Count, notOne, old));
         Assert.Equal(["שירות בצ'אט משמרות 24 /7", "נציג תמיכה", "Clerk", "Dev"], found.Select(f => f.Facts.Title));
@@ -53,6 +53,29 @@ public class WebVacanciesParsingTests
         Assert.Contains("2026-12-20", found[0].Facts.Description);
         Assert.Contains("not known", found[1].Facts.Description);
         Assert.DoesNotContain(WebVacancies.Domains, d => d.Contains("drushim") || d.Contains("homeless") || d.Contains("linkedin"));
+    }
+
+    [Fact]
+    public void An_AllJobs_page_gives_only_its_own_vacancy()
+    {
+        static WebPage P(int id, string title, string text) => new($"{title} | AllJobs | משרה {id}", $"https://www.alljobs.co.il/Search/UploadSingle.aspx?JobID={id}", text, Today);
+        var (found, notOne, _, closed) = WebVacancies.Vacancies(
+        [
+            P(1, "דרושים Part-Time Coordinator - US market בתל אביב יפו", "אירעה שגיאה בשליחת פרטיך למשרה 14/12/2026 Part-Time Coordinator - US market חברה חסויה completely from home. US hours [...] האם תרצה 2 ימים מנהל /ת חשבונות 09:00-13:00"),
+            P(2, "דרושים Customer Success Manager בתל אביב יפו", "נציג /ת תמיכה (עבודה מהבית) משרה מלאה"),
+            P(3, "דרושים ניהול חנות מטורפת! 13K! בהרצליה", "6 ימים משרה זו סומנה ע\"י המעסיק כלא אקטואלית יותר ניהול חנות מטורפת! 13K! מיקום המשרה"),
+            P(4, "דרושים נציג בנק בחולון", "נציג בנק משמרת ערב משרות דומות שיכולות לעניין אותך משרה זו סומנה ע\"י המעסיק כלא אקטואלית יותר טבח"),
+            new("Cook", "https://boards.greenhouse.io/x/jobs/5", "x", Today),
+        ], Today);
+        Assert.Equal((1, 1), (notOne, closed));
+        Assert.Equal(["Part-Time Coordinator - US market", "Customer Success Manager בתל אביב יפו", "נציג בנק"], found.Select(f => f.Facts.Title));
+        Assert.StartsWith("Part-Time Coordinator - US market חברה חסויה completely from home. US hours\n", found[0].Facts.Description);
+        Assert.DoesNotContain("09:00", found[0].Facts.Description);
+        // The text is about another vacancy: nothing is told, and AI has nothing to read
+        Assert.DoesNotContain("נציג", found[1].Facts.Description);
+        Assert.False(VacancyReader.HasText(found[1].Facts));
+        Assert.True(VacancyReader.HasText(found[0].Facts));
+        Assert.StartsWith("נציג בנק משמרת ערב\n", found[2].Facts.Description);
     }
 
     [Fact]
