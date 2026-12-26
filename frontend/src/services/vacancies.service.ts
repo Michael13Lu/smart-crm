@@ -94,8 +94,16 @@ export interface JobCriteria {
   notes?: string | null;
   rules: Partial<Record<JobCriterion, { level: CriterionLevel; weight: number }>>;
 }
-export interface SaveJobProfile { name: string; enabled: boolean; criteria: JobCriteria }
-export interface JobProfile extends SaveJobProfile { id: string; updatedAt: string }
+/** How Smart CRM itself searches with a profile. No days = every day, no sources = all. */
+export interface JobSearchSettings { auto: boolean; times: string[]; days: Day[]; notify: boolean; includeClarify: boolean; maxNew: number; sources: string[] }
+export interface SaveJobProfile { name: string; enabled: boolean; criteria: JobCriteria; search: JobSearchSettings }
+export interface JobProfile extends SaveJobProfile { id: string; updatedAt: string; lastSearchAt?: string | null; nextSearchAt?: string | null }
+
+export interface JobSearchRun {
+  id: string; profileId: string; profileName: string; manual: boolean; startedAt: string;
+  report: { sources: { source: string; found: number; note?: string | null; error?: string | null }[]; checked: number; notFitting: number; alreadySaved: number; added: number; leftOut: number; notified: boolean };
+}
+export interface VacancySources { sources: { name: string; about: string; url?: string | null }[]; mailConnected: boolean; mailBoards: string[]; telegramLinked: boolean }
 
 const URL = "/api/vacancies";
 export const vacanciesService = {
@@ -110,5 +118,8 @@ export const vacanciesService = {
   profiles: async () => (await api.get<JobProfile[]>(`${URL}/profiles`)).data,
   createProfile: async (p: SaveJobProfile) => (await api.post<JobProfile>(`${URL}/profiles`, p)).data,
   updateProfile: async (id: string, p: SaveJobProfile) => (await api.put<JobProfile>(`${URL}/profiles/${id}`, p)).data,
+  search: async (profileId: string) => (await api.post<JobSearchRun>(`${URL}/profiles/${profileId}/search`, {}, { timeout: 180_000 })).data,
+  searches: async () => (await api.get<JobSearchRun[]>(`${URL}/searches`)).data,
+  sources: async () => (await api.get<VacancySources>(`${URL}/sources`)).data,
   removeProfile: async (id: string) => { await api.delete(`${URL}/profiles/${id}`); },
 };

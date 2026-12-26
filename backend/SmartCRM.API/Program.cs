@@ -100,6 +100,18 @@ builder.Services.AddScoped<SmartCRM.API.Services.LeadSearchService>();
 if (!string.Equals(Environment.GetEnvironmentVariable("LEAD_SEARCH_WORKER"), "false", StringComparison.OrdinalIgnoreCase))
     builder.Services.AddHostedService<SmartCRM.API.Services.LeadSearchWorker>();
 
+// ── Find job: vacancies from job boards that allow it and from job alert emails, by each profile's own schedule ──
+builder.Services.AddHttpClient<SmartCRM.API.Services.IVacancyFetcher, SmartCRM.API.Services.VacancyFetcher>(c =>
+{
+    JobFeedClient(c);
+    c.MaxResponseContentBufferSize = 10_000_000;
+});
+builder.Services.AddSingleton<SmartCRM.API.Services.VacancyFeeds>();
+builder.Services.AddScoped<SmartCRM.API.Services.VacancyMail>();
+builder.Services.AddScoped<SmartCRM.API.Services.VacancySearch>();
+if (!string.Equals(Environment.GetEnvironmentVariable("VACANCY_SEARCH_WORKER"), "false", StringComparison.OrdinalIgnoreCase))
+    builder.Services.AddHostedService<SmartCRM.API.Services.VacancySearchWorker>();
+
 // ── The free Render service must not fall asleep (only there: elsewhere RENDER_EXTERNAL_URL is not set) ──
 if (Uri.TryCreate(Environment.GetEnvironmentVariable("RENDER_EXTERNAL_URL"), UriKind.Absolute, out var ownAddress))
     builder.Services.AddHostedService(sp => new SmartCRM.API.Services.KeepAwakeWorker(

@@ -143,6 +143,13 @@ public class VacancyTests(CrmApp app) : IClassFixture<CrmApp>
         Assert.Equal((60, 1, "Remote"), (changed.GetProperty("salaryMin").GetInt32(), changed.GetProperty("free").GetArrayLength(), changed.GetProperty("formats")[0].GetString()));
         Assert.Contains("wrong name or value", await Fails(gpt, "save_job_profile", new { id = pid, criteria = new { colour = "red" } }));
 
+        var set = (await Ok(gpt, "save_job_profile", new { id = pid, search = new { times = new[] { "20:00" }, sources = new[] { "Remotive" } } })).GetProperty("profile").GetProperty("search");
+        Assert.Equal(("20:00", 10), (set.GetProperty("times")[0].GetString(), set.GetProperty("maxNew").GetInt32()));
+        Assert.Contains("may not", await Fails(reader, "run_job_search", new { profileId = pid }));
+        var searched = await Ok(gpt, "run_job_search", new { profileId = pid });
+        Assert.Contains("503", searched.GetProperty("report").GetProperty("sources")[0].GetProperty("error").GetString());
+        Assert.Equal(1, (await Ok(reader, "list_job_searches", new { })).GetProperty("searches").GetArrayLength());
+
         var link = $"https://jobs.test/{Guid.NewGuid():N}";
         var answer = await Ok(gpt, "add_vacancies", new
         {

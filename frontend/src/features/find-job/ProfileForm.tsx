@@ -2,17 +2,20 @@
 
 import { useState } from "react";
 import { X } from "lucide-react";
-import type { CriterionLevel, JobCriteria, JobCriterion, SaveJobProfile } from "@/services/vacancies.service";
+import type { CriterionLevel, JobCriteria, JobCriterion, JobSearchSettings, SaveJobProfile, VacancySources } from "@/services/vacancies.service";
 import { AddButton, FormButtons, inputClass, LanguagesField, ListField, LongField, NumberField, PickMany, Section, SelectField, TextField } from "./fields";
 import { CONTRACTS, CRITERIA, DAYS, EMPLOYMENT, FORMATS, PERIODS } from "./shared";
 
 const LEVELS: [CriterionLevel, string][] = [["Required", "Must match"], ["Preferred", "Good to have"], ["Ignore", "Does not matter"]];
 
 /** What the user looks for. Every part may stay empty, also the profession: then any job at the right hours fits. */
-export function ProfileForm({ initial, busy, onSave, onCancel }: { initial: SaveJobProfile; busy: boolean; onSave: (p: SaveJobProfile) => void; onCancel: () => void }) {
+export function ProfileForm({ initial, sources, busy, onSave, onCancel }: { initial: SaveJobProfile; sources: VacancySources; busy: boolean; onSave: (p: SaveJobProfile) => void; onCancel: () => void }) {
   const [p, setP] = useState(initial);
   const c = p.criteria;
   const set = (part: Partial<JobCriteria>) => setP((x) => ({ ...x, criteria: { ...x.criteria, ...part } }));
+  const s = p.search;
+  const setSearch = (part: Partial<JobSearchSettings>) => setP((x) => ({ ...x, search: { ...x.search, ...part } }));
+  const names = sources.sources.map((x): [string, string] => [x.name, x.name]);
   const rule = (k: JobCriterion) => c.rules[k] ?? { level: "Preferred" as const, weight: 1 };
   return (
     <form onSubmit={(e) => { e.preventDefault(); onSave(p); }} className="space-y-3 rounded-xl border border-indigo-200 bg-white p-4">
@@ -60,6 +63,18 @@ export function ProfileForm({ initial, busy, onSave, onCancel }: { initial: Save
         <LanguagesField value={c.languages} onChange={(languages) => set({ languages })} />
         <label className="flex items-center gap-2 text-xs text-gray-700 sm:col-span-2"><input type="checkbox" checked={c.hasDegree} onChange={(e) => set({ hasDegree: e.target.checked })} /> I have a degree</label>
         <LongField name="Anything else, for the assistants" value={c.notes} onChange={(notes) => set({ notes })} />
+      </Section>
+      <Section title="Automatic search" open>
+        <p className="text-xs text-gray-600 sm:col-span-2 lg:col-span-4">Smart CRM looks at remote job boards and at the job alerts in your mailbox. The boards write in English, so name professions in English too.</p>
+        <label className="flex items-center gap-2 text-sm text-gray-800 sm:col-span-2 lg:col-span-4"><input type="checkbox" checked={s.auto} onChange={(e) => setSearch({ auto: e.target.checked })} /> Search by a schedule</label>
+        {s.auto && <>
+          <ListField name="At, in my time zone" value={s.times} onChange={(times) => setSearch({ times })} hint="08:00, 20:00" />
+          <PickMany name="Days (none chosen = every day)" value={s.days} options={DAYS} onChange={(days) => setSearch({ days })} />
+          <label className="flex items-center gap-2 text-xs text-gray-700 sm:col-span-2"><input type="checkbox" checked={s.notify} onChange={(e) => setSearch({ notify: e.target.checked })} /> Tell me in Telegram about new ones{sources.telegramLinked ? "" : " (link Telegram in Settings first)"}</label>
+        </>}
+        <PickMany name="Where (none chosen = everywhere)" value={s.sources} options={names} onChange={(list) => setSearch({ sources: list })} />
+        <NumberField step="1" name="New ones in one search, at most" value={s.maxNew} onChange={(v) => setSearch({ maxNew: v ?? 0 })} />
+        <label className="flex items-center gap-2 text-xs text-gray-700 sm:col-span-2"><input type="checkbox" checked={s.includeClarify} onChange={(e) => setSearch({ includeClarify: e.target.checked })} /> Also save those to clarify. Boards rarely state the hours, so without this little is found.</label>
       </Section>
       <Section title="What matters most">
         <p className="text-xs text-gray-600 sm:col-span-2 lg:col-span-4">“Must match” hides a vacancy that breaks it and asks to clarify one that does not say. The weight, 1–5, counts in the score. What you left empty above is not compared.</p>

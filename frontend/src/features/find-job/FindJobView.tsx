@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, Plus, UserSearch } from "lucide-react";
 import { apiError } from "@/services/projects.service";
-import { vacanciesService, type FitGroup, type JobProfile, type Vacancy } from "@/services/vacancies.service";
+import { vacanciesService, type FitGroup, type JobProfile, type JobSearchRun, type Vacancy, type VacancySources } from "@/services/vacancies.service";
 import { EMPTY_FACTS, FIT, STAGES } from "./shared";
 import { ProfilesView } from "./ProfilesView";
+import { SearchReport, SearchesView } from "./SearchesView";
 import { VacancyCard } from "./VacancyCard";
 import { VacancyForm } from "./VacancyForm";
 
@@ -14,9 +15,13 @@ const GROUPS = Object.keys(FIT) as FitGroup[];
 
 /** The search for a paid position. Orders and freelance projects are on another page, Find work. */
 export function FindJobView() {
-  const [tab, setTab] = useState<"vacancies" | "profiles">("vacancies");
+  const [tab, setTab] = useState<"vacancies" | "profiles" | "searches">("vacancies");
   const [items, setItems] = useState<Vacancy[] | null>(null);
   const [profiles, setProfiles] = useState<JobProfile[]>([]);
+  const [sources, setSources] = useState<VacancySources | null>(null);
+  /** The profile that is being searched with. */
+  const [searching, setSearching] = useState<string | null>(null);
+  const [lastRun, setLastRun] = useState<JobSearchRun | null>(null);
   const [profileId, setProfileId] = useState("");
   const [stage, setStage] = useState(STAGES[0].key);
   /** "" = what fits and what is to clarify; those that do not fit are one click away. */
@@ -42,6 +47,16 @@ export function FindJobView() {
     return () => { current = false; };
   }, [profileId]);
 
+  useEffect(() => { vacanciesService.sources().then(setSources).catch((e) => setError(apiError(e, "Could not load the sources."))); }, []);
+
+  async function search(id: string) {
+    setSearching(id);
+    setError("");
+    setLastRun(null);
+    try { setLastRun(await vacanciesService.search(id)); await load(); }
+    catch (e) { setError(apiError(e, "The search did not finish.")); }
+    finally { setSearching(null); }
+  }
   async function run(action: () => Promise<unknown>) {
     setBusy(true);
     setError("");
@@ -64,16 +79,21 @@ export function FindJobView() {
     <div className="space-y-4">
       <div className="space-y-2 rounded-xl border border-gray-100 bg-white p-4">
         <h2 className="inline-flex items-center gap-2 text-base font-semibold text-gray-900"><UserSearch className="h-5 w-5 text-indigo-500" /> Find job</h2>
-        <p className="text-sm text-gray-600">Vacancies: a position with regular pay. Orders and freelance projects are in Find work. Your assistants search and add vacancies here; you apply yourself.</p>
+        <p className="text-sm text-gray-600">Vacancies: a position with regular pay. Orders and freelance projects are in Find work. Smart CRM and your assistants search for them; you apply yourself.</p>
         <div className="flex flex-wrap gap-1 rounded-lg bg-gray-50 p-1">
           <button aria-pressed={tab === "vacancies"} onClick={() => show("vacancies")} className={chip(tab === "vacancies")}>Vacancies</button>
           <button aria-pressed={tab === "profiles"} onClick={() => show("profiles")} className={chip(tab === "profiles")}>What I look for{profiles.length ? ` (${profiles.length})` : ""}</button>
+          <button aria-pressed={tab === "searches"} onClick={() => show("searches")} className={chip(tab === "searches")}>Searches and sources</button>
         </div>
       </div>
       {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
       {!items && !error && <Loader2 className="h-5 w-5 animate-spin text-gray-400" />}
 
-      {items && tab === "profiles" && <ProfilesView profiles={profiles} busy={busy} run={run} />}
+      {items && sources && tab === "profiles" && <>
+        {lastRun && <SearchReport run={lastRun} onOpen={() => show("vacancies")} />}
+        <ProfilesView profiles={profiles} sources={sources} busy={busy} searching={searching} onSearch={search} run={run} />
+      </>}
+      {sources && tab === "searches" && <SearchesView sources={sources} />}
       {items && tab === "vacancies" && <>
         {profiles.length === 0 && (
           <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Say what you look for first: then each vacancy shows whether it fits. <button onClick={() => show("profiles")} className="font-medium underline">Make a profile</button></p>
@@ -96,7 +116,7 @@ export function FindJobView() {
         </div>
         {adding && <VacancyForm initial={EMPTY_FACTS} busy={busy} onCancel={() => { setAdding(false); setError(""); }} onSave={async (f) => { if (await run(() => vacanciesService.create(f))) setAdding(false); }} />}
         {shown.length === 0 && !adding && <p className="rounded-xl border border-dashed border-gray-200 p-6 text-center text-sm text-gray-500">
-          {items.length === 0 ? "No vacancies yet. Add one, or ask an assistant to search." : byFit && inStage.length > 0 && !group ? "Nothing here fits. See “Does not fit” to check why." : "Nothing here."}</p>}
+          {items.length === 0 ? "No vacancies yet. Press “Search now” in “What I look for”, add one yourself, or ask an assistant." : byFit && inStage.length > 0 && !group ? "Nothing here fits. See “Does not fit” to check why." : "Nothing here."}</p>}
         <div className="space-y-2">{shown.map((v) => <VacancyCard key={v.id} v={v} open={open === v.id} onToggle={() => setOpen(open === v.id ? null : v.id)} onChanged={load} />)}</div>
       </>}
     </div>

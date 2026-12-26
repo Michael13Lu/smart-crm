@@ -46,6 +46,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Vacancy> Vacancies => Set<Vacancy>();
     public DbSet<VacancyEvent> VacancyEvents => Set<VacancyEvent>();
     public DbSet<JobProfile> JobProfiles => Set<JobProfile>();
+    public DbSet<JobSearchRun> JobSearchRuns => Set<JobSearchRun>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -446,7 +447,15 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         {
             e.Property(x => x.Name).HasMaxLength(100).IsRequired();
             e.Property(x => x.Criteria).AsJson();
+            e.Property(x => x.Search).AsJson().HasDefaultValueSql("'{}'::jsonb");
             e.HasIndex(x => x.UserId);
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+        builder.Entity<JobSearchRun>(e =>
+        {
+            e.Property(x => x.ProfileName).HasMaxLength(100);
+            e.Property(x => x.Report).AsJson();
+            e.HasIndex(x => new { x.UserId, x.StartedAt });
             e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 

@@ -145,7 +145,7 @@ public static class JobFit
     private static (DateTime Start, DateTime End) Span(DateOnly day, TimeOnly from, TimeOnly to, TimeZoneInfo zone) =>
         (Utc(day, from, zone), Utc(to <= from ? day.AddDays(1) : day, to, zone));
 
-    private static DateTime Utc(DateOnly day, TimeOnly time, TimeZoneInfo zone)
+    public static DateTime Utc(DateOnly day, TimeOnly time, TimeZoneInfo zone)
     {
         var local = day.ToDateTime(time);
         // An hour the clocks jump over in spring

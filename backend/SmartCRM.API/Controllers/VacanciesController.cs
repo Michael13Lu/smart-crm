@@ -14,8 +14,14 @@ public record VacancyEventDto(Guid Id, VacancyEventKind Kind, string Text, strin
 public record VacancyDetailsDto(VacancyDto Vacancy, List<Fit> Fits, List<VacancyEventDto> History);
 public record VacancyStatusRequest(VacancyStatus Status);
 public record VacancyCommentRequest(string? Text);
-public record JobProfileDto(Guid Id, string Name, bool Enabled, JobCriteria Criteria, DateTime UpdatedAt);
-public record SaveJobProfileRequest(string? Name, JobCriteria? Criteria, bool Enabled = true);
+/// <param name="NextSearchAt">By the schedule; null when it is off.</param>
+public record JobProfileDto(Guid Id, string Name, bool Enabled, JobCriteria Criteria, JobSearchSettings Search, DateTime? LastSearchAt, DateTime? NextSearchAt, DateTime UpdatedAt);
+/// <param name="Search">Null keeps the saved settings.</param>
+public record SaveJobProfileRequest(string? Name, JobCriteria? Criteria, bool Enabled = true, JobSearchSettings? Search = null);
+public record JobSearchRunDto(Guid Id, Guid ProfileId, string ProfileName, bool Manual, JobSearchReport Report, DateTime StartedAt);
+public record VacancySourceDto(string Name, string About, string? Url);
+/// <param name="MailBoards">Boards whose job alert emails are read.</param>
+public record VacancySourcesDto(List<VacancySourceDto> Sources, bool MailConnected, IReadOnlyList<string> MailBoards, bool TelegramLinked);
 
 /// <summary>
 /// Find job: vacancies the user and his assistants collected, compared with his search profiles. Every user sees only his own.
@@ -24,7 +30,7 @@ public record SaveJobProfileRequest(string? Name, JobCriteria? Criteria, bool En
 [ApiController]
 [Route("api/vacancies")]
 [Authorize]
-public class VacanciesController(AppDbContext db) : ControllerBase
+public class VacanciesController(AppDbContext db, VacancySearch search, VacancyMail mail) : ControllerBase
 {
     private const int MaxListed = 1000;
     private string UserId => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)!;
@@ -131,10 +137,28 @@ public class VacanciesController(AppDbContext db) : ControllerBase
         var name = r.Name?.Trim() ?? "";
         var criteria = VacancyRules.Clean(r.Criteria ?? new JobCriteria());
         if (VacancyRules.Check(name, criteria) is { } error) return BadRequest(new { message = error });
-        (p.Name, p.Criteria, p.Enabled, p.UpdatedAt) = (name, criteria, r.Enabled, DateTime.UtcNow);
+        var settings = VacancyRules.Clean(r.Search ?? p.Search);
+        if (VacancyRules.Check(settings) is { } wrong) return BadRequest(new { message = wrong });
+        (p.Name, p.Criteria, p.Search, p.Enabled, p.UpdatedAt) = (name, criteria, settings, r.Enabled, DateTime.UtcNow);
         await db.SaveChangesAsync(ct);
         return ToDto(p);
     }
+
+    // ── Search ────────────────────────────────────────────────────
+
+    /// <summary>Searches now, also when the schedule or the profile is off.</summary>
+    [HttpPost("profiles/{id:guid}/search")]
+    public async Task<ActionResult<JobSearchRunDto>> Search(Guid id, CancellationToken ct) =>
+        await db.JobProfiles.AnyAsync(p => p.Id == id && p.UserId == UserId, ct) ? ToDto(await search.RunAsync(id, manual: true, DateTime.UtcNow, ct)) : NotFound();
+
+    [HttpGet("searches")]
+    public async Task<List<JobSearchRunDto>> Searches(CancellationToken ct) =>
+        (await db.JobSearchRuns.AsNoTracking().Where(r => r.UserId == UserId).OrderByDescending(r => r.StartedAt).Take(50).ToListAsync(ct)).Select(ToDto).ToList();
+
+    [HttpGet("sources")]
+    public async Task<VacancySourcesDto> Sources(CancellationToken ct) => new(
+        [.. VacancySources.All.Select(s => new VacancySourceDto(s.Name, s.About, $"https://{s.Host}")), new(VacancySources.Mail, "Vacancies that job boards send to your mailbox", null)],
+        await mail.IsConnected(UserId, ct), VacancyMailParser.Names, await db.Users.AnyAsync(u => u.Id == UserId && u.TelegramChatId != null, ct));
 
     // ── Shared ────────────────────────────────────────────────────
 
@@ -167,5 +191,6 @@ public class VacanciesController(AppDbContext db) : ControllerBase
     }
 
     private static VacancyDto ToDto(Vacancy v, Fit? fit) => new(v.Id, v.Facts, v.Status, v.AddedBy, v.CreatedAt, v.UpdatedAt, fit);
-    private static JobProfileDto ToDto(JobProfile p) => new(p.Id, p.Name, p.Enabled, p.Criteria, p.UpdatedAt);
+    private static JobProfileDto ToDto(JobProfile p) => new(p.Id, p.Name, p.Enabled, p.Criteria, p.Search, p.LastSearchAt, VacancySearch.NextAt(p, DateTime.UtcNow), p.UpdatedAt);
+    private static JobSearchRunDto ToDto(JobSearchRun r) => new(r.Id, r.ProfileId, r.ProfileName, r.Manual, r.Report, r.StartedAt);
 }

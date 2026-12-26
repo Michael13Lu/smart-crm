@@ -945,10 +945,19 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.Property<bool>("Enabled")
                         .HasColumnType("boolean");
 
+                    b.Property<DateTime?>("LastSearchAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Search")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValueSql("'{}'::jsonb");
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -962,6 +971,41 @@ namespace SmartCRM.Infrastructure.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("JobProfiles");
+                });
+
+            modelBuilder.Entity("SmartCRM.Core.Entities.JobSearchRun", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("Manual")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("ProfileId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ProfileName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Report")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<DateTime>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "StartedAt");
+
+                    b.ToTable("JobSearchRuns");
                 });
 
             modelBuilder.Entity("SmartCRM.Core.Entities.Lead", b =>
@@ -2792,6 +2836,17 @@ namespace SmartCRM.Infrastructure.Migrations
                 });
 
             modelBuilder.Entity("SmartCRM.Core.Entities.JobProfile", b =>
+                {
+                    b.HasOne("SmartCRM.Core.Entities.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("SmartCRM.Core.Entities.JobSearchRun", b =>
                 {
                     b.HasOne("SmartCRM.Core.Entities.ApplicationUser", "User")
                         .WithMany()

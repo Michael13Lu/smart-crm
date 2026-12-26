@@ -1,4 +1,4 @@
-import type { ContractKind, Day, EmploymentKind, FitGroup, FreeTime, JobCriteria, JobCriterion, LanguageLevel, LanguageSkill, PayPeriod, SaveJobProfile, VacancyFacts, VacancyStatus, WorkFormat } from "@/services/vacancies.service";
+import type { ContractKind, Day, EmploymentKind, FitGroup, FreeTime, JobCriteria, JobCriterion, JobSearchSettings, LanguageLevel, LanguageSkill, PayPeriod, SaveJobProfile, VacancyFacts, VacancyStatus, WorkFormat } from "@/services/vacancies.service";
 
 type Options<T extends string> = [T, string][];
 export const DAYS: Options<Day> = [["Sunday", "Sun"], ["Monday", "Mon"], ["Tuesday", "Tue"], ["Wednesday", "Wed"], ["Thursday", "Thu"], ["Friday", "Fri"], ["Saturday", "Sat"]];
@@ -36,13 +36,14 @@ export const EMPTY_CRITERIA: JobCriteria = {
   timeZone: "Asia/Jerusalem", country: "Israel", free: [], occupations: [], industries: [], skills: [], excludeWords: [], employment: [], contracts: [], formats: [],
   employerCountries: [], cities: [], salaryCurrency: "ILS", salaryPer: "Hour", languages: [], hasDegree: false, rules: {},
 };
+export const EMPTY_SEARCH: JobSearchSettings = { auto: false, times: ["08:00"], days: [], notify: true, includeClarify: true, maxNew: 10, sources: [] };
 const WEEKDAYS: Day[] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"];
 /** Starting points for a new profile; everything can be changed. */
 export const TEMPLATES: SaveJobProfile[] = [
-  { name: "Any evening job", enabled: true, criteria: { ...EMPTY_CRITERIA, free: [{ days: WEEKDAYS, from: "17:00", to: "23:00" }], rules: { Schedule: { level: "Required", weight: 3 } } } },
-  { name: "Weekends", enabled: true, criteria: { ...EMPTY_CRITERIA, free: [{ days: ["Friday", "Saturday"], from: "00:00", to: "00:00" }], rules: { Schedule: { level: "Required", weight: 3 } } } },
-  { name: "Remote", enabled: true, criteria: { ...EMPTY_CRITERIA, formats: ["Remote"], rules: { Format: { level: "Required", weight: 3 }, FromMyCountry: { level: "Required", weight: 3 } } } },
-  { name: "", enabled: true, criteria: EMPTY_CRITERIA },
+  { name: "Any evening job", enabled: true, search: EMPTY_SEARCH, criteria: { ...EMPTY_CRITERIA, free: [{ days: WEEKDAYS, from: "17:00", to: "23:00" }], rules: { Schedule: { level: "Required", weight: 3 } } } },
+  { name: "Weekends", enabled: true, search: EMPTY_SEARCH, criteria: { ...EMPTY_CRITERIA, free: [{ days: ["Friday", "Saturday"], from: "00:00", to: "00:00" }], rules: { Schedule: { level: "Required", weight: 3 } } } },
+  { name: "Remote", enabled: true, search: EMPTY_SEARCH, criteria: { ...EMPTY_CRITERIA, formats: ["Remote"], rules: { Format: { level: "Required", weight: 3 }, FromMyCountry: { level: "Required", weight: 3 } } } },
+  { name: "", enabled: true, search: EMPTY_SEARCH, criteria: EMPTY_CRITERIA },
 ];
 
 const number = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
@@ -64,4 +65,5 @@ export const freeTime = (f: FreeTime) => `${days(f.days)} ${f.from === f.to ? "a
 export const languages = (list?: LanguageSkill[] | null) => list == null ? null : list.length === 0 ? "none needed"
   : list.map((l) => `${l.language} (written: ${label(LEVELS, l.written).toLowerCase() || "not stated"}, spoken: ${label(LEVELS, l.spoken).toLowerCase() || "not stated"})`).join(", ");
 export const day = (iso?: string | null) => iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : null;
+export const moment = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 export const today = () => new Date().toLocaleDateString("en-CA");

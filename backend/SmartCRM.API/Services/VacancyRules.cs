@@ -90,6 +90,27 @@ public static class VacancyRules
         return LanguageProblem(c.Languages);
     }
 
+    public const int MaxTimes = 6;
+
+    public static JobSearchSettings Clean(JobSearchSettings s) => s with { Times = List(s.Times).Order().ToList(), Days = (s.Days ?? []).Distinct().Order().ToList(), Sources = List(s.Sources) };
+
+    public static string? Check(JobSearchSettings s)
+    {
+        if (!FactsJson.CanStore(s)) return "One of the choices has an unknown value.";
+        if (s.Times.Count is 0 or > MaxTimes || s.Times.Any(t => JobFit.Time(t) is null)) return $"Choose 1 to {MaxTimes} times for the search, written as HH:mm.";
+        if (s.MaxNew is < 1 or > 50) return "New vacancies in one search: from 1 to 50.";
+        if (s.Sources.FirstOrDefault(x => x != VacancySources.Mail && VacancySources.All.All(v => v.Name != x)) is { } unknown) return $"There is no source \"{unknown}\".";
+        return null;
+    }
+
+    /// <summary>Texts from a source cut to what can be stored.</summary>
+    public static VacancyFacts Shortened(VacancyFacts f) => f with
+    {
+        Title = Cut(f.Title, MaxTitle) ?? "", Company = Cut(f.Company, MaxShort), Description = Cut(f.Description, MaxLong), Occupation = Cut(f.Occupation, MaxShort),
+        Currency = f.Currency is { Length: 3 } ? f.Currency : null,
+    };
+    private static string? Cut(string? s, int max) => s is null || s.Length <= max ? s : s[..(max - 1)] + "…";
+
     private static string? LanguageProblem(List<LanguageSkill>? list) =>
         list is null ? null : list.Count > MaxList ? $"At most {MaxList} languages." : list.Any(l => l.Language.Length is 0 or > 50) ? "Name each language, up to 50 characters." : null;
 

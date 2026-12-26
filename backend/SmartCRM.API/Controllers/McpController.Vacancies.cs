@@ -27,7 +27,26 @@ public partial class McpController
             ("id", Text("The profile's id from list_job_profiles; leave out for a new one."), false),
             ("name", Text("Its name, e.g. \"Evening, remote\". Needed for a new one."), false),
             ("enabled", Bool("Whether vacancies are compared with it (default true)."), false),
-            ("criteria", ObjectSchema(CriteriaFields()), false)),
+            ("criteria", ObjectSchema(CriteriaFields()), false),
+            ("search", ObjectSchema(
+            [
+                ("auto", Bool("Smart CRM itself searches job boards by a schedule."), false),
+                ("times", Texts($"When, HH:mm in the profile's time zone, up to {VacancyRules.MaxTimes} times a day (default 08:00)."), false),
+                ("days", Choices<DayOfWeek>("On which days; empty = every day."), false),
+                ("notify", Bool("A Telegram message about new vacancies."), false),
+                ("includeClarify", Bool("Also save those that do not state something required."), false),
+                ("maxNew", Number("New vacancies in one search, 1–50."), false),
+                ("sources", new JsonObject { ["type"] = "array", ["description"] = "Which sources; empty = all.", ["items"] = Choice("", [.. VacancySources.All.Select(s => s.Name), VacancySources.Mail]) }, false),
+            ]), false)),
+        Tool("run_job_search", "Search job boards now",
+            "Smart CRM searches with one profile right away: remote job boards that allow it and the user's job alert emails. New fitting vacancies are saved; the answer is the report of the search. " +
+            "These boards list mostly remote jobs in English: search other sites yourself and use add_vacancies. Needs a key that may work with vacancies.",
+            readOnly: false,
+            ("profileId", Text("The profile's id from list_job_profiles."), true)),
+        Tool("list_job_searches", "List job searches",
+            "The latest searches: what each source gave, how many vacancies were compared, added or left out, and which source failed.",
+            readOnly: true,
+            ("limit", Number($"How many, 1–{MaxListed} (default 20)."), false)),
         Tool("list_vacancies", "List vacancies",
             "The user's saved vacancies with how they fit his profiles: Fits, Clarify (something required is not stated) or No; score 0–100 is what is confirmed to match. " +
             "Best first. Skipped, refused and closed ones only when asked for.",
@@ -179,7 +198,25 @@ public partial class McpController
         };
     }
 
-    private static object ProfileView(JobProfile p) => new { id = p.Id, name = p.Name, enabled = p.Enabled, criteria = JsonSerializer.SerializeToNode(p.Criteria, FactsJson.Options) };
+    private static object ProfileView(JobProfile p) => new { id = p.Id, name = p.Name, enabled = p.Enabled, criteria = JsonSerializer.SerializeToNode(p.Criteria, FactsJson.Options),
+        search = JsonSerializer.SerializeToNode(p.Search, FactsJson.Options), lastSearchAt = p.LastSearchAt, nextSearchAt = VacancySearch.NextAt(p, DateTime.UtcNow) };
+
+    private static object RunView(JobSearchRun r) => new { profile = r.ProfileName, at = r.StartedAt, byHand = r.Manual, report = JsonSerializer.SerializeToNode(r.Report, FactsJson.Options) };
+
+    private async Task<object> RunJobSearch(Caller c, JsonObject a, CancellationToken ct)
+    {
+        Require(c.Jobs, "work with vacancies");
+        var id = GuidArg(a, "profileId") ?? throw new ToolProblem("Give the profile's id from list_job_profiles.");
+        var name = await db.JobProfiles.Where(p => p.Id == id && p.UserId == c.UserId).Select(p => p.Name).FirstOrDefaultAsync(ct) ?? throw new ToolProblem("No profile with that id: see list_job_profiles.");
+        await CheckDailyLimit(c, 1, ct);
+        Audit(c, "run_job_search", "job profile", id, name, "searched");
+        return RunView(await HttpContext.RequestServices.GetRequiredService<VacancySearch>().RunAsync(id, manual: true, DateTime.UtcNow, ct));
+    }
+
+    private async Task<object> ListJobSearches(Caller c, JsonObject a, CancellationToken ct) => new
+    {
+        searches = (await db.JobSearchRuns.AsNoTracking().Where(r => r.UserId == c.UserId).OrderByDescending(r => r.StartedAt).Take(Limit(a)).ToListAsync(ct)).Select(RunView),
+    };
 
     private async Task<object> SaveJobProfile(Caller c, JsonObject a, CancellationToken ct)
     {
@@ -200,7 +237,9 @@ public partial class McpController
         if (BoolArg(a, "enabled") is { } enabled) p.Enabled = enabled;
         if (a["criteria"] is { } criteria)
             p.Criteria = VacancyRules.Clean(Overlay(p.Criteria, criteria as JsonObject ?? throw new ToolProblem("criteria must be an object.")));
-        if (VacancyRules.Check(p.Name, p.Criteria) is { } error) throw new ToolProblem(error);
+        if (a["search"] is { } settings)
+            p.Search = VacancyRules.Clean(Overlay(p.Search, settings as JsonObject ?? throw new ToolProblem("search must be an object.")));
+        if ((VacancyRules.Check(p.Name, p.Criteria) ?? VacancyRules.Check(p.Search)) is { } error) throw new ToolProblem(error);
         p.UpdatedAt = DateTime.UtcNow;
         await CheckDailyLimit(c, 1, ct);
         Audit(c, "save_job_profile", "job profile", p.Id, p.Name, db.Entry(p).State == EntityState.Added ? "added" : "updated");

@@ -66,6 +66,7 @@ public partial class McpController(AppDbContext db) : ControllerBase
         Find job is his search for a paid position (vacancies), apart from Find work (orders and freelance projects): never mix the two.
         Read what he looks for with list_job_profiles, search the internet yourself, and save what you find with add_vacancies:
         with the link, only facts the vacancy states, the rest left out. The system compares it with his profiles and says what to clarify.
+        Smart CRM also searches some remote job boards itself, by each profile's schedule or with run_job_search; list_job_searches shows how it went.
         Messages are never sent by Smart CRM: the user sends them himself, then the contact is written down with record_contact.
         Nothing is ever sent to a business from here: he writes to them himself and decides.
         """;
@@ -272,6 +273,8 @@ public partial class McpController(AppDbContext db) : ControllerBase
                 "save_price_draft" => await SavePriceDraft(caller, args, ct),
                 "list_job_profiles" => await ListJobProfiles(caller, ct),
                 "save_job_profile" => await SaveJobProfile(caller, args, ct),
+                "run_job_search" => await RunJobSearch(caller, args, ct),
+                "list_job_searches" => await ListJobSearches(caller, args, ct),
                 "list_vacancies" => await ListVacancies(caller, args, ct),
                 "get_vacancy" => await GetVacancy(caller, args, ct),
                 "add_vacancies" => await AddVacancies(caller, args, ct),

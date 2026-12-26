@@ -125,8 +125,65 @@ public class JobProfile
     public string Name { get; set; } = string.Empty;
     public bool Enabled { get; set; } = true;
     public JobCriteria Criteria { get; set; } = new();
+    public JobSearchSettings Search { get; set; } = new();
+    /// <summary>When vacancies were last searched for with this profile, by the schedule or by hand.</summary>
+    public DateTime? LastSearchAt { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>How the system itself searches for vacancies with a profile.</summary>
+public sealed record JobSearchSettings
+{
+    /// <summary>Search by the schedule; by hand it can always be started.</summary>
+    public bool Auto { get; init; }
+    /// <summary>"HH:mm" in the profile's time zone.</summary>
+    public List<string> Times { get; init; } = ["08:00"];
+    /// <summary>Empty = every day.</summary>
+    public List<DayOfWeek> Days { get; init; } = [];
+    /// <summary>A Telegram message about new vacancies.</summary>
+    public bool Notify { get; init; } = true;
+    /// <summary>Also save vacancies that do not state something required.</summary>
+    public bool IncludeClarify { get; init; } = true;
+    /// <summary>At most this many new vacancies in one search, the best first.</summary>
+    public int MaxNew { get; init; } = 10;
+    /// <summary>Names of the sources; empty = all.</summary>
+    public List<string> Sources { get; init; } = [];
+}
+
+/// <summary>What one source gave in one search.</summary>
+public sealed record SourceReport
+{
+    public string Source { get; init; } = "";
+    public int Found { get; init; }
+    public string? Note { get; init; }
+    public string? Error { get; init; }
+}
+
+/// <summary>The numbers of one search. LeftOut: fitting ones above the limit, they come next time.</summary>
+public sealed record JobSearchReport
+{
+    public List<SourceReport> Sources { get; init; } = [];
+    public int Checked { get; init; }
+    public int NotFitting { get; init; }
+    public int AlreadySaved { get; init; }
+    public int Added { get; init; }
+    public int LeftOut { get; init; }
+    public bool Notified { get; init; }
+}
+
+/// <summary>One search for vacancies: the history the user sees.</summary>
+public class JobSearchRun
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string UserId { get; set; } = string.Empty;
+    public ApplicationUser? User { get; set; }
+    /// <summary>The profile may be deleted later: its name stays.</summary>
+    public Guid ProfileId { get; set; }
+    public string ProfileName { get; set; } = string.Empty;
+    public bool Manual { get; set; }
+    public JobSearchReport Report { get; set; } = new();
+    public DateTime StartedAt { get; set; } = DateTime.UtcNow;
 }
 
 public enum CriterionLevel { Ignore, Preferred, Required }

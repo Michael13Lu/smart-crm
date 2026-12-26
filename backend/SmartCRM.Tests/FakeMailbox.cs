@@ -22,4 +22,8 @@ public sealed class FakeMailbox : IMailboxReader
         long? last = Emails.Count > 0 ? Emails.Max(e => e.Uid) : after;
         return Task.FromResult(new MailFetch(Validity, last, items));
     }
+
+    public Task<IReadOnlyList<MailItem>> FetchFromAsync(string address, string password, IReadOnlyList<string> domains, DateTime sinceUtc, CancellationToken ct = default) =>
+        password != Password ? throw new MailboxException("the mailbox did not accept the address and app password")
+            : Task.FromResult<IReadOnlyList<MailItem>>(Emails.Where(e => e.Date >= sinceUtc && domains.Any(d => e.From.EndsWith(d))).ToList());
 }
