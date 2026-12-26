@@ -73,6 +73,16 @@ public class VacancySourceTests
         Assert.Contains("חיפה", all[0].Facts.Description);
         Assert.Equal((null as string, null as WorkFormat?), (all[0].Facts.Company, all[0].Facts.Format)); // in the text, but not marked: not guessed
 
+        // As real emails come: AllJobs writes from alljob.co.il and leads through a redirect, JobMaster counts the clicks
+        const string redirect = "http://www.alljobs.co.il/User/MailsRedirect/DailyMailRedirect.aspx?UserID=1&amp;Key=K&amp;P=";
+        Assert.Equal(["333", "444"], Read("alljobs@alljob.co.il", $"""
+            <a href="{redirect}/User/Agents?utm_id=x">כאן</a> <a href="{redirect}/Search/UploadSingle.aspx?JobID=333">מתכנת</a> <a href="{redirect}%2FSearch%2FUploadSingle.aspx%3FJobID%3D444%26x%3D1">מיישם</a>
+            """).Select(v => v.Facts.Url!.Split('=')[1]));
+        Assert.Equal("https://www.jobmaster.co.il/jobs/checknum.asp?key=9953774", Assert.Single(Read("a@jobmaster.co.il", """
+            <a href="https://www.jobmaster.co.il/api/statsMailing/statsMailing-post.api.php?actionType=click&amp;count=1&amp;sourceLink=https%3A%2F%2Fwww.jobmaster.co.il%2Fjobs%2Fchecknum.asp%3Fkey%3D9953774%26ref%3Dmail">מתכנת</a>
+            """)).Facts.Url);
+        Assert.Contains("alljob.co.il", VacancyMailParser.Domains);
+
         Assert.Equal("https://www.linkedin.com/jobs/view/4012345678/", Read("jobalerts-noreply@linkedin.com", """<a href="https://www.linkedin.com/comm/jobs/view/4012345678/?trackingId=a">Support</a>""")[0].Facts.Url);
         Assert.Equal("https://il.indeed.com/viewjob?jk=0123456789abcdef", Read("alert@jobalerts.indeed.com", """<a href="https://il.indeed.com/rc/clk/dl?jk=0123456789abcdef&amp;from=ja">Clerk</a>""")[0].Facts.Url);
         Assert.Equal("https://www.drushim.co.il/job/36124545/7a8b/", Read("a@drushim.co.il", """<a href="https://www.drushim.co.il/job/36124545/7a8b/?x=1">Clerk</a>""")[0].Facts.Url);
