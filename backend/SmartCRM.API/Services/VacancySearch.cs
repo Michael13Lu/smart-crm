@@ -106,7 +106,8 @@ public sealed class VacancySearch(AppDbContext db, IVacancyFetcher fetcher, Vaca
     private async Task<(List<(Vacancy V, Fit Fit)> Added, JobSearchReport Report)> SaveAsync(JobProfile p, List<FoundVacancy> found, DateTime nowUtc, CancellationToken ct)
     {
         var today = DateOnly.FromDateTime(nowUtc);
-        static string? Twin(string title, string? company) => company is null ? null : $"{title}\n{company}".ToLowerInvariant();
+        // A title the board has cut short ("Customer service rep...") can stand for several vacancies of one company
+        static string? Twin(string title, string? company) => company is null || title.EndsWith("...") || title.EndsWith('…') ? null : $"{title}\n{company}".ToLowerInvariant();
         var mine = await db.Vacancies.AsNoTracking().Where(v => v.UserId == p.UserId).Select(v => new { v.Id, v.UrlKey, v.Title, v.Company }).ToListAsync(ct);
         var byKey = new Dictionary<string, Guid>();
         foreach (var v in mine)

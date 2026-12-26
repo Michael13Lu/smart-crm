@@ -15,7 +15,8 @@ public static class VacancyMailParser
     /// <param name="Link">A link to one vacancy.</param>
     /// <param name="Url">The clean address made of what the link matched.</param>
     /// <param name="Sender">The domain its emails come from, when it is not the site's own.</param>
-    private sealed record Board(string Domain, string Name, Regex Link, Func<Match, string> Url, string? Sender = null)
+    /// <param name="Above">Reads the vacancy out of the email above its link, for boards whose link is only a button under it; null when the email looks different.</param>
+    private sealed record Board(string Domain, string Name, Regex Link, Func<Match, string> Url, string? Sender = null, Func<string, VacancyFacts?>? Above = null)
     {
         public IEnumerable<string> Senders => Sender is null ? [Domain] : [Domain, Sender];
     }
@@ -25,9 +26,9 @@ public static class VacancyMailParser
 
     private static readonly Board[] Boards =
     [
-        new("alljobs.co.il", "AllJobs", R(@"^https?://(?:[\w-]+\.)*alljobs\.co\.il/.*[?&]JobID=(\d+)"), m => $"https://www.alljobs.co.il/Search/UploadSingle.aspx?JobID={m.Groups[1].Value}", "alljob.co.il"),
+        new("alljobs.co.il", "AllJobs", R(@"^https?://(?:[\w-]+\.)*alljobs\.co\.il/.*[?&]JobID=(\d+)"), m => $"https://www.alljobs.co.il/Search/UploadSingle.aspx?JobID={m.Groups[1].Value}", "alljob.co.il", AllJobsRow),
         new("drushim.co.il", "Drushim", R(@"^https?://(?:[\w-]+\.)*drushim\.co\.il/job/(\d+(?:/[0-9a-z]+)?)"), m => $"https://www.drushim.co.il/job/{m.Groups[1].Value}/"),
-        new("jobmaster.co.il", "JobMaster", R(@"^https?://(?:[\w-]+\.)*jobmaster\.co\.il/.*[?&]key=(\d+)"), m => $"https://www.jobmaster.co.il/jobs/checknum.asp?key={m.Groups[1].Value}"),
+        new("jobmaster.co.il", "JobMaster", R(@"^https?://(?:[\w-]+\.)*jobmaster\.co\.il/.*[?&]key=(\d+)"), m => $"https://www.jobmaster.co.il/jobs/checknum.asp?key={m.Groups[1].Value}", Above: JobMasterText),
         new("linkedin.com", "LinkedIn", R(@"^https?://(?:[\w-]+\.)*linkedin\.com/(?:comm/)?jobs/view/(?:[^/?#]*-)?(\d{6,})"), m => $"https://www.linkedin.com/jobs/view/{m.Groups[1].Value}/"),
         new("indeed.com", "Indeed", R(@"^https?://(?:([a-z]{2})\.)?(?:[\w-]+\.)*indeed\.com/.*[?&]jk=([0-9a-f]{12,20})"), m => $"https://{(m.Groups[1].Success ? m.Groups[1].Value : "www")}.indeed.com/viewjob?jk={m.Groups[2].Value}"),
         new("glassdoor.com", "Glassdoor", R(@"^https?://(?:[\w-]+\.)*glassdoor\.[a-z.]+/.*[?&](?:jobListingId|jl)=(\d+)"), m => $"https://www.glassdoor.com/job-listing/j?jl={m.Groups[1].Value}"),
@@ -46,7 +47,43 @@ public static class VacancyMailParser
     private static readonly Regex Wrapped = R(@"https?(?::|%3A)%2F%2F[^/&\s""'<>]+");
     private static readonly Regex Tags = new(@"<(?:style|script)\b.*?</(?:style|script)>|<[^>]+>", Opts | RegexOptions.Singleline);
     /// <summary>Links and buttons that say nothing about the job.</summary>
-    private static readonly Regex Generic = R(@"^(?:view|see|open|apply|details|more|read|click|easy apply|job|לפרטים|לצפייה|צפה|צפייה|שלח|שליחת|הגש|הגשת|למשרה|לכל|פרטים|קרא|עוד)\b.{0,25}$");
+    private static readonly Regex Generic = R(@"^(?:view|see|open|apply|details|more|read|click|easy apply|job|לפרטים|לצפייה|צפה|צפייה|צפיה|לחצו|לחץ|שלח|שליחת|הגש|הגשת|למשרה|לכל|פרטים|קרא|עוד)\b.{0,25}$");
+
+    private static readonly Regex CellEnd = R(@"</td\s*>");
+    private static readonly Regex BlockTag = R(@"</?(?:div|p|td|tr|table|br|h\d|li|ul)\b[^>]*>");
+
+    /// <summary>AllJobs: a row of a table with the job, the company, the area and a "details" link. The job is cut short by AllJobs.</summary>
+    private static VacancyFacts? AllJobsRow(string above)
+    {
+        var row = above.LastIndexOf("<tr", StringComparison.OrdinalIgnoreCase);
+        if (row < 0) return null;
+        // The last part is the beginning of the cell with the link
+        var cells = CellEnd.Split(above[row..]).SkipLast(1).Select(Text).ToList();
+        if (cells.Count < 3 || cells[0].Length < 3) return null;
+        var area = cells[2];
+        var home = area.Contains("עבודה מהבית");
+        return new()
+        {
+            Title = cells[0], Company = cells[1].Length > 0 ? cells[1] : null, Format = home ? WorkFormat.Remote : null,
+            City = home || area.Length == 0 || area.Contains("מספר אזורים") ? null : area, Description = string.Join(" · ", cells.Take(3).Where(c => c.Length > 0)),
+        };
+    }
+
+    /// <summary>JobMaster: the job, "city | full time", then the whole text of the vacancy, and only then the link.</summary>
+    private static VacancyFacts? JobMasterText(string above)
+    {
+        const string heading = "תיאור המשרה";
+        var at = above.LastIndexOf(heading, StringComparison.Ordinal);
+        if (at < 0) return null;
+        var lines = BlockTag.Split(above[..at]).Select(Text).Where(l => l.Length > 0).TakeLast(2).ToList();
+        if (lines.Count < 2 || !lines[1].Contains('|')) return null;
+        var place = lines[1].Split('|', 2, StringSplitOptions.TrimEntries);
+        return new()
+        {
+            Title = lines[0], City = place[0].Length > 0 ? place[0] : null, Description = $"{lines[1]}\n{Text(above[(at + heading.Length)..]).TrimStart(':', ' ')}",
+            Employment = place[1] switch { "משרה מלאה" => EmploymentKind.FullTime, "משרה חלקית" => EmploymentKind.PartTime, _ => null },
+        };
+    }
 
     private static Board? BoardOf(string from)
     {
@@ -78,6 +115,11 @@ public static class VacancyMailParser
         foreach (var g in groups)
         {
             var first = g.MinBy(l => l.At);
+            if (board.Above?.Invoke(body[..first.At]) is { } read)
+            {
+                list.Add(new(read with { Title = Cut(read.Title, 200), Url = first.Url, Source = board.Name, PostedOn = DateOnly.FromDateTime(mail.Date) }, null));
+                continue;
+            }
             var next = starts.FirstOrDefault(s => s > first.At, body.Length);
             // The text around the vacancy as it stands: company, city and hours are in it, but not marked as such
             var block = Text(body[first.End..Math.Max(first.End, next)]);

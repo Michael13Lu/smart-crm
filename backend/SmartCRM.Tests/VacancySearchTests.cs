@@ -83,6 +83,27 @@ public class VacancySourceTests
             """)).Facts.Url);
         Assert.Contains("alljob.co.il", VacancyMailParser.Domains);
 
+        // AllJobs: the vacancy is a row of a table, its link stands after it
+        static string Row(string job, string company, string area, int id) => $"""<tr><td>{job} </td><td>{company}</td><td> {area} </td><td><a href="{redirect}/Search/UploadSingle.aspx&amp;JobID={id}_0_DeltaMail">לצפייה בפרטים</a></td></tr><tr><td><table><tr><td>'</td></tr></table></td></tr>""";
+        var rows = Read("AllJobs@alljob.co.il", $"""
+            <table><tr><td> תחום: שירות לקוחות איזור: עבודה מהבית</td></tr></table><table><tr><td> תפקיד </td><td> שם חברה </td><td> אזור </td><td></td></tr>
+            {Row("עבודה מהבית כנציג /ת שירו...", "חברה א", "מספר אזורים", 501)}{Row("דרוש /ה נציג /ת...", "חברה ב", "<b>עבודה מהבית</b>", 502)}{Row("פקיד /ה", "", "חיפה", 503)}
+            </table><table><tr><td> מציג 3 תוצאות <a href="{redirect}/SearchResultsGuest.aspx?page=1">לכל המשרות שמתאימות לך</a></td></tr></table>
+            """).Select(v => v.Facts).ToList();
+        Assert.Equal([("501", "עבודה מהבית כנציג /ת שירו...", "חברה א", null, null), ("502", "דרוש /ה נציג /ת...", "חברה ב", null, WorkFormat.Remote), ("503", "פקיד /ה", null, "חיפה", null as WorkFormat?)],
+            rows.Select(f => (f.Url!.Split('=')[1], f.Title, f.Company, f.City, f.Format)));
+
+        // JobMaster: one vacancy with its whole text, two buttons under it
+        static string Counted(int key, string text) => $"""<a href="https://www.jobmaster.co.il/api/statsMailing/statsMailing-post.api.php?actionType=click&amp;sourceLink=https%3A%2F%2Fwww.jobmaster.co.il%2Fjobs%2Fchecknum.asp%3Fkey%3D{key}">{text}</a>""";
+        var clerk = Assert.Single(Read("jobs@jobmaster.co.il", $"""
+            <p>היי, מצאנו משרה חדשה</p><div><a href="https://www.jobmaster.co.il/code/kot/click.asp?i=1"> </a></div>
+            <div><div>פקיד/ה</div> <div>&nbsp;</div> <div> נתניה, פארק תעשיות | משרה מלאה</div><p>תיאור המשרה: </p><p>לחברה גדולה דרוש/ה פקיד/ה.<br>שעות העבודה: 8:00 - 17:00</p></div>
+            <div>{Counted(601, "צפיה בפרטים מלאים")}</div><p>במידה והכפתור אינו מגיב:<br>{Counted(601, "לחצו כאן - לצפייה בפרטים המלאים&nbsp;")}</p>
+            """)).Facts;
+        Assert.Equal(("פקיד/ה", "נתניה, פארק תעשיות", EmploymentKind.FullTime), (clerk.Title, clerk.City, clerk.Employment));
+        Assert.EndsWith("שעות העבודה: 8:00 - 17:00", clerk.Description);
+        Assert.DoesNotContain("מצאנו", clerk.Description);
+
         Assert.Equal("https://www.linkedin.com/jobs/view/4012345678/", Read("jobalerts-noreply@linkedin.com", """<a href="https://www.linkedin.com/comm/jobs/view/4012345678/?trackingId=a">Support</a>""")[0].Facts.Url);
         Assert.Equal("https://il.indeed.com/viewjob?jk=0123456789abcdef", Read("alert@jobalerts.indeed.com", """<a href="https://il.indeed.com/rc/clk/dl?jk=0123456789abcdef&amp;from=ja">Clerk</a>""")[0].Facts.Url);
         Assert.Equal("https://www.drushim.co.il/job/36124545/7a8b/", Read("a@drushim.co.il", """<a href="https://www.drushim.co.il/job/36124545/7a8b/?x=1">Clerk</a>""")[0].Facts.Url);
