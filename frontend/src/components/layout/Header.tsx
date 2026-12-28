@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { Menu, Search } from "lucide-react";
 import { tr, useLang } from "@/lib/i18n";
 import { GlobalSearch } from "@/components/layout/GlobalSearch";
+import { LanguageMenu } from "@/components/layout/LanguageMenu";
 import { NotificationsBell } from "@/components/layout/NotificationsBell";
 import { AccountMenu } from "@/components/layout/AccountMenu";
 import { HeaderTimer } from "@/components/layout/TimerControl";
@@ -64,7 +65,9 @@ export function Header({ title }: HeaderProps) {
           {/* Running work timer */}
           <HeaderTimer />
 
-          {/* Reminders */}
+          <LanguageMenu />
+
+          {/* Reminders and new replies in discussions */}
           <NotificationsBell />
 
           {/* Account */}

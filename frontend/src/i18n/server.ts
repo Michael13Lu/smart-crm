@@ -708,4 +708,7 @@ export const SERVER_TEXTS: string[] = [
   "Status: open.",
   "Status: decided.",
   "Status: done.",
+  "Choose a model that is set up.",
+  "A model is still answering: wait for it.",
+  "Models give up to {n1} answers in 24 hours: ask later.",
 ];

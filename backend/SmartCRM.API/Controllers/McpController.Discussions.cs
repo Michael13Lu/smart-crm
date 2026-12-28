@@ -149,7 +149,7 @@ public partial class McpController
         return new
         {
             saved = true, id = d.Id,
-            note = "Nobody is notified: the user sees it on the Discussions page, another assistant or the developer when the user asks them to look at the discussions.",
+            note = "The user sees it on the bell in Smart CRM. Another assistant or the developer sees it only when the user asks them to look at the discussions.",
         };
     }
 

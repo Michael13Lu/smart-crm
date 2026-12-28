@@ -76,6 +76,7 @@ builder.Services.AddHttpClient<SmartCRM.API.Services.GeminiJobAnalyzer>(c => c.T
 builder.Services.AddTransient<SmartCRM.API.Services.IJobAnalyzer>(sp => sp.GetRequiredService<SmartCRM.API.Services.GroqJobAnalyzer>());
 builder.Services.AddTransient<SmartCRM.API.Services.IJobAnalyzer>(sp => sp.GetRequiredService<SmartCRM.API.Services.GeminiJobAnalyzer>());
 builder.Services.AddScoped<SmartCRM.API.Services.JobAnalyzers>();
+builder.Services.AddScoped<SmartCRM.API.Services.DiscussionAdvisers>();
 builder.Services.AddScoped<SmartCRM.API.Services.DigestService>();
 if (!string.Equals(Environment.GetEnvironmentVariable("TELEGRAM_DIGEST_WORKER"), "false", StringComparison.OrdinalIgnoreCase))
     builder.Services.AddHostedService<SmartCRM.API.Services.DigestWorker>();

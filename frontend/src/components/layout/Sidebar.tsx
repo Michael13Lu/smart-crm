@@ -25,7 +25,7 @@ import {
 } from "lucide-react";
 import { msg, tr, useLang } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth-context";
-import { LanguageSwitcher } from "@/components/layout/LanguageSwitcher";
+import { useReplies } from "@/components/layout/replies-context";
 import { useSidebar } from "@/components/layout/sidebar-context";
 
 const navItems = [
@@ -53,6 +53,7 @@ export function Sidebar() {
   const router = useRouter();
   const { user, logout, isAdmin } = useAuth();
   const { open, setOpen } = useSidebar();
+  const { count: replies } = useReplies();
   const close = () => setOpen(false);
 
   function handleLogout() {
@@ -101,6 +102,11 @@ export function Sidebar() {
             >
               <Icon className="w-4 h-4 shrink-0" />
               {tr(label)}
+              {href === "/discussions" && replies > 0 && (
+                <span aria-label={tr("{n} new reply|{n} new replies", { n: replies })} className="ms-auto min-w-5 rounded-full bg-indigo-500 px-1.5 text-center text-[11px] font-semibold leading-5 text-white">
+                  {replies > 99 ? "99+" : replies}
+                </span>
+              )}
             </Link>
           );
         })}
@@ -108,7 +114,6 @@ export function Sidebar() {
 
       {/* User + Sign out */}
       <div className="px-3 py-4 border-t border-slate-800 space-y-1">
-        <LanguageSwitcher dark className="mx-3 mb-2" />
         {user && (
           <div className="flex items-center gap-3 px-3 py-2">
             <div className="w-7 h-7 rounded-full bg-indigo-500/30 flex items-center justify-center text-xs font-semibold text-indigo-300 shrink-0">

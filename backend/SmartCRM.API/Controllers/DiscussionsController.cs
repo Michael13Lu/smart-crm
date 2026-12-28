@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using SmartCRM.API.Services;
 using SmartCRM.Core.Entities;
 using SmartCRM.Infrastructure.Data;
 
@@ -12,8 +13,19 @@ public record DiscussionDto(
     Guid Id, string Title, string? Place, DiscussionPriority Priority, DiscussionStatus Status, bool Confirmed,
     string? Summary, string? SummaryBy, DateTime? SummaryAt, int Messages, int New, DateTime CreatedAt, DateTime LastMessageAt);
 
+/// <summary>A topic with messages of assistants the user has not seen; the author and the text's beginning are of the first of them.</summary>
+public record NewRepliesDto(Guid Id, string Title, int Count, Guid MessageId, string Author, string Text, DateTime At);
 public record DiscussionMessageDto(Guid Id, string Author, bool ByUser, string Text, DiscussionStatus? Conclusion, DateTime CreatedAt);
 public record DiscussionThreadDto(DiscussionDto Discussion, List<DiscussionMessageDto> Messages);
+
+/// <summary>A model the user can ask for its opinion with a button.</summary>
+public record AdviserDto(string Provider, string Name);
+/// <param name="Left">How many answers are left for these 24 hours.</param>
+public record AdvisersDto(List<AdviserDto> Advisers, int Left);
+public record AskOpinionRequest(List<string>? Providers);
+public record NoOpinionDto(string Name, string Reason);
+/// <param name="Failed">The models that did not answer; the answers of the others are in the conversation.</param>
+public record OpinionsDto(DiscussionThreadDto Thread, List<NoOpinionDto> Failed);
 
 public record StartDiscussionRequest(string? Title, string? Text);
 public record DiscussionReplyRequest(string? Text);
@@ -27,7 +39,7 @@ public record ConcludeDiscussionRequest(DiscussionStatus Status, string? Summary
 [ApiController]
 [Route("api/discussions")]
 [Authorize]
-public class DiscussionsController(AppDbContext db) : ControllerBase
+public class DiscussionsController(AppDbContext db, DiscussionAdvisers advisers) : ControllerBase
 {
     private string CurrentUserId =>
         User.FindFirstValue(ClaimTypes.NameIdentifier)
@@ -38,6 +50,18 @@ public class DiscussionsController(AppDbContext db) : ControllerBase
     [HttpGet]
     public async Task<List<DiscussionDto>> List(CancellationToken ct) =>
         await ToDto(Mine.OrderByDescending(d => d.LastMessageAt).Take(300)).ToListAsync(ct);
+
+    /// <summary>For the bell: topics with something new, the latest first. Marks nothing as read.</summary>
+    [HttpGet("unread")]
+    public async Task<List<NewRepliesDto>> Unread(CancellationToken ct) =>
+        await Mine.AsNoTracking()
+            .Select(d => new { d.Id, d.Title, d.LastMessageAt, New = d.Messages.Where(m => !m.ByUser && (d.UserReadAt == null || m.CreatedAt > d.UserReadAt)) })
+            .Where(d => d.New.Any())
+            .OrderByDescending(d => d.LastMessageAt).Take(20)
+            .Select(d => new { d.Id, d.Title, d.LastMessageAt, Count = d.New.Count(), First = d.New.OrderBy(m => m.CreatedAt).First() })
+            .Select(d => new NewRepliesDto(d.Id, d.Title, d.Count, d.First.Id, d.First.AuthorName,
+                d.First.Text.Length > 200 ? d.First.Text.Substring(0, 200) + "…" : d.First.Text, d.LastMessageAt))
+            .ToListAsync(ct);
 
     /// <summary>The whole conversation. The answer still says what was new; after it nothing is.</summary>
     [HttpPost("{id:guid}/read")]
@@ -67,6 +91,46 @@ public class DiscussionsController(AppDbContext db) : ControllerBase
         if (Check(r.Text, out var text) is { } error) return error;
         var d = await Mine.FirstOrDefaultAsync(x => x.Id == id, ct);
         return d is null ? NotFound() : await Add(d, d.Say(await MyName(ct), text, byUser: true), ct);
+    }
+
+    /// <summary>The models that can be asked (those with a key on the server).</summary>
+    [HttpGet("advisers")]
+    public async Task<AdvisersDto> Advisers(CancellationToken ct) =>
+        new(advisers.Available.Select(a => new AdviserDto(a.Provider, a.Name)).ToList(), await advisers.LeftTodayAsync(CurrentUserId, ct));
+
+    /// <summary>
+    /// The chosen models read the topic and answer in it, once each. The topic's text goes to their providers.
+    /// The answers are new for the user (the bell shows them) until he reads the topic.
+    /// </summary>
+    [HttpPost("{id:guid}/opinions")]
+    public async Task<ActionResult<OpinionsDto>> AskOpinions(Guid id, [FromBody] AskOpinionRequest r, CancellationToken ct)
+    {
+        var asked = (r.Providers ?? []).Distinct().ToList();
+        var chosen = advisers.Available.Where(a => asked.Contains(a.Provider)).ToList();
+        if (chosen.Count == 0 || chosen.Count < asked.Count) return Wrong("Choose a model that is set up.");
+        var userId = CurrentUserId;
+        if (!DiscussionAdvisers.Begin(userId)) return Conflict(new { message = "A model is still answering: wait for it." });
+        try
+        {
+            var d = await Mine.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
+            if (d is null) return NotFound();
+            if (await advisers.LeftTodayAsync(userId, ct) < chosen.Count)
+                return Wrong($"Models give up to {DiscussionAdvisers.DailyLimit} answers in 24 hours: ask later.");
+            var messages = await db.DiscussionMessages.AsNoTracking().Where(m => m.DiscussionId == id).OrderBy(m => m.CreatedAt).ToListAsync(ct);
+
+            // From here the page may be closed: the answers are saved all the same
+            var opinions = await advisers.AskAsync(d, messages, chosen, CancellationToken.None);
+            var topic = await Mine.FirstOrDefaultAsync(x => x.Id == id, CancellationToken.None);
+            if (topic is null) return NotFound();
+            foreach (var o in opinions.Where(o => o.Text is not null)) db.DiscussionMessages.Add(topic.Say(o.Name, o.Text!));
+            await db.SaveChangesAsync(CancellationToken.None);
+            return new OpinionsDto((await Thread(id, CancellationToken.None))!,
+                opinions.Where(o => o.Failure is not null).Select(o => new NoOpinionDto(o.Name, o.Failure!)).ToList());
+        }
+        finally
+        {
+            DiscussionAdvisers.Finish(userId);
+        }
     }
 
     /// <summary>Sets the status and the conclusion, or confirms what an assistant wrote (the same status, no new text).</summary>

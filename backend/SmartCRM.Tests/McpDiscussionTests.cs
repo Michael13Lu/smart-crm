@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using SmartCRM.API.Controllers;
+using SmartCRM.API.Services;
 using SmartCRM.Core.Entities;
 using SmartCRM.Infrastructure.Data;
 
@@ -83,8 +84,15 @@ public class McpDiscussionTests(CrmApp app) : IClassFixture<CrmApp>
 
         // The developer answers and the user joins on the site
         await Ok(developer, "reply_to_discussion", new { id, text = "Цены лучше давать после заявки" });
+        // The bell shows the topic with its first unread message, until the user reads it; another user never sees it
+        async Task<NewRepliesDto?> Bell(HttpClient c) => (await (await c.GetAsync("/api/discussions/unread")).Read<List<NewRepliesDto>>()).SingleOrDefault(r => r.Id.ToString() == id);
+        var waiting = await Bell(owner);
+        Assert.Equal((2, "ChatGPT", idea.title, idea.text), (waiting!.Count, waiting.Author, waiting.Title, waiting.Text));
+        Assert.Null(await Bell(await app.ClientFor(CrmApp.Admin)));
         var thread = await (await owner.PostAsync($"/api/discussions/{id}/read", null)).Read<DiscussionThreadDto>();
         Assert.Equal((2, 2), (thread.Messages.Count, thread.Discussion.New));
+        Assert.Equal(thread.Messages[0].Id, waiting.MessageId);
+        Assert.Null(await Bell(owner));
         thread = await (await owner.PostJson($"/api/discussions/{id}/messages", new { text = "Согласен с Claude" })).Read<DiscussionThreadDto>();
         Assert.Equal(0, thread.Discussion.New);
         Assert.Equal(2, await New(gpt, id));
@@ -155,6 +163,96 @@ public class McpDiscussionTests(CrmApp app) : IClassFixture<CrmApp>
         Assert.Equal(HttpStatusCode.BadRequest, (await owner.PostJson($"/api/discussions/{id}/conclude", new { status = "Done", summary = new string('a', 2001) })).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await owner.DeleteAsync($"/api/discussions/{id}")).StatusCode);
         Assert.Null(await Listed(gpt, id));
+    }
+
+    [Fact]
+    public async Task A_button_asks_models_which_answer_in_the_topic_once_each()
+    {
+        var owner = await app.ClientFor(CrmApp.Viewer);
+        var (gpt, _) = await Key(owner, "ChatGPT");
+        var title = $"Кнопка {Guid.NewGuid():N}";
+        var id = (await (await owner.PostJson("/api/discussions", new { title, text = "Нужна ли ночная тема?" })).Read<DiscussionThreadDto>()).Discussion.Id.ToString();
+        await Ok(gpt, "reply_to_discussion", new { id, text = "Да, нужна" });
+        Task<HttpResponseMessage> Ask(HttpClient c, params string[] providers) => c.PostJson($"/api/discussions/{id}/opinions", new { providers });
+
+        var advisers = await (await owner.GetAsync("/api/discussions/advisers")).Read<AdvisersDto>();
+        Assert.Equal(["Groq", "Gemini"], advisers.Advisers.Select(a => a.Name));
+        Assert.Equal(DiscussionAdvisers.DailyLimit, advisers.Left);
+
+        app.Gemini.ChatReply = " Сначала палитра. ";
+        try
+        {
+            // Both at once, each without the other's answer, and nobody else answers after them
+            var (groqBefore, geminiBefore) = (app.Analyzer.Chats.Count, app.Gemini.Chats.Count);
+            var both = await (await Ask(owner, "groq", "gemini")).Read<OpinionsDto>();
+            Assert.Empty(both.Failed);
+            Assert.Equal(["Groq", "Gemini"], both.Thread.Messages.Skip(2).Select(m => m.Author));
+            Assert.Equal((false, "Сначала палитра."), (both.Thread.Messages[3].ByUser, both.Thread.Messages[3].Text));
+            Assert.Equal((groqBefore + 1, geminiBefore + 1), (app.Analyzer.Chats.Count, app.Gemini.Chats.Count));
+            var context = app.Gemini.Chats[^1].Turns.Single().Text;
+            Assert.Contains(title, context);
+            Assert.Contains("[the user]\nНужна ли ночная тема?", context);
+            Assert.Contains("[ChatGPT]\nДа, нужна", context);
+            Assert.DoesNotContain("[Groq]", context);
+
+            // New on the bell, new for the other assistants
+            var bell = (await (await owner.GetAsync("/api/discussions/unread")).Read<List<NewRepliesDto>>()).Single(r => r.Id.ToString() == id);
+            Assert.Equal(3, bell.Count);
+            Assert.Equal(3, await New(gpt, id));
+
+            // One fails, the other's answer stays
+            app.Analyzer.Failure = "could not reach Groq, try again";
+            var one = await (await Ask(owner, "groq", "gemini")).Read<OpinionsDto>();
+            Assert.Equal(new NoOpinionDto("Groq", "could not reach Groq, try again"), one.Failed.Single());
+            Assert.Equal(5, one.Thread.Messages.Count);
+
+            Assert.Equal(HttpStatusCode.BadRequest, (await Ask(owner)).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await Ask(owner, "openai")).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await Ask(await app.ClientFor(CrmApp.Admin), "gemini")).StatusCode);
+
+            // A second press while the first is running
+            var userId = await UserId(CrmApp.Viewer);
+            Assert.True(DiscussionAdvisers.Begin(userId));
+            Assert.Equal(HttpStatusCode.Conflict, (await Ask(owner, "gemini")).StatusCode);
+            DiscussionAdvisers.Finish(userId);
+
+            // The day's limit: 3 answers are used, 2 at once do not fit into the last one
+            using (var scope = app.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var d = await db.Discussions.SingleAsync(x => x.Id == Guid.Parse(id));
+                for (var i = 0; i < DiscussionAdvisers.DailyLimit - 4; i++) db.DiscussionMessages.Add(d.Say("Gemini", "x"));
+                await db.SaveChangesAsync();
+            }
+            Assert.Equal(1, (await (await owner.GetAsync("/api/discussions/advisers")).Read<AdvisersDto>()).Left);
+            Assert.Equal(HttpStatusCode.BadRequest, (await Ask(owner, "groq", "gemini")).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await Ask(owner, "gemini")).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await Ask(owner, "gemini")).StatusCode);
+        }
+        finally
+        {
+            app.Gemini.ChatReply = null;
+            app.Analyzer.Failure = null;
+        }
+    }
+
+    [Fact]
+    public void A_long_topic_is_cut_to_its_latest_messages()
+    {
+        var d = new Discussion { Title = "Long", Summary = "So far", SummaryBy = "Muse" };
+        var messages = Enumerable.Range(0, 30).Select(i => d.Say("Muse", $"m{i} " + new string('a', 4990))).ToList();
+        var context = DiscussionAdvisers.Context(d, messages);
+        Assert.InRange(context.Length, 5000, DiscussionAdvisers.MaxContext + 100);
+        Assert.Contains("m29 ", context);
+        Assert.DoesNotContain("m0 ", context);
+        Assert.Contains("earlier messages are not shown", context);
+        Assert.Contains("the user has not confirmed it): So far", context);
+    }
+
+    private async Task<string> UserId(string email)
+    {
+        using var scope = app.Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<AppDbContext>().Users.Where(u => u.Email == email).Select(u => u.Id).SingleAsync();
     }
 
     [Fact]

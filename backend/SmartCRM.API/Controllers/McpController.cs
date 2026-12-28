@@ -61,7 +61,7 @@ public partial class McpController(AppDbContext db) : ControllerBase
         Discussions are where the user, all his assistants and the developer meet, as you do not see each other's chats:
         list_discussions shows the topics with their conclusions and what is new for you (get_today counts it too), read_discussion the messages.
         Look there when the user returns to a topic or asks what was decided; answer with reply_to_discussion,
-        and when you and the user come to something, write it with conclude_discussion. Nobody is notified, so tell the user whom to ask to look.
+        and when you and the user come to something, write it with conclude_discussion. The user sees new messages on the bell; the others are not told, so tell him whom to ask to look.
         What he charges is in the price list: list_prices. Tell clients only approved prices; suggest others with save_price_draft, he approves them on the site.
         Find job is his search for a paid position (vacancies), apart from Find work (orders and freelance projects): never mix the two.
         Read what he looks for with list_job_profiles, search the internet yourself, and save what you find with add_vacancies:

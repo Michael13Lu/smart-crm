@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Loader2, MessagesSquare, Plus } from "lucide-react";
+import { useReplies } from "@/components/layout/replies-context";
 import { msg, tr, useLang } from "@/lib/i18n";
 import { apiError } from "@/services/projects.service";
 import { discussionsService, type Discussion, type DiscussionStatus, type DiscussionThread } from "@/services/discussions.service";
@@ -16,6 +18,10 @@ const field = "w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-
 /** Topics the user talks over with his AI assistants and the developer: the list, and the chosen conversation beside it. */
 export function DiscussionsView() {
   useLang();
+  const params = useSearchParams();
+  const topic = params.get("topic");
+  const message = params.get("message");
+  const { refresh } = useReplies();
   const [list, setList] = useState<Discussion[] | null>(null);
   const [thread, setThread] = useState<DiscussionThread | null>(null);
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["key"]>("active");
@@ -27,6 +33,23 @@ export function DiscussionsView() {
     discussionsService.list().then(setList).catch((e) => setError(apiError(e, tr("Could not load the discussions."))));
   }, []);
 
+  // A notification opens its topic, also when this page is already open
+  useEffect(() => {
+    if (!topic) return;
+    let current = true;
+    discussionsService.read(topic)
+      .then(async (t) => {
+        if (!current) return;
+        setDraft(null);
+        setThread(t);
+        refresh();
+        const topics = await discussionsService.list();
+        if (current) setList(topics);
+      })
+      .catch((e) => { if (current) setError(apiError(e, tr("Could not load the discussions."))); });
+    return () => { current = false; };
+  }, [topic, message, refresh]);
+
   /** Runs a change that returns the conversation and shows it. False = it failed and what was typed must stay. */
   async function run(action: () => Promise<DiscussionThread | null>) {
     setBusy(true);
@@ -34,6 +57,7 @@ export function DiscussionsView() {
     try {
       const t = await action();
       setThread(t);
+      refresh();
       setList(await discussionsService.list());
       return true;
     } catch (e) {
@@ -42,6 +66,12 @@ export function DiscussionsView() {
     } finally {
       setBusy(false);
     }
+  }
+
+  /** Models answered in the open conversation. */
+  function onAnswered(t: DiscussionThread) {
+    setThread((open) => (open?.discussion.id === t.discussion.id ? t : open));
+    discussionsService.list().then(setList).catch(() => { /* the conversation itself is shown */ });
   }
 
   // What has something new stays in sight whatever its status
@@ -53,7 +83,7 @@ export function DiscussionsView() {
       <div className="space-y-1 rounded-xl border border-gray-100 bg-white p-4">
         <h2 className="inline-flex items-center gap-2 text-base font-semibold text-gray-900"><MessagesSquare className="h-5 w-5 text-indigo-500" /> {tr("Discussions")}</h2>
         <p className="text-sm text-gray-600">
-          {tr("You, your AI assistants and the developer (Claude Code) talk topics over here, so that each of them sees what was decided with the others. Nobody is notified: say to an assistant “look at the discussions”. You decide: confirm a conclusion or reopen it.")}
+          {tr("You, your AI assistants and the developer (Claude Code) talk topics over here, so that each of them sees what was decided with the others. New replies show on the bell. Assistants are not told: say to one “look at the discussions”. You decide: confirm a conclusion or reopen it.")}
         </p>
       </div>
       {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
@@ -104,7 +134,7 @@ export function DiscussionsView() {
             </div>
           </form>
         ) : thread ? (
-          <Thread key={thread.discussion.id} thread={thread} busy={busy} run={run} onBack={() => setThread(null)} />
+          <Thread key={thread.discussion.id} from={thread.discussion.id === topic ? message : null} thread={thread} busy={busy} run={run} onAnswered={onAnswered} onBack={() => setThread(null)} />
         ) : (
           <p className="hidden rounded-xl border border-dashed border-gray-200 p-8 text-center text-sm text-gray-500 lg:block">{tr("Choose a topic to read it.")}</p>
         )}

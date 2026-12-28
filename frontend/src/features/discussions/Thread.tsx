@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Check, Loader2, Pencil, Trash2 } from "lucide-react";
 import { msg, tr, useLang } from "@/lib/i18n";
 import { discussionsService, type DiscussionStatus, type DiscussionThread } from "@/services/discussions.service";
+import { AskOpinion } from "./AskOpinion";
 import { StatusBadge, when } from "./shared";
 
 const STATUSES: { key: DiscussionStatus; label: string }[] = [
@@ -13,13 +14,18 @@ const field = "w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-
 const quiet = "inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs text-gray-700 hover:bg-gray-100 disabled:opacity-60";
 
 /** One conversation: the conclusion on top, the messages in order, and the user's answer. */
-export function Thread({ thread, busy, run, onBack }: {
-  thread: DiscussionThread; busy: boolean; run: (action: () => Promise<DiscussionThread | null>) => Promise<boolean>; onBack: () => void;
+export function Thread({ thread, from, busy, run, onAnswered, onBack }: {
+  thread: DiscussionThread; /** The message a notification led to. */ from: string | null; busy: boolean; run: (action: () => Promise<DiscussionThread | null>) => Promise<boolean>; onAnswered: (thread: DiscussionThread) => void; onBack: () => void;
 }) {
   useLang();
   const { discussion: d, messages } = thread;
   const [reply, setReply] = useState("");
   const [edit, setEdit] = useState<{ status: DiscussionStatus; summary: string } | null>(null);
+  // The first message of an assistant that was not read when the topic was opened
+  const firstNew = d.new > 0 ? messages.filter((m) => !m.byUser).at(-d.new)?.id : undefined;
+  const target = messages.some((m) => m.id === from) ? from : firstNew;
+  const targetRef = useRef<HTMLLIElement>(null);
+  useEffect(() => { if (target) targetRef.current?.scrollIntoView({ block: "start" }); }, [target]);
   const waits = !d.confirmed && !!d.summary;
 
   return (
@@ -80,15 +86,18 @@ export function Thread({ thread, busy, run, onBack }: {
 
       <ol className="space-y-4">
         {messages.map((m) => (
-          <li key={m.id} className={`border-s-2 ps-3 ${m.byUser ? "border-indigo-500" : "border-gray-200"}`}>
+          <li key={m.id} ref={m.id === target ? targetRef : undefined} className={`scroll-mt-4 border-s-2 ps-3 ${m.byUser ? "border-indigo-500" : "border-gray-200"}`}>
             <p className="flex flex-wrap items-center gap-2 text-xs text-gray-500">
               <b className="font-semibold text-gray-900" dir="auto">{m.byUser ? tr("You") : m.author}</b> {when(m.createdAt)}
+              {m.id === firstNew && <span className="rounded-full bg-indigo-600 px-2 py-0.5 font-medium text-white">{tr("New message")}</span>}
               {m.conclusion && <>{tr("· conclusion")} <StatusBadge status={m.conclusion} /></>}
             </p>
             <p className="mt-1 whitespace-pre-line break-words text-sm leading-relaxed text-gray-800" dir="auto">{m.text}</p>
           </li>
         ))}
       </ol>
+
+      <AskOpinion thread={thread} onAnswered={onAnswered} />
 
       <form className="space-y-2 border-t border-gray-100 pt-4"
         onSubmit={async (e) => { e.preventDefault(); if (await run(() => discussionsService.reply(d.id, reply))) setReply(""); }}>

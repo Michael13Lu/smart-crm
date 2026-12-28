@@ -33,9 +33,33 @@ export interface DiscussionMessage {
   createdAt: string;
 }
 
+/** One topic with messages of assistants the user has not read; author, text and messageId are of the first of them. */
+export interface NewReplies {
+  id: string;
+  title: string;
+  count: number;
+  messageId: string;
+  author: string;
+  /** Its beginning. */
+  text: string;
+  at: string;
+}
+
 export interface DiscussionThread {
   discussion: Discussion;
   messages: DiscussionMessage[];
+}
+
+/** The free models that can be asked with a button, and how many answers are left for 24 hours. */
+export interface Advisers {
+  advisers: { provider: string; name: string }[];
+  left: number;
+}
+
+export interface Opinions {
+  thread: DiscussionThread;
+  /** The models that did not answer. */
+  failed: { name: string; reason: string }[];
 }
 
 const post = async (path: string, body?: unknown) => (await api.post<DiscussionThread>(`/api/discussions${path}`, body)).data;
@@ -45,10 +69,22 @@ export const discussionsService = {
     const { data } = await api.get<Discussion[]>("/api/discussions");
     return data;
   },
+  /** Topics with something new, the latest first. Marks nothing as read. */
+  async unread(): Promise<NewReplies[]> {
+    const { data } = await api.get<NewReplies[]>("/api/discussions/unread");
+    return data;
+  },
   /** The whole conversation; from now on nothing in it is new. */
   read: (id: string) => post(`/${id}/read`),
   start: (title: string, text: string) => post("", { title, text }),
   reply: (id: string, text: string) => post(`/${id}/messages`, { text }),
+  async advisers(): Promise<Advisers> {
+    return (await api.get<Advisers>("/api/discussions/advisers")).data;
+  },
+  /** Each model reads the topic and answers in it once. Marks nothing as read. */
+  async ask(id: string, providers: string[]): Promise<Opinions> {
+    return (await api.post<Opinions>(`/api/discussions/${id}/opinions`, { providers }, { timeout: 200_000 })).data;
+  },
   /** An empty conclusion leaves it as it is; the same status then only confirms it. */
   conclude: (id: string, status: DiscussionStatus, summary = "") => post(`/${id}/conclude`, { status, summary }),
   async remove(id: string): Promise<void> {

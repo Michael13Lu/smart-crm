@@ -6,7 +6,7 @@ import { Zap, AlertCircle } from "lucide-react";
 import { msg, tr, useLang } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth-context";
 import { afterLogin } from "@/lib/after-login";
-import { LanguageSwitcher } from "@/components/layout/LanguageSwitcher";
+import { LanguageMenu } from "@/components/layout/LanguageMenu";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 
 /** Demo quick-fill is shown only in demo builds (NEXT_PUBLIC_DEMO_MODE=true). Production shows a plain login form. */
@@ -87,9 +87,9 @@ export default function LoginPage() {
       </div>
 
       {/* Right panel */}
-      <div className="flex-1 flex items-center justify-center p-8 bg-gray-50">
+      <div className="relative flex-1 flex items-center justify-center p-8 bg-gray-50">
+        <div className="absolute end-4 top-4 sm:end-6 sm:top-6"><LanguageMenu /></div>
         <div className="w-full max-w-[400px]">
-          <LanguageSwitcher className="mb-8 max-w-[210px]" />
           <div className="flex items-center gap-2 mb-8 lg:hidden">
             <div className="w-8 h-8 rounded-lg bg-indigo-500 flex items-center justify-center">
               <Zap className="w-4 h-4 text-white" />
