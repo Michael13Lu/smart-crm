@@ -14,7 +14,7 @@ import { SearchReport, SearchesView } from "./SearchesView";
 import { VacancyCard } from "./VacancyCard";
 import { VacancyForm } from "./VacancyForm";
 
-const chip = (on: boolean) => `rounded-lg px-3 py-1.5 text-xs ${on ? "bg-gray-900 text-white" : "bg-white text-gray-700 hover:bg-gray-100"}`;
+const chip = (on: boolean) => `rounded-lg px-3 py-1.5 text-xs ${on ? "bg-gray-900 text-surface" : "bg-white text-gray-700 hover:bg-gray-100"}`;
 const STEP = 50;
 const selectClass = "max-w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900";
 

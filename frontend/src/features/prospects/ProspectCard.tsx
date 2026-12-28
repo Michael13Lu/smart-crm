@@ -265,9 +265,9 @@ export function ProspectCard({ prospect: p, groups, now, canEdit, onChanged, onR
             ))}
             <span className="mx-1 text-gray-300">|</span>
             <button onClick={() => draft(lang, "first")}
-              className={`px-2.5 py-1 text-xs rounded-md ${kind === "first" ? "bg-gray-800 text-white" : "text-gray-600 hover:bg-gray-200"}`}>{tr("First message")}</button>
+              className={`px-2.5 py-1 text-xs rounded-md ${kind === "first" ? "bg-gray-800 text-surface" : "text-gray-600 hover:bg-gray-200"}`}>{tr("First message")}</button>
             <button onClick={() => draft(lang, "followup")}
-              className={`px-2.5 py-1 text-xs rounded-md ${kind === "followup" ? "bg-gray-800 text-white" : "text-gray-600 hover:bg-gray-200"}`}>{tr("Follow-up")}</button>
+              className={`px-2.5 py-1 text-xs rounded-md ${kind === "followup" ? "bg-gray-800 text-surface" : "text-gray-600 hover:bg-gray-200"}`}>{tr("Follow-up")}</button>
           </div>
           <textarea rows={9} dir={lang === "he" ? "rtl" : "ltr"} value={message} onChange={(e) => { setMessage(e.target.value); setCopied(false); }}
             className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />

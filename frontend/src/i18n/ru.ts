@@ -2650,4 +2650,8 @@ export const ru: Record<string, string> = {
   "A model is still answering: wait for it.": "Модель ещё отвечает: подождите.",
   "Models give up to {n1} answers in 24 hours: ask later.": "Модели дают до {n1} ответов за 24 часа: спросите позже.",
   "Still open": "Открыта",
+  "Light": "Светлая",
+  "Dark": "Тёмная",
+  "As on the device": "Как на устройстве",
+  "Colour theme": "Тема оформления",
 };

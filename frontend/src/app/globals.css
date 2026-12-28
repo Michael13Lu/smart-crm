@@ -1,14 +1,98 @@
 @import "tailwindcss";
 
+/*
+ * Light and dark theme. The pages use the ordinary light classes (bg-white, text-gray-700, bg-red-50), and in the dark theme
+ * these colours themselves change below: grays turn round, light tints become dark ones, coloured text becomes lighter.
+ * So a new page needs no dark: classes, if it keeps to these rules:
+ *   - a dark chip is bg-gray-900 (800, 700) with text-surface, not text-white: in the dark theme it is light;
+ *   - text-white only on a solid colour (bg-indigo-600), which stays the same in both themes;
+ *   - slate stays as it is: the menu is dark in both themes;
+ *   - .theme-light keeps a part light: the example pages for clients.
+ * The theme is on <html data-theme="dark"> (src/lib/theme.ts).
+ */
 :root {
   --background: #f8fafc;
   --foreground: #0f172a;
+  --surface: #fff;
+  --scrollbar: #cbd5e1;
+  --scrollbar-hover: #94a3b8;
   --sidebar-width: 240px;
+  color-scheme: light;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+}
+
+/* Text has colours of its own, apart from backgrounds of the same name: bg-indigo-600 stays under white text, text-indigo-600 gets lighter */
+@theme static {
+  --background-color-white: var(--surface);
+  --text-color-surface: var(--surface);
+  --text-color-indigo-300: var(--color-indigo-300); --text-color-indigo-400: var(--color-indigo-400); --text-color-indigo-500: var(--color-indigo-500); --text-color-indigo-600: var(--color-indigo-600); --text-color-indigo-700: var(--color-indigo-700); --text-color-indigo-800: var(--color-indigo-800); --text-color-indigo-900: var(--color-indigo-900); --text-color-indigo-950: var(--color-indigo-950);
+  --text-color-violet-300: var(--color-violet-300); --text-color-violet-400: var(--color-violet-400); --text-color-violet-500: var(--color-violet-500); --text-color-violet-600: var(--color-violet-600); --text-color-violet-700: var(--color-violet-700); --text-color-violet-800: var(--color-violet-800); --text-color-violet-900: var(--color-violet-900); --text-color-violet-950: var(--color-violet-950);
+  --text-color-blue-300: var(--color-blue-300); --text-color-blue-400: var(--color-blue-400); --text-color-blue-500: var(--color-blue-500); --text-color-blue-600: var(--color-blue-600); --text-color-blue-700: var(--color-blue-700); --text-color-blue-800: var(--color-blue-800); --text-color-blue-900: var(--color-blue-900); --text-color-blue-950: var(--color-blue-950);
+  --text-color-sky-300: var(--color-sky-300); --text-color-sky-400: var(--color-sky-400); --text-color-sky-500: var(--color-sky-500); --text-color-sky-600: var(--color-sky-600); --text-color-sky-700: var(--color-sky-700); --text-color-sky-800: var(--color-sky-800); --text-color-sky-900: var(--color-sky-900); --text-color-sky-950: var(--color-sky-950);
+  --text-color-emerald-300: var(--color-emerald-300); --text-color-emerald-400: var(--color-emerald-400); --text-color-emerald-500: var(--color-emerald-500); --text-color-emerald-600: var(--color-emerald-600); --text-color-emerald-700: var(--color-emerald-700); --text-color-emerald-800: var(--color-emerald-800); --text-color-emerald-900: var(--color-emerald-900); --text-color-emerald-950: var(--color-emerald-950);
+  --text-color-green-300: var(--color-green-300); --text-color-green-400: var(--color-green-400); --text-color-green-500: var(--color-green-500); --text-color-green-600: var(--color-green-600); --text-color-green-700: var(--color-green-700); --text-color-green-800: var(--color-green-800); --text-color-green-900: var(--color-green-900); --text-color-green-950: var(--color-green-950);
+  --text-color-lime-300: var(--color-lime-300); --text-color-lime-400: var(--color-lime-400); --text-color-lime-500: var(--color-lime-500); --text-color-lime-600: var(--color-lime-600); --text-color-lime-700: var(--color-lime-700); --text-color-lime-800: var(--color-lime-800); --text-color-lime-900: var(--color-lime-900); --text-color-lime-950: var(--color-lime-950);
+  --text-color-yellow-300: var(--color-yellow-300); --text-color-yellow-400: var(--color-yellow-400); --text-color-yellow-500: var(--color-yellow-500); --text-color-yellow-600: var(--color-yellow-600); --text-color-yellow-700: var(--color-yellow-700); --text-color-yellow-800: var(--color-yellow-800); --text-color-yellow-900: var(--color-yellow-900); --text-color-yellow-950: var(--color-yellow-950);
+  --text-color-amber-300: var(--color-amber-300); --text-color-amber-400: var(--color-amber-400); --text-color-amber-500: var(--color-amber-500); --text-color-amber-600: var(--color-amber-600); --text-color-amber-700: var(--color-amber-700); --text-color-amber-800: var(--color-amber-800); --text-color-amber-900: var(--color-amber-900); --text-color-amber-950: var(--color-amber-950);
+  --text-color-orange-300: var(--color-orange-300); --text-color-orange-400: var(--color-orange-400); --text-color-orange-500: var(--color-orange-500); --text-color-orange-600: var(--color-orange-600); --text-color-orange-700: var(--color-orange-700); --text-color-orange-800: var(--color-orange-800); --text-color-orange-900: var(--color-orange-900); --text-color-orange-950: var(--color-orange-950);
+  --text-color-rose-300: var(--color-rose-300); --text-color-rose-400: var(--color-rose-400); --text-color-rose-500: var(--color-rose-500); --text-color-rose-600: var(--color-rose-600); --text-color-rose-700: var(--color-rose-700); --text-color-rose-800: var(--color-rose-800); --text-color-rose-900: var(--color-rose-900); --text-color-rose-950: var(--color-rose-950);
+  --text-color-red-300: var(--color-red-300); --text-color-red-400: var(--color-red-400); --text-color-red-500: var(--color-red-500); --text-color-red-600: var(--color-red-600); --text-color-red-700: var(--color-red-700); --text-color-red-800: var(--color-red-800); --text-color-red-900: var(--color-red-900); --text-color-red-950: var(--color-red-950);
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #0b0f17;
+  --foreground: #e6eaf1;
+  --surface: #161b27;
+  --background-color-white: var(--surface);
+  --text-color-surface: var(--surface);
+  --scrollbar: #323a4d;
+  --scrollbar-hover: #475066;
+
+  --color-gray-50: #1c2230;
+  --color-gray-100: #252c3c;
+  --color-gray-200: #323a4d;
+  --color-gray-300: #475066;
+  --color-gray-400: #8e97aa;
+  --color-gray-500: #9fa8ba;
+  --color-gray-600: #b4bccb;
+  --color-gray-700: #c9d0dc;
+  --color-gray-800: #dce1ea;
+  --color-gray-900: #eef1f6;
+
+  --text-color-indigo-300: color-mix(in oklab, var(--color-indigo-400) 75%, white); --text-color-indigo-400: var(--color-indigo-400); --text-color-indigo-500: var(--color-indigo-400); --text-color-indigo-600: var(--color-indigo-400); --text-color-indigo-700: color-mix(in oklab, var(--color-indigo-400) 75%, white); --text-color-indigo-800: color-mix(in oklab, var(--color-indigo-400) 60%, white); --text-color-indigo-900: color-mix(in oklab, var(--color-indigo-400) 45%, white); --text-color-indigo-950: color-mix(in oklab, var(--color-indigo-400) 35%, white);
+  --color-indigo-50: color-mix(in oklab, var(--color-indigo-500) 12%, var(--surface)); --color-indigo-100: color-mix(in oklab, var(--color-indigo-500) 20%, var(--surface)); --color-indigo-200: color-mix(in oklab, var(--color-indigo-500) 32%, var(--surface)); --color-indigo-300: color-mix(in oklab, var(--color-indigo-500) 48%, var(--surface));
+  --text-color-violet-300: color-mix(in oklab, var(--color-violet-400) 75%, white); --text-color-violet-400: var(--color-violet-400); --text-color-violet-500: var(--color-violet-400); --text-color-violet-600: var(--color-violet-400); --text-color-violet-700: color-mix(in oklab, var(--color-violet-400) 75%, white); --text-color-violet-800: color-mix(in oklab, var(--color-violet-400) 60%, white); --text-color-violet-900: color-mix(in oklab, var(--color-violet-400) 45%, white); --text-color-violet-950: color-mix(in oklab, var(--color-violet-400) 35%, white);
+  --color-violet-50: color-mix(in oklab, var(--color-violet-500) 12%, var(--surface)); --color-violet-100: color-mix(in oklab, var(--color-violet-500) 20%, var(--surface)); --color-violet-200: color-mix(in oklab, var(--color-violet-500) 32%, var(--surface)); --color-violet-300: color-mix(in oklab, var(--color-violet-500) 48%, var(--surface));
+  --text-color-blue-300: color-mix(in oklab, var(--color-blue-400) 75%, white); --text-color-blue-400: var(--color-blue-400); --text-color-blue-500: var(--color-blue-400); --text-color-blue-600: var(--color-blue-400); --text-color-blue-700: color-mix(in oklab, var(--color-blue-400) 75%, white); --text-color-blue-800: color-mix(in oklab, var(--color-blue-400) 60%, white); --text-color-blue-900: color-mix(in oklab, var(--color-blue-400) 45%, white); --text-color-blue-950: color-mix(in oklab, var(--color-blue-400) 35%, white);
+  --color-blue-50: color-mix(in oklab, var(--color-blue-500) 12%, var(--surface)); --color-blue-100: color-mix(in oklab, var(--color-blue-500) 20%, var(--surface)); --color-blue-200: color-mix(in oklab, var(--color-blue-500) 32%, var(--surface)); --color-blue-300: color-mix(in oklab, var(--color-blue-500) 48%, var(--surface));
+  --text-color-sky-300: color-mix(in oklab, var(--color-sky-400) 75%, white); --text-color-sky-400: var(--color-sky-400); --text-color-sky-500: var(--color-sky-400); --text-color-sky-600: var(--color-sky-400); --text-color-sky-700: color-mix(in oklab, var(--color-sky-400) 75%, white); --text-color-sky-800: color-mix(in oklab, var(--color-sky-400) 60%, white); --text-color-sky-900: color-mix(in oklab, var(--color-sky-400) 45%, white); --text-color-sky-950: color-mix(in oklab, var(--color-sky-400) 35%, white);
+  --color-sky-50: color-mix(in oklab, var(--color-sky-500) 12%, var(--surface)); --color-sky-100: color-mix(in oklab, var(--color-sky-500) 20%, var(--surface)); --color-sky-200: color-mix(in oklab, var(--color-sky-500) 32%, var(--surface)); --color-sky-300: color-mix(in oklab, var(--color-sky-500) 48%, var(--surface));
+  --text-color-emerald-300: color-mix(in oklab, var(--color-emerald-400) 75%, white); --text-color-emerald-400: var(--color-emerald-400); --text-color-emerald-500: var(--color-emerald-400); --text-color-emerald-600: var(--color-emerald-400); --text-color-emerald-700: color-mix(in oklab, var(--color-emerald-400) 75%, white); --text-color-emerald-800: color-mix(in oklab, var(--color-emerald-400) 60%, white); --text-color-emerald-900: color-mix(in oklab, var(--color-emerald-400) 45%, white); --text-color-emerald-950: color-mix(in oklab, var(--color-emerald-400) 35%, white);
+  --color-emerald-50: color-mix(in oklab, var(--color-emerald-500) 12%, var(--surface)); --color-emerald-100: color-mix(in oklab, var(--color-emerald-500) 20%, var(--surface)); --color-emerald-200: color-mix(in oklab, var(--color-emerald-500) 32%, var(--surface)); --color-emerald-300: color-mix(in oklab, var(--color-emerald-500) 48%, var(--surface));
+  --text-color-green-300: color-mix(in oklab, var(--color-green-400) 75%, white); --text-color-green-400: var(--color-green-400); --text-color-green-500: var(--color-green-400); --text-color-green-600: var(--color-green-400); --text-color-green-700: color-mix(in oklab, var(--color-green-400) 75%, white); --text-color-green-800: color-mix(in oklab, var(--color-green-400) 60%, white); --text-color-green-900: color-mix(in oklab, var(--color-green-400) 45%, white); --text-color-green-950: color-mix(in oklab, var(--color-green-400) 35%, white);
+  --color-green-50: color-mix(in oklab, var(--color-green-500) 12%, var(--surface)); --color-green-100: color-mix(in oklab, var(--color-green-500) 20%, var(--surface)); --color-green-200: color-mix(in oklab, var(--color-green-500) 32%, var(--surface)); --color-green-300: color-mix(in oklab, var(--color-green-500) 48%, var(--surface));
+  --text-color-lime-300: color-mix(in oklab, var(--color-lime-400) 75%, white); --text-color-lime-400: var(--color-lime-400); --text-color-lime-500: var(--color-lime-400); --text-color-lime-600: var(--color-lime-400); --text-color-lime-700: color-mix(in oklab, var(--color-lime-400) 75%, white); --text-color-lime-800: color-mix(in oklab, var(--color-lime-400) 60%, white); --text-color-lime-900: color-mix(in oklab, var(--color-lime-400) 45%, white); --text-color-lime-950: color-mix(in oklab, var(--color-lime-400) 35%, white);
+  --color-lime-50: color-mix(in oklab, var(--color-lime-500) 12%, var(--surface)); --color-lime-100: color-mix(in oklab, var(--color-lime-500) 20%, var(--surface)); --color-lime-200: color-mix(in oklab, var(--color-lime-500) 32%, var(--surface)); --color-lime-300: color-mix(in oklab, var(--color-lime-500) 48%, var(--surface));
+  --text-color-yellow-300: color-mix(in oklab, var(--color-yellow-400) 75%, white); --text-color-yellow-400: var(--color-yellow-400); --text-color-yellow-500: var(--color-yellow-400); --text-color-yellow-600: var(--color-yellow-400); --text-color-yellow-700: color-mix(in oklab, var(--color-yellow-400) 75%, white); --text-color-yellow-800: color-mix(in oklab, var(--color-yellow-400) 60%, white); --text-color-yellow-900: color-mix(in oklab, var(--color-yellow-400) 45%, white); --text-color-yellow-950: color-mix(in oklab, var(--color-yellow-400) 35%, white);
+  --color-yellow-50: color-mix(in oklab, var(--color-yellow-500) 12%, var(--surface)); --color-yellow-100: color-mix(in oklab, var(--color-yellow-500) 20%, var(--surface)); --color-yellow-200: color-mix(in oklab, var(--color-yellow-500) 32%, var(--surface)); --color-yellow-300: color-mix(in oklab, var(--color-yellow-500) 48%, var(--surface));
+  --text-color-amber-300: color-mix(in oklab, var(--color-amber-400) 75%, white); --text-color-amber-400: var(--color-amber-400); --text-color-amber-500: var(--color-amber-400); --text-color-amber-600: var(--color-amber-400); --text-color-amber-700: color-mix(in oklab, var(--color-amber-400) 75%, white); --text-color-amber-800: color-mix(in oklab, var(--color-amber-400) 60%, white); --text-color-amber-900: color-mix(in oklab, var(--color-amber-400) 45%, white); --text-color-amber-950: color-mix(in oklab, var(--color-amber-400) 35%, white);
+  --color-amber-50: color-mix(in oklab, var(--color-amber-500) 12%, var(--surface)); --color-amber-100: color-mix(in oklab, var(--color-amber-500) 20%, var(--surface)); --color-amber-200: color-mix(in oklab, var(--color-amber-500) 32%, var(--surface)); --color-amber-300: color-mix(in oklab, var(--color-amber-500) 48%, var(--surface));
+  --text-color-orange-300: color-mix(in oklab, var(--color-orange-400) 75%, white); --text-color-orange-400: var(--color-orange-400); --text-color-orange-500: var(--color-orange-400); --text-color-orange-600: var(--color-orange-400); --text-color-orange-700: color-mix(in oklab, var(--color-orange-400) 75%, white); --text-color-orange-800: color-mix(in oklab, var(--color-orange-400) 60%, white); --text-color-orange-900: color-mix(in oklab, var(--color-orange-400) 45%, white); --text-color-orange-950: color-mix(in oklab, var(--color-orange-400) 35%, white);
+  --color-orange-50: color-mix(in oklab, var(--color-orange-500) 12%, var(--surface)); --color-orange-100: color-mix(in oklab, var(--color-orange-500) 20%, var(--surface)); --color-orange-200: color-mix(in oklab, var(--color-orange-500) 32%, var(--surface)); --color-orange-300: color-mix(in oklab, var(--color-orange-500) 48%, var(--surface));
+  --text-color-rose-300: color-mix(in oklab, var(--color-rose-400) 75%, white); --text-color-rose-400: var(--color-rose-400); --text-color-rose-500: var(--color-rose-400); --text-color-rose-600: var(--color-rose-400); --text-color-rose-700: color-mix(in oklab, var(--color-rose-400) 75%, white); --text-color-rose-800: color-mix(in oklab, var(--color-rose-400) 60%, white); --text-color-rose-900: color-mix(in oklab, var(--color-rose-400) 45%, white); --text-color-rose-950: color-mix(in oklab, var(--color-rose-400) 35%, white);
+  --color-rose-50: color-mix(in oklab, var(--color-rose-500) 12%, var(--surface)); --color-rose-100: color-mix(in oklab, var(--color-rose-500) 20%, var(--surface)); --color-rose-200: color-mix(in oklab, var(--color-rose-500) 32%, var(--surface)); --color-rose-300: color-mix(in oklab, var(--color-rose-500) 48%, var(--surface));
+  --text-color-red-300: color-mix(in oklab, var(--color-red-400) 75%, white); --text-color-red-400: var(--color-red-400); --text-color-red-500: var(--color-red-400); --text-color-red-600: var(--color-red-400); --text-color-red-700: color-mix(in oklab, var(--color-red-400) 75%, white); --text-color-red-800: color-mix(in oklab, var(--color-red-400) 60%, white); --text-color-red-900: color-mix(in oklab, var(--color-red-400) 45%, white); --text-color-red-950: color-mix(in oklab, var(--color-red-400) 35%, white);
+  --color-red-50: color-mix(in oklab, var(--color-red-500) 12%, var(--surface)); --color-red-100: color-mix(in oklab, var(--color-red-500) 20%, var(--surface)); --color-red-200: color-mix(in oklab, var(--color-red-500) 32%, var(--surface)); --color-red-300: color-mix(in oklab, var(--color-red-500) 48%, var(--surface));
+}
+
+.theme-light {
+  color-scheme: light;
+  --background-color-white: #fff;
 }
 
 body {
@@ -32,12 +116,12 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: var(--scrollbar);
   border-radius: 99px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: var(--scrollbar-hover);
 }
 
 /* The page waits, unpainted, for its language (src/lib/i18n.tsx) */
@@ -76,4 +160,17 @@ html[data-lang-wait] body {
 [dir="rtl"] :is(code, kbd, pre, .font-mono) {
   direction: ltr;
   unicode-bidi: isolate;
+}
+
+/* Diagrams follow data-theme by themselves; their own dark arrows are too faint to see */
+html[data-theme="dark"] .react-flow {
+  --xy-background-color: var(--background);
+  --xy-background-pattern-color: #323a4d;
+  --xy-edge-stroke: #7d879b;
+  --xy-edge-stroke-selected: #c9d0dc;
+  --xy-edge-label-background-color: var(--background);
+  --xy-minimap-background-color: var(--surface);
+  --xy-minimap-node-background-color: #475066;
+  --xy-controls-button-background-color: var(--surface);
+  --xy-controls-button-border-color: #323a4d;
 }

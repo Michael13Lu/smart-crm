@@ -8,6 +8,7 @@ import { LanguageMenu } from "@/components/layout/LanguageMenu";
 import { NotificationsBell } from "@/components/layout/NotificationsBell";
 import { AccountMenu } from "@/components/layout/AccountMenu";
 import { HeaderTimer } from "@/components/layout/TimerControl";
+import { ThemeMenu } from "@/components/layout/ThemeMenu";
 import { useSidebar } from "@/components/layout/sidebar-context";
 
 interface HeaderProps {
@@ -66,6 +67,8 @@ export function Header({ title }: HeaderProps) {
           <HeaderTimer />
 
           <LanguageMenu />
+          {/* On a phone it is in the account menu */}
+          <div className="hidden sm:block"><ThemeMenu /></div>
 
           {/* Reminders and new replies in discussions */}
           <NotificationsBell />

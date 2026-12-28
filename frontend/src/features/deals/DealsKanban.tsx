@@ -10,7 +10,7 @@ import { useAuth } from "@/lib/auth-context";
 import type { Deal, DealStage } from "@/types";
 
 const STAGES: { key: DealStage; label: string; color: string; header: string }[] = [
-  { key: "New",         label: msg("New"),         color: "border-slate-300",   header: "bg-slate-100 text-slate-700"   },
+  { key: "New",         label: msg("New"),         color: "border-gray-300",   header: "bg-gray-100 text-gray-700"   },
   { key: "Contacted",   label: msg("Contacted"),   color: "border-blue-300",    header: "bg-blue-50 text-blue-700"     },
   { key: "Negotiation", label: msg("Negotiation"), color: "border-amber-300",   header: "bg-amber-50 text-amber-700"   },
   { key: "ClosedWon",   label: msg("Won"),         color: "border-emerald-300", header: "bg-emerald-50 text-emerald-700"},

@@ -18,7 +18,7 @@ const LOG_TYPES: Record<LogEntryType, { label: string; icon: typeof Hammer; colo
   ClientMessage: { label: msg("Client message"), icon: MessageSquare,       color: "bg-emerald-50 text-emerald-600", manual: true },
   ChangeRequest: { label: msg("Change request"), icon: GitPullRequestArrow, color: "bg-amber-50 text-amber-600",    manual: true },
   Note:          { label: msg("Note"),           icon: StickyNote,          color: "bg-gray-100 text-gray-500",     manual: true },
-  StatusChange:  { label: msg("Status"),         icon: ArrowRightLeft,      color: "bg-slate-100 text-slate-500",   manual: false },
+  StatusChange:  { label: msg("Status"),         icon: ArrowRightLeft,      color: "bg-gray-100 text-gray-500",   manual: false },
   Question:      { label: msg("Question"),       icon: HelpCircle,          color: "bg-amber-50 text-amber-600",    manual: false },
   Payment:       { label: msg("Payment"),        icon: Banknote,            color: "bg-emerald-50 text-emerald-600", manual: false },
 };

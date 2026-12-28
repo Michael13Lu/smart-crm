@@ -17,7 +17,7 @@ const KINDS = Object.keys(TRAIT_KIND_LABEL) as TraitKind[];
 const STANCES: { stance: TraitIdeaStance; label: string; icon: typeof ThumbsUp; on: string }[] = [
   { stance: "for", label: msg("For"), icon: ThumbsUp, on: "bg-emerald-600 text-white border-emerald-600" },
   { stance: "against", label: msg("Against"), icon: ThumbsDown, on: "bg-red-600 text-white border-red-600" },
-  { stance: "note", label: msg("Remark"), icon: MessageSquare, on: "bg-gray-700 text-white border-gray-700" },
+  { stance: "note", label: msg("Remark"), icon: MessageSquare, on: "bg-gray-700 text-surface border-gray-700" },
 ];
 const when = (iso: string) => new Date(iso).toLocaleString(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 

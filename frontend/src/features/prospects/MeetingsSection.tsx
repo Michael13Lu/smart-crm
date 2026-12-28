@@ -236,18 +236,18 @@ function MeetingItem({ meeting: m, prospect, canEdit, now, open, onToggle, onCha
           <div className="flex flex-wrap gap-1 border-b border-gray-100 pb-2">
             {(["prep", "sumup"] as const).map((p) => (
               <button key={p} onClick={() => setPanel(p)}
-                className={`px-2.5 py-1 text-xs rounded-md ${panel === p ? "bg-gray-800 text-white" : "text-gray-600 hover:bg-gray-100"}`}>
+                className={`px-2.5 py-1 text-xs rounded-md ${panel === p ? "bg-gray-800 text-surface" : "text-gray-600 hover:bg-gray-100"}`}>
                 {p === "prep" ? tr("Before: preparation") : tr("After: summary")}
               </button>
             ))}
             {canEdit && m.state === "Scheduled" && (
               <>
-                <button onClick={() => setPanel("move")} className={`px-2.5 py-1 text-xs rounded-md ${panel === "move" ? "bg-gray-800 text-white" : "text-gray-600 hover:bg-gray-100"}`}>{tr("Move")}</button>
-                <button onClick={() => setPanel("cancel")} className={`px-2.5 py-1 text-xs rounded-md ${panel === "cancel" ? "bg-gray-800 text-white" : "text-gray-600 hover:bg-gray-100"}`}>{tr("Cancel / no-show")}</button>
+                <button onClick={() => setPanel("move")} className={`px-2.5 py-1 text-xs rounded-md ${panel === "move" ? "bg-gray-800 text-surface" : "text-gray-600 hover:bg-gray-100"}`}>{tr("Move")}</button>
+                <button onClick={() => setPanel("cancel")} className={`px-2.5 py-1 text-xs rounded-md ${panel === "cancel" ? "bg-gray-800 text-surface" : "text-gray-600 hover:bg-gray-100"}`}>{tr("Cancel / no-show")}</button>
               </>
             )}
             {m.state === "Held" && !prospect.doNotContact && (
-              <button onClick={() => setPanel("proposal")} className={`px-2.5 py-1 text-xs rounded-md ${panel === "proposal" ? "bg-gray-800 text-white" : "text-gray-600 hover:bg-gray-100"}`}>{tr("Proposal")}</button>
+              <button onClick={() => setPanel("proposal")} className={`px-2.5 py-1 text-xs rounded-md ${panel === "proposal" ? "bg-gray-800 text-surface" : "text-gray-600 hover:bg-gray-100"}`}>{tr("Proposal")}</button>
             )}
           </div>
 

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { LogOut, Settings, UserCog } from "lucide-react";
 import { tr, useLang } from "@/lib/i18n";
+import { ThemeRow } from "@/components/layout/ThemeMenu";
 import { useAuth } from "@/lib/auth-context";
 
 /** Avatar in the header: who is signed in, quick links and sign out. */
@@ -58,6 +59,7 @@ export function AccountMenu() {
             <p className="text-xs text-gray-500 truncate">{user.email}</p>
             <span className="inline-block mt-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700">{tr(user.role)}</span>
           </div>
+          <div className="mb-1 border-b border-gray-100 pb-1 sm:hidden"><ThemeRow /></div>
           <Link href="/settings" onClick={() => setOpen(false)} className={item}>
             <Settings className="w-4 h-4 text-gray-400" /> {tr("Settings")}
           </Link>

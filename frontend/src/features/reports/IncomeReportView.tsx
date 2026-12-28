@@ -116,7 +116,7 @@ export function IncomeReportView() {
           <div className="flex rounded-xl border border-gray-200 bg-white p-0.5" role="tablist" aria-label={tr("Currency")}>
             {report.currencies.map((c) => (
               <button key={c} role="tab" aria-selected={c === currency} onClick={() => setPicked(c)}
-                className={`px-3 py-1.5 rounded-lg text-sm font-medium ${c === currency ? "bg-slate-900 text-white" : "text-gray-600 hover:bg-gray-50"}`}>
+                className={`px-3 py-1.5 rounded-lg text-sm font-medium ${c === currency ? "bg-gray-900 text-surface" : "text-gray-600 hover:bg-gray-50"}`}>
                 {c}
               </button>
             ))}
@@ -198,14 +198,14 @@ export function IncomeReportView() {
                       <div className="relative w-[60%] max-w-6 rounded-t" style={{ height: `${h}%`, background: BAR, minHeight: m.received > 0 ? 2 : 0 }} />
                       {hover === i && (
                         <div style={{ bottom: `min(calc(${h}% + 22px), calc(100% - 100px))` }}
-                          className={`absolute z-10 w-44 rounded-lg bg-slate-900 text-white text-xs p-2.5 shadow-lg pointer-events-none ${
+                          className={`absolute z-10 w-44 rounded-lg bg-gray-900 text-surface text-xs p-2.5 shadow-lg pointer-events-none ${
                           i < 2 ? "start-0" : i > rows.length - 3 ? "end-0" : "left-1/2 -translate-x-1/2"
                         }`}>
                           <p className="font-semibold mb-1">{monthLabel(m.month, "long")}</p>
-                          <p className="flex justify-between"><span className="text-slate-300">{tr("Received")}</span>{formatMoney(m.received, currency)}</p>
-                          <p className="flex justify-between"><span className="text-slate-300">{tr("Payments")}</span>{m.payments}</p>
-                          <p className="flex justify-between"><span className="text-slate-300">{tr("Hours")}</span>{formatHours(m.hours)}</p>
-                          <p className="flex justify-between"><span className="text-slate-300">{tr("Orders paid")}</span>{m.ordersPaid}</p>
+                          <p className="flex justify-between"><span className="text-gray-300">{tr("Received")}</span>{formatMoney(m.received, currency)}</p>
+                          <p className="flex justify-between"><span className="text-gray-300">{tr("Payments")}</span>{m.payments}</p>
+                          <p className="flex justify-between"><span className="text-gray-300">{tr("Hours")}</span>{formatHours(m.hours)}</p>
+                          <p className="flex justify-between"><span className="text-gray-300">{tr("Orders paid")}</span>{m.ordersPaid}</p>
                         </div>
                       )}
                     </div>

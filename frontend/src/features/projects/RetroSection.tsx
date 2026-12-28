@@ -32,7 +32,7 @@ export function RetroSection({ project, canEdit, run }: { project: Project; canE
           {dirty && <span className="text-xs text-amber-600">{tr("Unsaved")}</span>}
           {saved && <span className="text-xs text-emerald-600">{tr("Saved")}</span>}
           <button onClick={save} disabled={!dirty}
-            className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-medium disabled:opacity-40">{tr("Save")}</button>
+            className="px-3 py-1.5 rounded-lg bg-gray-900 text-surface text-xs font-medium disabled:opacity-40">{tr("Save")}</button>
         </div>
       )}
     </section>

@@ -7,6 +7,7 @@ import { msg, tr, useLang } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth-context";
 import { afterLogin } from "@/lib/after-login";
 import { LanguageMenu } from "@/components/layout/LanguageMenu";
+import { ThemeMenu } from "@/components/layout/ThemeMenu";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 
 /** Demo quick-fill is shown only in demo builds (NEXT_PUBLIC_DEMO_MODE=true). Production shows a plain login form. */
@@ -88,13 +89,13 @@ export default function LoginPage() {
 
       {/* Right panel */}
       <div className="relative flex-1 flex items-center justify-center p-8 bg-gray-50">
-        <div className="absolute end-4 top-4 sm:end-6 sm:top-6"><LanguageMenu /></div>
+        <div className="absolute end-4 top-4 flex items-center gap-2 sm:end-6 sm:top-6"><LanguageMenu /><ThemeMenu /></div>
         <div className="w-full max-w-[400px]">
           <div className="flex items-center gap-2 mb-8 lg:hidden">
             <div className="w-8 h-8 rounded-lg bg-indigo-500 flex items-center justify-center">
               <Zap className="w-4 h-4 text-white" />
             </div>
-            <span className="font-bold text-lg text-slate-900">Smart CRM</span>
+            <span className="font-bold text-lg text-gray-900">Smart CRM</span>
           </div>
 
           <div className="mb-8">

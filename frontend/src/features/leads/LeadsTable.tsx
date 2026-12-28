@@ -115,8 +115,8 @@ export function LeadsTable() {
                       <tr key={lead.id} className="hover:bg-gray-50/50 transition-colors">
                         <td className="px-5 py-3.5">
                           <div className="flex items-center gap-3">
-                            <div className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center shrink-0">
-                              <span className="text-xs font-semibold text-slate-600">{initials}</span>
+                            <div className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center shrink-0">
+                              <span className="text-xs font-semibold text-gray-600">{initials}</span>
                             </div>
                             <div>
                               <p className="text-sm font-medium text-gray-900">{lead.name}</p>

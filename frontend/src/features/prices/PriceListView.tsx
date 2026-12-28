@@ -83,7 +83,7 @@ export function PriceListView() {
       <div className="flex flex-wrap items-center gap-1">
         {FILTERS.map((f) => (
           <button key={f.key} onClick={() => setFilter(f.key)} aria-pressed={filter === f.key}
-            className={`rounded-lg px-3 py-1.5 text-xs ${filter === f.key ? "bg-gray-900 text-white" : "bg-white text-gray-700 hover:bg-gray-100"}`}>
+            className={`rounded-lg px-3 py-1.5 text-xs ${filter === f.key ? "bg-gray-900 text-surface" : "bg-white text-gray-700 hover:bg-gray-100"}`}>
             {tr(f.label)}{f.key === "draft" && drafts > 0 ? ` (${drafts})` : ""}
           </button>
         ))}

@@ -2650,4 +2650,8 @@ export const he: Record<string, string> = {
   "A model is still answering: wait for it.": "מודל עדיין עונה: המתינו.",
   "Models give up to {n1} answers in 24 hours: ask later.": "המודלים נותנים עד {n1} תשובות ב-24 שעות: שאלו מאוחר יותר.",
   "Still open": "פתוח",
+  "Light": "בהיר",
+  "Dark": "כהה",
+  "As on the device": "כמו במכשיר",
+  "Colour theme": "ערכת צבעים",
 };

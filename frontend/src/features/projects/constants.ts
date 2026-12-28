@@ -2,7 +2,7 @@ import { msg, tr } from "@/lib/i18n";
 import type { PrepaymentStatus, ProjectStatus, ReminderKind, ResourceKind } from "@/types";
 
 export const PROJECT_STATUSES: { value: ProjectStatus; label: string; short: string; column: string }[] = [
-  { value: "Found",      label: msg("Found"),                        short: msg("Found"),          column: "bg-slate-100 text-slate-700" },
+  { value: "Found",      label: msg("Found"),                        short: msg("Found"),          column: "bg-gray-100 text-gray-700" },
   { value: "Clarifying", label: msg("Clarifying"),                   short: msg("Clarifying"),     column: "bg-amber-50 text-amber-700" },
   { value: "BidSent",    label: msg("Bid sent / awaiting reply"),    short: msg("Awaiting reply"), column: "bg-sky-50 text-sky-700" },
   { value: "Agreed",     label: msg("Agreed"),                       short: msg("Agreed"),         column: "bg-indigo-50 text-indigo-700" },

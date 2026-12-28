@@ -223,7 +223,7 @@ export function ProjectsList() {
         <div className="flex rounded-xl border border-gray-200 bg-white p-0.5">
           {([["board", tr("Board view"), LayoutGrid], ["table", tr("Table view"), Table2]] as const).map(([v, name, Icon]) => (
             <button key={v} onClick={() => setView(v)} aria-label={name}
-              className={`p-1.5 rounded-lg ${view === v ? "bg-slate-900 text-white" : "text-gray-500 hover:bg-gray-100"}`}>
+              className={`p-1.5 rounded-lg ${view === v ? "bg-gray-900 text-surface" : "text-gray-500 hover:bg-gray-100"}`}>
               <Icon className="w-4 h-4" />
             </button>
           ))}

@@ -149,7 +149,7 @@ export function DemoEditor({ groups, initial, isNew, onSave, onCancel }: {
           <div className="flex gap-1">
             {([[false, tr("Phone"), Smartphone], [true, tr("Computer"), Monitor]] as const).map(([w, name, Icon]) => (
               <button key={name} type="button" onClick={() => setWide(w)} aria-pressed={wide === w}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs ${wide === w ? "bg-gray-900 text-white" : "bg-white text-gray-700 hover:bg-gray-100"}`}><Icon className="h-3.5 w-3.5" /> {name}</button>
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs ${wide === w ? "bg-gray-900 text-surface" : "bg-white text-gray-700 hover:bg-gray-100"}`}><Icon className="h-3.5 w-3.5" /> {name}</button>
             ))}
           </div>
           <div className={`mx-auto h-[75vh] overflow-y-auto overflow-x-hidden border border-gray-300 bg-white shadow-lg ${wide ? "rounded-xl" : "max-w-[390px] rounded-[2rem]"}`}>

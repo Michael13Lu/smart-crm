@@ -292,7 +292,7 @@ function PasswordForm({ busy, onCancel, onSave }: { busy: boolean; onCancel: () 
         <button type="button" onClick={onCancel}
           className="px-3 py-1.5 rounded-lg text-xs text-gray-600 border border-gray-200">{tr("Cancel")}</button>
         <button type="submit" disabled={busy || password.length < 8}
-          className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-medium disabled:opacity-50">
+          className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-gray-900 text-surface text-xs font-medium disabled:opacity-50">
           {busy && <Loader2 className="w-3 h-3 animate-spin" />} {tr("Set password")}
         </button>
       </div>

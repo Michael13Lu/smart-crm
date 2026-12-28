@@ -107,8 +107,8 @@ export function LeadDetail({ id }: { id: string }) {
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
           <div className="flex items-start justify-between gap-4">
             <div className="flex items-center gap-4">
-              <div className="w-14 h-14 rounded-2xl bg-slate-100 flex items-center justify-center">
-                <span className="text-lg font-bold text-slate-600">{initials}</span>
+              <div className="w-14 h-14 rounded-2xl bg-gray-100 flex items-center justify-center">
+                <span className="text-lg font-bold text-gray-600">{initials}</span>
               </div>
               <div>
                 <h1 className="text-xl font-bold text-gray-900">{lead.name}</h1>

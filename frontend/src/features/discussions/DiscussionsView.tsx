@@ -93,7 +93,7 @@ export function DiscussionsView() {
           <div className="flex flex-wrap items-center gap-1">
             {FILTERS.map((f) => (
               <button key={f.key} onClick={() => setFilter(f.key)} aria-pressed={filter === f.key}
-                className={`rounded-lg px-3 py-1.5 text-xs ${filter === f.key ? "bg-gray-900 text-white" : "bg-white text-gray-700 hover:bg-gray-100"}`}>{tr(f.label)}</button>
+                className={`rounded-lg px-3 py-1.5 text-xs ${filter === f.key ? "bg-gray-900 text-surface" : "bg-white text-gray-700 hover:bg-gray-100"}`}>{tr(f.label)}</button>
             ))}
             <button onClick={() => { setThread(null); setDraft({ title: "", text: "" }); }}
               className="ms-auto inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs text-white hover:bg-indigo-700"><Plus className="h-3.5 w-3.5" /> {tr("New topic")}</button>

@@ -49,7 +49,7 @@ export function DemoPage({ content: c }: { content: DemoContent }) {
   const posts = c.posts.filter((p) => p !== first);
 
   return (
-    <div lang={c.language} dir={c.language === "he" ? "rtl" : "ltr"} className={`@container relative min-h-full bg-white text-slate-900 ${rubik.className}`} style={colorsOf(c)}>
+    <div lang={c.language} dir={c.language === "he" ? "rtl" : "ltr"} className={`theme-light @container relative min-h-full bg-white text-slate-900 ${rubik.className}`} style={colorsOf(c)}>
       <p className="px-4 py-1.5 text-center text-xs text-white" style={{ background: "var(--ink)" }}>{t.badge}</p>
 
       <header style={{ background: "var(--a)", color: "var(--ink)" }}>
