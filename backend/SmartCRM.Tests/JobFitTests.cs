@@ -22,6 +22,29 @@ public class JobFitTests
     private static VacancyFacts Shift(string from, string to, string? zone, params DayOfWeek[] days) => new() { Title = "Job", WorkFrom = from, WorkTo = to, WorkTimeZone = zone, WorkDays = [.. days] };
 
     [Theory]
+    [InlineData("7000 ש\"ח, שירות לקוחות | משמרות בוקר בלבד|", null, FitAnswer.No)]
+    [InlineData("Clerk, morning shifts only", null, FitAnswer.No)]
+    [InlineData("Clerk", "משרת בוקר 8:00-17:00 ללא ימי שישי", FitAnswer.No)]
+    [InlineData("Clerk", "ללא ימי שישי ושבת 8:00-17:00", FitAnswer.No)]
+    [InlineData("Clerk", "17:00-23:00", FitAnswer.Unknown)]            // he is free, but the days are not known
+    [InlineData("Clerk", "ימי שישי 8:00-12:00", FitAnswer.Unknown)]
+    [InlineData("Clerk", "משמרות בוקר 8:00-16:00, ערב", FitAnswer.Unknown)]
+    [InlineData("Clerk", "23:00-17:00", FitAnswer.Unknown)]            // the two times the other way round
+    [InlineData("Clerk", "8:00-17:00, 10:00-19:00", FitAnswer.Unknown)]
+    [InlineData("משמרות בוקר וערב", null, FitAnswer.Unknown)]
+    public void Hours_in_words_leave_out_only_what_surely_does_not_fit(string title, string? schedule, FitAnswer answer) =>
+        Assert.Equal(answer, Check(new() { Title = title, Schedule = schedule, Url = "https://www.jobmaster.co.il/jobs/checknum.asp?key=1" }, Evenings with { Country = "Israel" }, JobCriterion.Schedule).Answer);
+
+    [Fact]
+    public void Morning_shifts_suit_who_is_free_in_the_morning()
+    {
+        var mornings = new JobCriteria { Country = "Israel", Free = [new() { Days = [Mon], From = "08:00", To = "16:00" }] };
+        Assert.Equal(FitAnswer.Unknown, Check(new() { Title = "בוקר בלבד", Url = "https://www.jobmaster.co.il/1" }, mornings, JobCriterion.Schedule).Answer);
+        // Where the shift is, is not known
+        Assert.Equal(FitAnswer.Unknown, Check(new() { Title = "Mornings only" }, Evenings with { Country = "Israel" }, JobCriterion.Schedule).Answer);
+    }
+
+    [Theory]
     [InlineData("17:00", "01:00", FitAnswer.Yes)] // a night shift that ends the next day
     [InlineData("18:00", "22:00", FitAnswer.Yes)]
     [InlineData("16:30", "22:00", FitAnswer.No)]

@@ -97,9 +97,9 @@ public sealed class VacancySearch(AppDbContext db, IVacancyFetcher fetcher, Vaca
         var searched = Wanted(VacancySources.Web) && (p.Search.Sources.Count > 0 || web.IsReady) ? web.SearchAsync(p, nowUtc, ct) : null;
         if (Wanted(VacancySources.Mail) && (p.Search.Sources.Count > 0 || await mail.IsConnected(p.UserId, ct)))
         {
-            var letters = await mail.SearchAsync(p.UserId, nowUtc, ct);
+            var letters = await mail.SearchAsync(p.UserId, p.Id, nowUtc, ct);
             found.AddRange(letters.Found);
-            reports.Add(new() { Source = VacancySources.Mail, Found = letters.Found.Count, Note = letters.Note, Error = letters.Error });
+            reports.Add(new() { Source = VacancySources.Mail, Found = letters.Found.Count, Note = letters.Note, Error = letters.Error, ReadTo = letters.Error is null ? nowUtc : null });
         }
         foreach (var (source, answer) in boards.Zip(await Task.WhenAll(asked)))
         {

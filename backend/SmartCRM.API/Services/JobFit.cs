@@ -146,13 +146,28 @@ public static partial class JobFit
     {
         if (c.Free.Count == 0) return null;
         if (v.FlexibleHours == true) return (FitAnswer.Yes, "flexible hours");
-        if (Time(v.WorkFrom) is not { } from || Time(v.WorkTo) is not { } to) return (FitAnswer.Unknown, "working hours not stated");
-        if (v.WorkDays is not { Count: > 0 } days) return (FitAnswer.Unknown, "working days not stated");
-        if (Zone(v.WorkTimeZone ?? (Same(v.EmployerCountry, c.Country) ? c.TimeZone : null)) is not { } workZone) return (FitAnswer.Unknown, "time zone not stated");
+        var said = $"{v.Title}\n{v.Schedule}";
+        var stated = Time(v.WorkFrom) is { } f && Time(v.WorkTo) is { } t ? (From: f, To: t) : HoursIn(v.Schedule);
+        var onlyMornings = stated is null && OnlyMornings.IsMatch(said);
+        // The hours of a morning shift differ from place to place, but these belong to every one
+        if (onlyMornings) stated = (new(9, 0), new(12, 0));
+        if (stated is not { } hoursOf) return (FitAnswer.Unknown, "working hours not stated");
+        var (from, to) = hoursOf;
+        var noDays = v.WorkDays is not { Count: > 0 };
+        // Without the days only one thing can be said: whether he is free at these hours on any ordinary working day
+        if (noDays && Weekend.IsMatch(said)) return (FitAnswer.Unknown, "working days not stated");
+        List<DayOfWeek> days = noDays ? [DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday] : v.WorkDays!;
+        var zone = v.WorkTimeZone ?? (Same(v.EmployerCountry, c.Country) || (Same(c.Country, "Israel") && IsIsraeliSite(v.Url)) ? c.TimeZone : null);
+        if (Zone(zone) is not { } workZone) return (FitAnswer.Unknown, noDays ? "working days not stated" : "time zone not stated");
         if (Zone(c.TimeZone) is not { } myZone) return (FitAnswer.Unknown, "your time zone is wrong");
 
         var today = DateOnly.FromDateTime(nowUtc);
         var now = Week(today); var later = Week(today.AddDays(182));
+        if (noDays || onlyMornings)
+        {
+            if (now.Outside.Count < days.Count || later.Outside.Count < days.Count) return (FitAnswer.Unknown, onlyMornings ? "working hours not stated" : "working days not stated");
+            return (FitAnswer.No, onlyMornings ? "morning shifts only; you are not free then" : $"{now.Hours} your time; you are not free then on working days");
+        }
         if (now.Outside.Count == 0 && later.Outside.Count == 0) return (FitAnswer.Yes, $"{now.Hours} your time");
         if (now.Outside.Count > 0 && later.Outside.Count > 0) return (FitAnswer.No, $"{now.Hours} your time; you are not free: {string.Join(", ", now.Outside)}");
         return (FitAnswer.Unknown, $"fits only part of the year, as the clocks change: {now.Hours} your time now, {later.Hours} in half a year");
@@ -173,6 +188,25 @@ public static partial class JobFit
         }
         DateTime Mine(DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(utc, myZone);
     }
+
+    private static readonly Regex OnlyMornings = new(@"בוקר בלבד|רק (?:ב?משמרות |ב?שעות ה)?בוקר|\bmornings? (?:shifts? )?only\b|\bonly mornings?\b|только (?:утро|утренн)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex Weekend = new(@"(?<!(?:ללא|בלי|\bno|\bnot|without|без)\s(?:\S+\s){0,3}\S{0,2})(?:שבת|סופ(?:י|""ש|״ש|ש| )|שישי|weekend|saturday|sunday|friday|выходн|суббот|воскрес|пятниц)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    /// <summary>Several shifts: the hours of one of them say nothing about the others.</summary>
+    private static readonly Regex LaterShifts = new(@"ערב|לילה|evening|night|вечер|ноч", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex ClockRange = new(@"(?<!\d)(\d{1,2}:\d{2})\s*[-–—]\s*(\d{1,2}:\d{2})(?!\d)(?<after>\s*[ap]\.?m)?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// "8:00-17:00" in the vacancy's own words, when it is the only one there. Hebrew texts sometimes have the two times the other way round:
+    /// a shift of more than twelve hours is taken for that and stays unknown.
+    /// </summary>
+    private static (TimeOnly From, TimeOnly To)? HoursIn(string? schedule)
+    {
+        if (schedule is null || LaterShifts.IsMatch(schedule) || ClockRange.Matches(schedule) is not { Count: 1 } found || found[0].Groups["after"].Success) return null;
+        if (!TimeOnly.TryParse(found[0].Groups[1].Value, CultureInfo.InvariantCulture, out var from) || !TimeOnly.TryParse(found[0].Groups[2].Value, CultureInfo.InvariantCulture, out var to)) return null;
+        return to - from is var length && length > TimeSpan.Zero && length <= TimeSpan.FromHours(12) ? (from, to) : null;
+    }
+
+    private static bool IsIsraeliSite(string? url) => Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Host.EndsWith(".co.il", StringComparison.OrdinalIgnoreCase);
 
     private static (DateTime Start, DateTime End) Span(DateOnly day, TimeOnly from, TimeOnly to, TimeZoneInfo zone) =>
         (Utc(day, from, zone), Utc(to <= from ? day.AddDays(1) : day, to, zone));

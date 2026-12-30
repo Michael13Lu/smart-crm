@@ -264,6 +264,8 @@ public sealed record SourceReport
     public int Found { get; init; }
     public string? Note { get; init; }
     public string? Error { get; init; }
+    /// <summary>Emails only: everything that had arrived by then is read, and the next search starts from here.</summary>
+    public DateTime? ReadTo { get; init; }
 }
 
 /// <summary>The numbers of one search. LeftOut: fitting ones above the limit, they come next time.</summary>

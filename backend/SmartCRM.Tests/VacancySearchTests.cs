@@ -103,6 +103,14 @@ public class VacancySourceTests
         Assert.Equal(("פקיד/ה", "נתניה, פארק תעשיות", EmploymentKind.FullTime), (clerk.Title, clerk.City, clerk.Employment));
         Assert.EndsWith("שעות העבודה: 8:00 - 17:00", clerk.Description);
         Assert.DoesNotContain("מצאנו", clerk.Description);
+        // The same email in another form: the job is in the subject, and the board's words under the buttons are not its text
+        var other = Assert.Single(VacancyMailParser.Parse(new MailItem(1, "jobs@jobmaster.co.il", "דרוש/ה: נציג/ת שירות", DateTime.UtcNow, $"""
+            <p>לחברה גדולה דרוש/ה נציג/ת</p><div>{Counted(602, "צפיה בפרטים מלאים")}</div><p>{Counted(602, "לחצו כאן - לצפייה בפרטים המלאים&nbsp;")} הפסק דיוורים נשלח אל: me@test.dev</p>
+            """, null))).Facts;
+        Assert.Equal(("נציג/ת שירות", "לחברה גדולה דרוש/ה נציג/ת"), (other.Title, other.Description));
+
+        // GlatJobs puts a code of the person into the link
+        Assert.Equal("https://www.glatjobs.co.il/Job/JobView?id=1332289", Assert.Single(Read("a@glatjobs.co.il", """<a href="http://www.glatjobs.co.il/Job/JobView?id=1332289&amp;Email=abc%3d%3d&amp;id=1332289">עבודה מהבית</a>""")).Facts.Url);
 
         Assert.Equal("https://www.linkedin.com/jobs/view/4012345678/", Read("jobalerts-noreply@linkedin.com", """<a href="https://www.linkedin.com/comm/jobs/view/4012345678/?trackingId=a">Support</a>""")[0].Facts.Url);
         Assert.Equal("https://il.indeed.com/viewjob?jk=0123456789abcdef", Read("alert@jobalerts.indeed.com", """<a href="https://il.indeed.com/rc/clk/dl?jk=0123456789abcdef&amp;from=ja">Clerk</a>""")[0].Facts.Url);
@@ -235,6 +243,18 @@ public class VacancySearchTests(CrmApp app) : IClassFixture<CrmApp>
         Assert.Contains("JobID=5", message);
         var run = Assert.Single(await Read<List<JobSearchRunDto>>(await client.GetAsync("/api/vacancies/searches")));
         Assert.Equal((false, true, 2), (run.Manual, run.Report.Notified, run.Report.Added));
+
+        // The next search starts where this one ended, and finds only what came since then
+        app.Mailbox.Emails.Add(new MailItem(4, "agent@alljobs.co.il", "s", DateTime.UtcNow, """<a href="https://www.alljobs.co.il/Search/UploadSingle.aspx?JobID=8">Clerk</a> Haifa""", null));
+        var next = await Read<JobSearchRunDto>(await client.PostJson($"/api/vacancies/profiles/{profile.Id}/search", new { }));
+        Assert.Equal(("1 emails from job boards", 1), (Assert.Single(next.Report.Sources).Note, next.Report.Added));
+        Assert.InRange(app.Mailbox.ReadSince[^2], DateTime.UtcNow.AddDays(-7).AddMinutes(-5), DateTime.UtcNow.AddDays(-7).AddMinutes(5));
+        Assert.InRange(app.Mailbox.ReadSince[^1], DateTime.UtcNow.AddHours(-4), DateTime.UtcNow.AddHours(-2));
+
+        // More than fit in one search: the newest are read, and the report says so
+        await app.WithDb(async db => (await db.JobMailboxes.FindAsync(userId))!.UpdatedAt = DateTime.UtcNow.AddMinutes(1));
+        for (var i = 0; i < 510; i++) app.Mailbox.Emails.Add(new MailItem(100 + i, "agent@alljobs.co.il", "s", DateTime.UtcNow, """<a href="https://www.alljobs.co.il/Search/UploadSingle.aspx?JobID=8">Clerk</a>""", null));
+        Assert.Equal("the newest 500 of 513 emails from job boards", Assert.Single((await Read<JobSearchRunDto>(await client.PostJson($"/api/vacancies/profiles/{profile.Id}/search", new { }))).Report.Sources).Note);
 
         // A mailbox that refuses is said in the report, without the password
         app.Mailbox.Password = "changed";

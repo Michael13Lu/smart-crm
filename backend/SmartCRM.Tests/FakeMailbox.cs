@@ -23,7 +23,15 @@ public sealed class FakeMailbox : IMailboxReader
         return Task.FromResult(new MailFetch(Validity, last, items));
     }
 
-    public Task<IReadOnlyList<MailItem>> FetchFromAsync(string address, string password, IReadOnlyList<string> domains, DateTime sinceUtc, CancellationToken ct = default) =>
-        password != Password ? throw new MailboxException("the mailbox did not accept the address and app password")
-            : Task.FromResult<IReadOnlyList<MailItem>>(Emails.Where(e => e.Date >= sinceUtc && domains.Any(d => e.From.EndsWith(d))).ToList());
+    /// <summary>From when the emails were asked for, each time Find job read them.</summary>
+    public List<DateTime> ReadSince { get; } = [];
+
+    public Task<int> ReadFromAsync(string address, string password, IReadOnlyList<string> domains, DateTime sinceUtc, int max, Action<MailItem> read, CancellationToken ct = default)
+    {
+        if (password != Password) throw new MailboxException("the mailbox did not accept the address and app password");
+        ReadSince.Add(sinceUtc);
+        var items = Emails.Where(e => e.Date >= sinceUtc && domains.Any(d => e.From.EndsWith(d))).OrderByDescending(e => e.Uid).ToList();
+        items.Take(max).ToList().ForEach(read);
+        return Task.FromResult(items.Count);
+    }
 }

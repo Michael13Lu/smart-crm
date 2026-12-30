@@ -25,8 +25,12 @@ public interface IMailboxReader
     Task<MailFetch> FetchAsync(string address, string password, long? afterUid, long? uidValidity, DateTime sinceUtc,
         CancellationToken ct = default);
 
-    /// <summary>The newest emails from these senders' domains since the given day (Find job); no other email is opened.</summary>
-    Task<IReadOnlyList<MailItem>> FetchFromAsync(string address, string password, IReadOnlyList<string> domains, DateTime sinceUtc, CancellationToken ct = default);
+    /// <summary>
+    /// Hands over the emails from these senders' domains that arrived since the given moment, the newest first (Find job); no other email is opened.
+    /// One at a time: alerts come by the hundred, and all of them at once would not fit in the server's memory.
+    /// </summary>
+    /// <returns>How many there were; more than <paramref name="max"/> means the oldest were not opened.</returns>
+    Task<int> ReadFromAsync(string address, string password, IReadOnlyList<string> domains, DateTime sinceUtc, int max, Action<MailItem> read, CancellationToken ct = default);
 }
 
 /// <summary>IMAP over SSL (Gmail: imap.gmail.com with an app password). The inbox is opened read-only.</summary>
@@ -79,20 +83,22 @@ public sealed class ImapMailboxReader : IMailboxReader
         return new MailFetch(validity, last, items.OrderBy(i => i.Uid).ToList());
     }
 
-    public async Task<IReadOnlyList<MailItem>> FetchFromAsync(string address, string password, IReadOnlyList<string> domains, DateTime sinceUtc, CancellationToken ct = default)
+    public async Task<int> ReadFromAsync(string address, string password, IReadOnlyList<string> domains, DateTime sinceUtc, int max, Action<MailItem> read, CancellationToken ct = default)
     {
         using var client = new ImapClient { Timeout = 30_000 };
         var inbox = await OpenInboxAsync(client, address, password, ct);
         var senders = domains.Select(d => (SearchQuery)SearchQuery.FromContains(d)).Aggregate((a, b) => a.Or(b));
-        var newest = (await inbox.SearchAsync(SearchQuery.DeliveredAfter(sinceUtc.Date.AddDays(-1)).And(senders), ct)).OrderByDescending(u => u.Id).Take(MaxEmails).ToList();
-        var items = new List<MailItem>();
-        foreach (var uid in newest)
+        // The search knows only days: the hour is in the time the email arrived
+        var days = await inbox.SearchAsync(SearchQuery.DeliveredAfter(sinceUtc.Date.AddDays(-1)).And(senders), ct);
+        var uids = days.Count == 0 ? [] : (await inbox.FetchAsync(days, MessageSummaryItems.UniqueId | MessageSummaryItems.InternalDate, ct))
+            .Where(s => s.InternalDate is not { } at || at.UtcDateTime >= sinceUtc).Select(s => s.UniqueId).OrderByDescending(u => u.Id).ToList();
+        foreach (var uid in uids.Take(max))
         {
             var message = await inbox.GetMessageAsync(uid, ct);
-            items.Add(new MailItem(uid.Id, message.From.Mailboxes.FirstOrDefault()?.Address ?? "", message.Subject ?? "", message.Date.UtcDateTime, message.HtmlBody, message.TextBody));
+            read(new MailItem(uid.Id, message.From.Mailboxes.FirstOrDefault()?.Address ?? "", message.Subject ?? "", message.Date.UtcDateTime, message.HtmlBody, message.TextBody));
         }
         await client.DisconnectAsync(true, ct);
-        return items;
+        return uids.Count;
     }
 
     private static async Task<IMailFolder> OpenInboxAsync(ImapClient client, string address, string password, CancellationToken ct)
